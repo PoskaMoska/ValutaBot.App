@@ -592,7 +592,7 @@ namespace ValutaBot.App.MiniApp.Data
                         ALTER TABLE subminute_candles
                             ALTER COLUMN open_time TYPE TIMESTAMPTZ USING open_time::timestamptz;
                     END IF;
-                EXCEPTION WHEN others THEN NULL; END;
+                EXCEPTION WHEN others THEN NULL; END $$;
                 DO $$
                 BEGIN
                     IF EXISTS (
@@ -604,7 +604,7 @@ namespace ValutaBot.App.MiniApp.Data
                         ALTER TABLE weekend_otc_candles
                             ALTER COLUMN open_time TYPE TIMESTAMPTZ USING open_time::timestamptz;
                     END IF;
-                EXCEPTION WHEN others THEN NULL; END;
+                EXCEPTION WHEN others THEN NULL; END $$;
                 DO $$
                 BEGIN
                     IF EXISTS (
@@ -616,7 +616,7 @@ namespace ValutaBot.App.MiniApp.Data
                         ALTER TABLE historical_candles
                             ALTER COLUMN open_time TYPE TIMESTAMPTZ USING open_time::timestamptz;
                     END IF;
-                EXCEPTION WHEN others THEN NULL; END;
+                EXCEPTION WHEN others THEN NULL; END $$;
                 DO $$
                 BEGIN
                     IF EXISTS (
@@ -628,7 +628,7 @@ namespace ValutaBot.App.MiniApp.Data
                         ALTER TABLE weekend_otc_experiments
                             ALTER COLUMN open_time TYPE TIMESTAMPTZ USING open_time::timestamptz;
                     END IF;
-                EXCEPTION WHEN others THEN NULL; END;
+                EXCEPTION WHEN others THEN NULL; END $$;
 
                 -- Preserve module_diagnostics across C# restarts (populated nightly by Python _daily_diagnostics_loop)
                 CREATE TABLE IF NOT EXISTS module_diagnostics (
