@@ -283,11 +283,15 @@ public class PaperTradingServiceTests
             76, "s10", londonUtc, isQuantSubminute: true, mlDirectionalConfidence: 0.630, consensusProbabilityPct: 63);
         Assert.False(s10LowPay.MeetsProbabilityGate);
 
-        // OVERLAP session raises EV hurdle (+2%) on >=s10 (s10 at 85% needs ~63.55%), without throttling profitable OVERLAP s5 setups
+        // OVERLAP session raises EV hurdle on s10 (+2.2%) AND mildly on s5 (+1.8%, blocking weak 60% traps while keeping 62.5%+ winners)
         var s10Overlap = ValutaBot.MiniApp.Features.MarketAnalysis.MarketAnalysisOrchestrator.EvaluateAdaptiveEntryPolicy(
             85, "s10", overlapUtc, isQuantSubminute: true, mlDirectionalConfidence: 0.630, consensusProbabilityPct: 63);
         Assert.False(s10Overlap.MeetsProbabilityGate);
         Assert.Equal("OVERLAP", s10Overlap.Session);
+
+        var s5OverlapWeak = ValutaBot.MiniApp.Features.MarketAnalysis.MarketAnalysisOrchestrator.EvaluateAdaptiveEntryPolicy(
+            82, "s5", overlapUtc, isQuantSubminute: true, mlDirectionalConfidence: 0.605, consensusProbabilityPct: 61);
+        Assert.False(s5OverlapWeak.MeetsProbabilityGate);
 
         var s5Overlap = ValutaBot.MiniApp.Features.MarketAnalysis.MarketAnalysisOrchestrator.EvaluateAdaptiveEntryPolicy(
             82, "s5", overlapUtc, isQuantSubminute: true, mlDirectionalConfidence: 0.625, consensusProbabilityPct: 63);
@@ -303,24 +307,23 @@ public class PaperTradingServiceTests
             83, "s5", londonUtc, isQuantSubminute: true, mlDirectionalConfidence: 0.630, consensusProbabilityPct: 63, marketRegime: "CHAOS_EXPANSION");
         Assert.True(chaosStrong.MeetsProbabilityGate);
 
-        // s30 blocks borderline 57.5% at mediocre 82% payout (BE 54.95% + 3.0% = 57.95%),
-        // while high-payout 92% s30 (56.5%) and m1 (54.5% > BE 52.08% + 2.0% = 54.08%) are allowed cleanly.
+        // s30 and m1 block empirical negative-EV 55-57% coin flips (even at 92% payout) while allowing genuinely edge-positive 59%+ entries
         var s30WeakBlocked = ValutaBot.MiniApp.Features.MarketAnalysis.MarketAnalysisOrchestrator.EvaluateAdaptiveEntryPolicy(
-            82, "s30", londonUtc, isQuantSubminute: true, mlDirectionalConfidence: 0.575, consensusProbabilityPct: 58);
-        Assert.False(s30WeakBlocked.MeetsProbabilityGate);
-        Assert.True(s30WeakBlocked.RequiredExactPct >= 57.9);
-
-        var s30HighPayAllowed = ValutaBot.MiniApp.Features.MarketAnalysis.MarketAnalysisOrchestrator.EvaluateAdaptiveEntryPolicy(
             92, "s30", londonUtc, isQuantSubminute: true, mlDirectionalConfidence: 0.565, consensusProbabilityPct: 57);
-        Assert.True(s30HighPayAllowed.MeetsProbabilityGate);
+        Assert.False(s30WeakBlocked.MeetsProbabilityGate);
+        Assert.True(s30WeakBlocked.RequiredExactPct >= 58.0);
+
+        var s30StrongAllowed = ValutaBot.MiniApp.Features.MarketAnalysis.MarketAnalysisOrchestrator.EvaluateAdaptiveEntryPolicy(
+            92, "s30", londonUtc, isQuantSubminute: true, mlDirectionalConfidence: 0.590, consensusProbabilityPct: 59);
+        Assert.True(s30StrongAllowed.MeetsProbabilityGate);
 
         var m1LowPayBlocked = ValutaBot.MiniApp.Features.MarketAnalysis.MarketAnalysisOrchestrator.EvaluateAdaptiveEntryPolicy(
             82, "m1", londonUtc, isQuantSubminute: true, mlDirectionalConfidence: 0.545, consensusProbabilityPct: 55);
         Assert.False(m1LowPayBlocked.MeetsProbabilityGate);
 
-        var m1HighPayAllowed = ValutaBot.MiniApp.Features.MarketAnalysis.MarketAnalysisOrchestrator.EvaluateAdaptiveEntryPolicy(
-            92, "m1", londonUtc, isQuantSubminute: true, mlDirectionalConfidence: 0.545, consensusProbabilityPct: 55);
-        Assert.True(m1HighPayAllowed.MeetsProbabilityGate);
+        var m1HighPayTrapBlocked = ValutaBot.MiniApp.Features.MarketAnalysis.MarketAnalysisOrchestrator.EvaluateAdaptiveEntryPolicy(
+            92, "m1", londonUtc, isQuantSubminute: true, mlDirectionalConfidence: 0.550, consensusProbabilityPct: 55);
+        Assert.False(m1HighPayTrapBlocked.MeetsProbabilityGate);
 
         var m1StrongAllowed = ValutaBot.MiniApp.Features.MarketAnalysis.MarketAnalysisOrchestrator.EvaluateAdaptiveEntryPolicy(
             90, "m1", londonUtc, isQuantSubminute: true, mlDirectionalConfidence: 0.610, consensusProbabilityPct: 61);

@@ -22,7 +22,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
 
-MODEL_VERSION = "neural_quant_v8"
+MODEL_VERSION = "neural_quant_v9"
 MODEL_DIR = os.path.dirname(os.path.abspath(__file__))
 DEFAULT_NPZ_PATH = os.path.join(MODEL_DIR, "subminute_quant_v7.npz")
 DEFAULT_META_PATH = os.path.join(MODEL_DIR, "subminute_quant_v7.json")
@@ -195,6 +195,17 @@ STRUCT_FEATURES: List[str] = [
     "dxy_sync_move",
 ]
 
+MACRO_LIQUIDITY_FEATURES: List[str] = [
+    "p_usd_1m",
+    "p_usd_5m",
+    "p_disp_1m",
+    "day_pos",
+    "day_wick_rej",
+    "vol_shock_5_120",
+    "vol_coil_20_60",
+    "body_eff_20",
+]
+
 MICRO_FEATURES: List[str] = [
     "micro_last_r",
     "micro_last2_r",
@@ -217,6 +228,7 @@ ALL_FEATURES: List[str] = (
     + STATE_FEATURES
     + HTF_FEATURES
     + STRUCT_FEATURES
+    + MACRO_LIQUIDITY_FEATURES
     + MICRO_FEATURES
 )
 
@@ -231,6 +243,7 @@ _MIRROR_FLIP_SIGN = {
     "sg_vel_z", "sg_acc_z", "kal_dev_z",
     "z_s60", "z_s120", "dist_ema120", "m5_slope_z", "m15_slope_z",
     "signed_tick_thrust", "wick_rej_at_edge", "imp_eff_dir",
+    "p_usd_1m", "p_usd_5m", "day_wick_rej",
     "micro_last_r", "micro_last2_r", "micro_first_half_r", "micro_second_half_r", "micro_late_share",
     "micro_last5_cpos", "micro_last5_wick",
     "micro_last_z", "micro_last2_z", "micro_sec_half_z",
@@ -238,7 +251,7 @@ _MIRROR_FLIP_SIGN = {
 _MIRROR_ONE_MINUS = {
     "close_pos", "prev_close_pos", "m5_close_pos", "m15_close_pos", "donchian_pos20",
     "up_frac10", "up_frac20",
-    "ch60", "ch120", "htf_ch_288",
+    "ch60", "ch120", "htf_ch_288", "day_pos",
 }
 _MIRROR_HUNDRED_MINUS = {"rsi7", "rsi14"}
 _MIRROR_SWAP = [("uwick_ratio", "lwick_ratio")]
@@ -446,6 +459,110 @@ def _extract_macro_field(macro: Dict[str, Any], *keys: str) -> Optional[float]:
     return None
 
 
+SEQ_MIRROR_SIGNS = np.array([-1.0, -1.0, -1.0, 1.0, -1.0], dtype=np.float32)
+
+
+def _compute_causal_day_extrema(ts: np.ndarray, h: np.ndarray, l: np.ndarray) -> Tuple[np.ndarray, np.ndarray]:
+    """Strictly causal running UTC-day High & Low extrema up to each bar index."""
+    n = len(ts)
+    day_ids = ts // 86400
+    day_high = np.empty(n, dtype=np.float64)
+    day_low = np.empty(n, dtype=np.float64)
+    cur_d = -1
+    dh = -1e18
+    dl = 1e18
+    for i in range(n):
+        d = int(day_ids[i])
+        if d != cur_d:
+            cur_d = d
+            dh = float(h[i])
+            dl = float(l[i])
+        else:
+            if h[i] > dh:
+                dh = float(h[i])
+            if l[i] < dl:
+                dl = float(l[i])
+        day_high[i] = dh
+        day_low[i] = dl
+    return day_high, day_low
+
+
+def compute_seq_tensor_batch(
+    ts: np.ndarray,
+    o: np.ndarray,
+    h: np.ndarray,
+    l: np.ndarray,
+    c: np.ndarray,
+    dt: int,
+    win: int = 24,
+) -> np.ndarray:
+    """
+    Vectorized strictly-causal `(N, win, 5)` float32 bar-trajectory tensor matching `HybridSeqResMLPNet`:
+    channels `[ret/atr20, body_signed/atr20, wick_asym, rng/atr20, close_pos_centered]`.
+    """
+    n = len(c)
+    seq = np.zeros((n, win, 5), dtype=np.float32)
+    if n < win:
+        return seq
+
+    ts = np.asarray(ts, dtype=np.int64)
+    o = np.maximum(np.asarray(o, dtype=np.float64), 1e-9)
+    h = np.asarray(h, dtype=np.float64)
+    l = np.asarray(l, dtype=np.float64)
+    c = np.maximum(np.asarray(c, dtype=np.float64), 1e-9)
+
+    prev_c = np.empty(n, dtype=np.float64)
+    prev_c[0] = o[0]
+    prev_c[1:] = c[:-1]
+    prev_c = np.maximum(prev_c, 1e-9)
+    dt_prev = np.empty(n, dtype=np.int64)
+    dt_prev[0] = dt
+    dt_prev[1:] = np.diff(ts)
+    is_contig = dt_prev == dt
+
+    ret_close = (c - prev_c) / prev_c * 10000.0
+    body_signed = (c - o) / o * 10000.0
+    ret = np.where(is_contig, ret_close, body_signed)
+    rng = np.maximum(h - l, 0.0) / prev_c * 10000.0
+    uwick = np.maximum(h - np.maximum(o, c), 0.0) / prev_c * 10000.0
+    lwick = np.maximum(np.minimum(o, c) - l, 0.0) / prev_c * 10000.0
+    eps_rng = np.maximum(rng, 0.05)
+    wick_asym = (lwick - uwick) / eps_rng
+    atr20 = _rolling_mean(rng, 20)
+    eps_atr20 = np.maximum(np.where(np.isfinite(atr20), atr20, 0.5), 0.05)
+    span_hl = h - l
+    close_pos_c = np.where(span_hl > 1e-12, np.clip((c - l) / np.maximum(span_hl, 1e-12), 0.0, 1.0) - 0.5, 0.0)
+
+    raw = np.column_stack([ret, body_signed, wick_asym, rng, close_pos_c]).astype(np.float32)
+    w_view = np.lib.stride_tricks.sliding_window_view(raw, win, axis=0).transpose(0, 2, 1).copy()
+    ea = eps_atr20[win - 1 :].astype(np.float32)
+    w_view[:, :, 0] = np.clip(w_view[:, :, 0] / ea[:, None], -6.0, 6.0)
+    w_view[:, :, 1] = np.clip(w_view[:, :, 1] / ea[:, None], -6.0, 6.0)
+    w_view[:, :, 3] = np.clip(w_view[:, :, 3] / ea[:, None], 0.0, 8.0)
+    seq[win - 1 :] = np.nan_to_num(w_view, nan=0.0)
+    return seq
+
+
+def compute_seq_tensor_latest(
+    candles: Sequence[Dict[str, Any]], interval: str, win: int = 24
+) -> Optional[np.ndarray]:
+    """O(win) extraction of the final causal `(win, 5)` bar-trajectory tensor matching `compute_seq_tensor_batch[-1]`."""
+    canon = normalize_interval(interval)
+    if canon is None or not candles or len(candles) < win:
+        return None
+    dt = INTERVAL_SECONDS[canon]
+    ordered = sorted(candles, key=lambda row: int(row.get("openTime", row.get("open_time", 0))))
+    tail = ordered[-(win + 2) :]
+    ts = np.array([int(r.get("openTime", r.get("open_time", 0))) for r in tail], dtype=np.int64)
+    o = np.maximum(np.array([float(r.get("open", 0.0)) for r in tail], dtype=np.float64), 1e-9)
+    h = np.array([float(r.get("high", 0.0)) for r in tail], dtype=np.float64)
+    l = np.array([float(r.get("low", 0.0)) for r in tail], dtype=np.float64)
+    c = np.maximum(np.array([float(r.get("close", 0.0)) for r in tail], dtype=np.float64), 1e-9)
+    if np.any(~np.isfinite(o)) or np.any(~np.isfinite(c)) or np.any(c <= 0):
+        return None
+    return compute_seq_tensor_batch(ts, o, h, l, c, dt, win=win)[-1]
+
+
 def compute_features_batch(
     ts: np.ndarray,
     o: np.ndarray,
@@ -462,6 +579,8 @@ def compute_features_batch(
     usd_sign: float = 0.0,
     s5_h: Optional[np.ndarray] = None,
     s5_l: Optional[np.ndarray] = None,
+    peer_arrays: Optional[Tuple[np.ndarray, np.ndarray, np.ndarray]] = None,
+    day_anchors: Optional[Tuple[np.ndarray, np.ndarray]] = None,
 ) -> Tuple[np.ndarray, np.ndarray]:
     """
     Computes the exact (N, len(ALL_FEATURES)) feature matrix and valid_history boolean mask
@@ -778,6 +897,37 @@ def compute_features_batch(
     imp_eff_dir = (sum_r4 / eps_atr20) * er20
     dxy_sync_move = np.where(np.isfinite(usd_idx_1m), np.tanh(usd_idx_1m * (ret / eps_atr20) * 0.25), np.nan)
 
+    # Multi-pair LOO USD basket + cross-pair dispersion + causal Day High/Low liquidity + universal shock/coil ratios
+    p_usd_1m = np.full(n, np.nan, dtype=np.float64)
+    p_usd_5m = np.full(n, np.nan, dtype=np.float64)
+    p_disp_1m = np.full(n, np.nan, dtype=np.float64)
+    if peer_arrays is not None:
+        raw_p1 = np.asarray(peer_arrays[0], dtype=np.float64)
+        raw_p5 = np.asarray(peer_arrays[1], dtype=np.float64)
+        raw_disp = np.asarray(peer_arrays[2], dtype=np.float64)
+        if abs(usd_sign) > 0.5:
+            p_usd_1m = np.where(np.isfinite(raw_p1), np.clip(raw_p1, -50.0, 50.0) * usd_sign, np.nan)
+            p_usd_5m = np.where(np.isfinite(raw_p5), np.clip(raw_p5, -80.0, 80.0) * usd_sign, np.nan)
+        p_disp_1m = np.where(np.isfinite(raw_disp), np.clip(raw_disp, 0.0, 50.0), np.nan)
+    elif np.any(np.isfinite(usd_idx_1m)):
+        p_usd_1m = usd_idx_1m
+        p_usd_5m = usd_idx_5m
+
+    if day_anchors is not None:
+        day_high = np.asarray(day_anchors[0], dtype=np.float64)
+        day_low = np.asarray(day_anchors[1], dtype=np.float64)
+    else:
+        day_high, day_low = _compute_causal_day_extrema(ts, h, l)
+    day_span = np.maximum(day_high - day_low, 0.0)
+    day_pos = np.where(day_span > 1e-12, np.clip((c - day_low) / np.maximum(day_span, 1e-12), 0.0, 1.0), 0.5)
+    day_wick_rej = wick_asym * (np.abs(day_pos - 0.5) * 2.0)
+
+    rng_ma90 = _rolling_mean(rng, 90)
+    vol_shock_5_120 = np.where(np.isfinite(rng_ma90), np.clip(atr5 / np.maximum(rng_ma90, 0.05), 0.0, 8.0), np.nan)
+    std60 = _rolling_std(ret, 60)
+    vol_coil_20_60 = np.where(np.isfinite(std60), np.clip(std20 / np.maximum(std60, 0.05), 0.0, 5.0), np.nan)
+    body_eff_20 = _rolling_mean(body, 20) / eps_atr20
+
     cols = [
         ret,
         body_signed,
@@ -872,6 +1022,14 @@ def compute_features_batch(
         ext_vs_htf,
         imp_eff_dir,
         dxy_sync_move,
+        p_usd_1m,
+        p_usd_5m,
+        p_disp_1m,
+        day_pos,
+        day_wick_rej,
+        vol_shock_5_120,
+        vol_coil_20_60,
+        body_eff_20,
         micro_last_r,
         micro_last2_r,
         micro_first_half_r,
@@ -935,10 +1093,24 @@ def compute_features_latest(
             s5_c = np.array([float(r.get("close", 0.0)) for r in m_ord], dtype=np.float64)
 
     basket_arrays = None
+    peer_arrays = None
+    day_anchors = None
     u_sign = usd_basket_sign(symbol)
-    if macro_context and abs(u_sign) > 0.5:
-        raw_m = macro_context.get("MacroContext") or macro_context.get("macro_context") or macro_context
-        if isinstance(raw_m, dict):
+    raw_m = (
+        macro_context.get("MacroContext") or macro_context.get("macro_context") or macro_context
+        if isinstance(macro_context, dict)
+        else None
+    )
+    if isinstance(raw_m, dict):
+        dh_m = _extract_macro_field(raw_m, "DayHigh", "day_high")
+        dl_m = _extract_macro_field(raw_m, "DayLow", "day_low")
+        if dh_m is not None and dl_m is not None and dh_m >= dl_m > 0.0:
+            dh_arr, dl_arr = _compute_causal_day_extrema(ts, h, l)
+            dh_arr[-1] = max(float(dh_arr[-1]), float(dh_m))
+            dl_arr[-1] = min(float(dl_arr[-1]), float(dl_m))
+            day_anchors = (dh_arr, dl_arr)
+
+        if abs(u_sign) > 0.5:
             d1 = _extract_macro_field(raw_m, "DxyMomentum1mBps", "dxy_momentum_1m_bps")
             d5 = _extract_macro_field(raw_m, "DxyMomentum5mBps", "dxy_momentum_5m_bps")
             bs = _extract_macro_field(raw_m, "BasketSyncScore", "basket_sync_score")
@@ -950,6 +1122,18 @@ def compute_features_latest(
                 a1[-1] = d1
                 a5[-1] = d5
                 ab[-1] = bs
+                pd1 = _extract_macro_field(raw_m, "PeerDxyMomentum1mBps", "peer_dxy_momentum_1m_bps")
+                pd5 = _extract_macro_field(raw_m, "PeerDxyMomentum5mBps", "peer_dxy_momentum_5m_bps")
+                disp1 = _extract_macro_field(raw_m, "BasketDispersion1mBps", "basket_dispersion_1m_bps")
+                if pd1 is not None or disp1 is not None:
+                    ap1 = np.full(n_c, np.nan, dtype=np.float64)
+                    ap5 = np.full(n_c, np.nan, dtype=np.float64)
+                    adisp = np.full(n_c, np.nan, dtype=np.float64)
+                    ap1[-1] = pd1 if pd1 is not None else d1
+                    ap5[-1] = pd5 if pd5 is not None else d5
+                    adisp[-1] = disp1 if disp1 is not None else np.nan
+                    peer_arrays = (ap1, ap5, adisp)
+
                 d5s = _extract_macro_field(raw_m, "DxyMomentum5sBps", "dxy_momentum_5s_bps")
                 d15s = _extract_macro_field(raw_m, "DxyMomentum15sBps", "dxy_momentum_15s_bps")
                 d30s = _extract_macro_field(raw_m, "DxyMomentum30sBps", "dxy_momentum_30s_bps")
@@ -974,6 +1158,8 @@ def compute_features_latest(
         basket_arrays=basket_arrays,
         usd_sign=u_sign,
         s5_h=s5_h, s5_l=s5_l,
+        peer_arrays=peer_arrays,
+        day_anchors=day_anchors,
     )
     if len(mat) == 0:
         return None
@@ -1150,6 +1336,93 @@ def eval_resnn_prob_batch(
     return _sigmoid_clip(0.5 * (lp - ln))
 
 
+def _causal_conv1d_k3(x: np.ndarray, w: np.ndarray, b: np.ndarray, dilation: int) -> np.ndarray:
+    """
+    Pure-NumPy causal dilated Conv1d(kernel_size=3, padding=2*dilation)[..., :T].
+    Accepts 2D `(T, C_in)` or 3D `(N, T, C_in)` with `w` shaped `(C_out, C_in, 3)`.
+    """
+    pad = 2 * dilation
+    if x.ndim == 2:
+        t_len = x.shape[0]
+        xp = np.pad(x, ((pad, 0), (0, 0)), mode="constant")
+        return (
+            xp[0:t_len] @ w[:, :, 0].T
+            + xp[dilation : dilation + t_len] @ w[:, :, 1].T
+            + xp[2 * dilation : 2 * dilation + t_len] @ w[:, :, 2].T
+            + b
+        )
+    t_len = x.shape[1]
+    xp = np.pad(x, ((0, 0), (pad, 0), (0, 0)), mode="constant")
+    return (
+        xp[:, 0:t_len] @ w[:, :, 0].T
+        + xp[:, dilation : dilation + t_len] @ w[:, :, 1].T
+        + xp[:, 2 * dilation : 2 * dilation + t_len] @ w[:, :, 2].T
+        + b
+    )
+
+
+def eval_hybnn_raw_logit(
+    arrays: Dict[str, np.ndarray], prefix: str, x: np.ndarray, seq: np.ndarray
+) -> np.ndarray | float:
+    """Evaluates raw directional logit of `HybridSeqResMLPNet` (`1D` or `2D` batch) in pure NumPy."""
+    meds = arrays[f"{prefix}_meds"]
+    scale = arrays[f"{prefix}_scale"]
+    fin = np.isfinite(x)
+    x_imp = np.where(fin, x, meds)
+    x_norm = np.clip((x_imp - meds) / np.maximum(scale, 1e-6), -6.0, 6.0)
+
+    s_in = np.asarray(seq, dtype=np.float64)
+    hs = _silu(_causal_conv1d_k3(s_in, arrays[f"{prefix}_c1_w"], arrays[f"{prefix}_c1_b"], dilation=1))
+    hs = hs + _silu(_causal_conv1d_k3(hs, arrays[f"{prefix}_c2_w"], arrays[f"{prefix}_c2_b"], dilation=2))
+    hs = hs + _silu(_causal_conv1d_k3(hs, arrays[f"{prefix}_c3_w"], arrays[f"{prefix}_c3_b"], dilation=4))
+    if np.ndim(x) == 1:
+        s_feat = np.concatenate([hs[-1], np.mean(hs[-6:], axis=0)], axis=-1)
+    else:
+        s_feat = np.concatenate([hs[:, -1, :], np.mean(hs[:, -6:, :], axis=1)], axis=-1)
+    s_emb = _layer_norm(s_feat, arrays[f"{prefix}_sln_w"], arrays[f"{prefix}_sln_b"])
+
+    z_in = np.concatenate([x_norm, fin.astype(np.float64), s_emb], axis=-1)
+    h = z_in @ arrays[f"{prefix}_in_w"].T + arrays[f"{prefix}_in_b"]
+    h = _silu(_layer_norm(h, arrays[f"{prefix}_ln0_w"], arrays[f"{prefix}_ln0_b"]))
+    for blk in ("1", "2"):
+        hn = _layer_norm(h, arrays[f"{prefix}_n{blk}_w"], arrays[f"{prefix}_n{blk}_b"])
+        ab = hn @ arrays[f"{prefix}_g{blk}_w"].T + arrays[f"{prefix}_g{blk}_b"]
+        half = ab.shape[-1] // 2
+        act = ab[..., :half] * _sigmoid60(ab[..., half:])
+        h = h + (act @ arrays[f"{prefix}_o{blk}_w"].T + arrays[f"{prefix}_o{blk}_b"])
+
+    logit = h @ arrays[f"{prefix}_dir_w"] + arrays[f"{prefix}_dir_b"][0]
+    return float(logit) if np.ndim(x) == 1 else logit
+
+
+def eval_hybnn_prob_single(
+    arrays: Dict[str, np.ndarray],
+    prefix: str,
+    x: np.ndarray,
+    x_mir: np.ndarray,
+    seq: np.ndarray,
+    seq_mir: np.ndarray,
+) -> float:
+    """Strictly antisymmetric single-sample `HybridSeqResMLPNet` probability in pure NumPy."""
+    lp = float(eval_hybnn_raw_logit(arrays, prefix, x, seq))
+    ln = float(eval_hybnn_raw_logit(arrays, prefix, x_mir, seq_mir))
+    return float(_sigmoid_clip(0.5 * (lp - ln)))
+
+
+def eval_hybnn_prob_batch(
+    arrays: Dict[str, np.ndarray],
+    prefix: str,
+    X: np.ndarray,
+    X_mir: np.ndarray,
+    Seq: np.ndarray,
+    Seq_mir: np.ndarray,
+) -> np.ndarray:
+    """Vectorized strictly antisymmetric `HybridSeqResMLPNet` probability batch evaluation."""
+    lp = eval_hybnn_raw_logit(arrays, prefix, X, Seq)
+    ln = eval_hybnn_raw_logit(arrays, prefix, X_mir, Seq_mir)
+    return _sigmoid_clip(0.5 * (lp - ln))
+
+
 class SubminuteQuantPredictor:
     """Thread-safe singleton predictor for s5, s10, s15, s30, 1m PocketOption/Forex signals."""
 
@@ -1276,15 +1549,32 @@ class SubminuteQuantPredictor:
             p_nn = 0.5
             w_nn = 0.0
 
-        w_lr = float(iv_meta.get("w_lr", max(0.0, 1.0 - w_hgb - w_lgb - w_nn)))
-        w_sum = w_hgb + w_lgb + w_nn + w_lr
+        w_hyb = float(iv_meta.get("w_hyb", 0.0))
+        has_hyb = w_hyb > 0.0 and f"{canon}_hyb_in_w" in self.arrays
+        if has_hyb:
+            seq_latest = compute_seq_tensor_latest(candles, canon, win=24)
+            if seq_latest is not None:
+                p_hyb = eval_hybnn_prob_single(
+                    self.arrays, f"{canon}_hyb", x_hgb, x_hgb_mir, seq_latest, seq_latest * SEQ_MIRROR_SIGNS
+                )
+            else:
+                p_hyb = 0.5
+                w_hyb = 0.0
+                has_hyb = False
+        else:
+            p_hyb = 0.5
+            w_hyb = 0.0
+
+        w_lr = float(iv_meta.get("w_lr", max(0.0, 1.0 - w_hgb - w_lgb - w_nn - w_hyb)))
+        w_sum = w_hgb + w_lgb + w_nn + w_hyb + w_lr
         if w_sum > 0.0:
             w_hgb /= w_sum
             w_lgb /= w_sum
             w_nn /= w_sum
+            w_hyb /= w_sum
             w_lr /= w_sum
         else:
-            w_hgb, w_lgb, w_nn, w_lr = 1.0, 0.0, 0.0, 0.0
+            w_hgb, w_lgb, w_nn, w_hyb, w_lr = 1.0, 0.0, 0.0, 0.0, 0.0
 
         if w_lr > 0.0:
             p_lr = 0.5 * (
@@ -1294,7 +1584,7 @@ class SubminuteQuantPredictor:
         else:
             p_lr = 0.5
 
-        p_raw_up = w_hgb * p_hgb + w_lgb * p_lgb + w_nn * p_nn + w_lr * p_lr
+        p_raw_up = w_hgb * p_hgb + w_lgb * p_lgb + w_nn * p_nn + w_hyb * p_hyb + w_lr * p_lr
 
         # Tie probability hazard check (symmetric across mirror)
         p_tie = 0.0
@@ -1471,6 +1761,7 @@ class SubminuteQuantPredictor:
             "jump_guarded": jump_guarded,
             "basket_active": basket_active,
             "nn_active": has_nn,
+            "hyb_active": has_hyb,
             "calibrator": calibrator_scope,
             "raw_uncapped_prob": round(float(raw_uncapped_prob), 4),
             "top_features": top_features,

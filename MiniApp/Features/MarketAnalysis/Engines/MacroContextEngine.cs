@@ -27,7 +27,10 @@ namespace ValutaBot.MiniApp.Features.MarketAnalysis.Engines
         double DxyMomentum5sBps = 0.0,
         double DxyMomentum15sBps = 0.0,
         double DxyMomentum30sBps = 0.0,
-        double BasketSync5sScore = 0.5
+        double BasketSync5sScore = 0.5,
+        double PeerDxyMomentum1mBps = 0.0,
+        double PeerDxyMomentum5mBps = 0.0,
+        double BasketDispersion1mBps = 0.0
     );
 
     /// <summary>
@@ -147,7 +150,7 @@ namespace ValutaBot.MiniApp.Features.MarketAnalysis.Engines
             }
         }
 
-        public static DollarBasketMetrics ComputeDollarBasketMetrics(DateTime? asOfUtc = null)
+        public static DollarBasketMetrics ComputeDollarBasketMetrics(DateTime? asOfUtc = null, string? excludeAsset = null)
         {
             var snapshots = new Dictionary<string, (DateTime time, double price)[]>(StringComparer.OrdinalIgnoreCase);
             string[] trackedPairs = { "EURUSD", "GBPUSD", "AUDUSD", "USDJPY", "USDCAD", "USDCHF" };
@@ -163,12 +166,13 @@ namespace ValutaBot.MiniApp.Features.MarketAnalysis.Engines
                 ValutaBot.MiniApp.PriceFeed.UsePocketOption && ValutaBot.MiniApp.PocketOptionWebSocketStream.LastBrokerTickUtc != DateTime.MinValue
                     ? ValutaBot.MiniApp.PocketOptionWebSocketStream.GetBrokerTimeUtc()
                     : DateTime.UtcNow);
-            return ComputeMetricsFromSnapshots(refNow, snapshots);
+            return ComputeMetricsFromSnapshots(refNow, snapshots, excludeAsset);
         }
 
         internal static DollarBasketMetrics ComputeMetricsFromSnapshots(
             DateTime now,
-            IReadOnlyDictionary<string, (DateTime time, double price)[]> snapshots)
+            IReadOnlyDictionary<string, (DateTime time, double price)[]> snapshots,
+            string? excludeAsset = null)
         {
             var cutoff5s = now.AddSeconds(-5);
             var cutoff15s = now.AddSeconds(-15);
@@ -181,11 +185,17 @@ namespace ValutaBot.MiniApp.Features.MarketAnalysis.Engines
             var usdReturns30s = new List<double>();
             var usdReturns1m = new List<double>();
             var usdReturns5m = new List<double>();
+            var peerReturns1m = new List<double>();
+            var peerReturns5m = new List<double>();
+
+            string excludeBase = string.IsNullOrWhiteSpace(excludeAsset)
+                ? string.Empty
+                : ValutaBot.MiniApp.PriceFeed.BaseAsset(excludeAsset);
 
             // Major Dollar pairs: EURUSD, GBPUSD, AUDUSD (inverse USD), USDJPY, USDCAD, USDCHF (direct USD)
             string[] trackedPairs = { "EURUSD", "GBPUSD", "AUDUSD", "USDJPY", "USDCAD", "USDCHF" };
 
-            static void AccumulateWindow((DateTime time, double price)[] arr, int endIdx, double currentPrice, DateTime cutoff, bool isUsdBase, List<double> target)
+            static void AccumulateWindow((DateTime time, double price)[] arr, int endIdx, double currentPrice, DateTime cutoff, bool isUsdBase, List<double> target, List<double>? peerTarget = null)
             {
                 for (int i = 0; i <= endIdx; i++)
                 {
@@ -194,8 +204,10 @@ namespace ValutaBot.MiniApp.Features.MarketAnalysis.Engines
                         var item = arr[i];
                         if (item.price > 0 && currentPrice > 0)
                         {
-                            double ret = (currentPrice - item.price) / item.price;
-                            target.Add(isUsdBase ? ret : -ret);
+                            double rawRet = (currentPrice - item.price) / item.price;
+                            double signedRet = isUsdBase ? rawRet : -rawRet;
+                            target.Add(signedRet);
+                            peerTarget?.Add(signedRet);
                         }
                         break;
                     }
@@ -229,12 +241,13 @@ namespace ValutaBot.MiniApp.Features.MarketAnalysis.Engines
 
                 double currentPrice = arr[endIdx].price;
                 bool isUsdBase = IsUsdBase(pair);
+                bool isPeer = string.IsNullOrEmpty(excludeBase) || !string.Equals(pair, excludeBase, StringComparison.OrdinalIgnoreCase);
 
                 AccumulateWindow(arr, endIdx, currentPrice, cutoff5s, isUsdBase, usdReturns5s);
                 AccumulateWindow(arr, endIdx, currentPrice, cutoff15s, isUsdBase, usdReturns15s);
                 AccumulateWindow(arr, endIdx, currentPrice, cutoff30s, isUsdBase, usdReturns30s);
-                AccumulateWindow(arr, endIdx, currentPrice, cutoff1m, isUsdBase, usdReturns1m);
-                AccumulateWindow(arr, endIdx, currentPrice, cutoff5m, isUsdBase, usdReturns5m);
+                AccumulateWindow(arr, endIdx, currentPrice, cutoff1m, isUsdBase, usdReturns1m, isPeer ? peerReturns1m : null);
+                AccumulateWindow(arr, endIdx, currentPrice, cutoff5m, isUsdBase, usdReturns5m, isPeer ? peerReturns5m : null);
             }
 
             if (usdReturns1m.Count == 0 && usdReturns5s.Count == 0)
@@ -248,7 +261,17 @@ namespace ValutaBot.MiniApp.Features.MarketAnalysis.Engines
             var (dxy1m, syncScore) = SummarizeBasket(usdReturns1m);
             var (dxy5m, _) = SummarizeBasket(usdReturns5m);
 
-            return new DollarBasketMetrics(dxy1m, dxy5m, syncScore, dxy5s, dxy15s, dxy30s, sync5s);
+            double peerDxy1m = peerReturns1m.Count >= 3 ? Math.Round(peerReturns1m.Average() * 10000.0, 2) : dxy1m;
+            double peerDxy5m = peerReturns5m.Count >= 3 ? Math.Round(peerReturns5m.Average() * 10000.0, 2) : dxy5m;
+            double dispersion1m = 0.0;
+            if (usdReturns1m.Count >= 2)
+            {
+                double meanBps = usdReturns1m.Average() * 10000.0;
+                double variance = usdReturns1m.Average(r => { double d = r * 10000.0 - meanBps; return d * d; });
+                dispersion1m = Math.Round(Math.Sqrt(Math.Max(variance, 0.0)), 2);
+            }
+
+            return new DollarBasketMetrics(dxy1m, dxy5m, syncScore, dxy5s, dxy15s, dxy30s, sync5s, peerDxy1m, peerDxy5m, dispersion1m);
         }
 
         private static bool IsUsdBase(string pair)

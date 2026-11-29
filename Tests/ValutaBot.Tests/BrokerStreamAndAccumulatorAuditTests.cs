@@ -279,11 +279,13 @@ namespace ValutaBot.Tests
                     (t0,                 149.70),
                 },
             };
-            var sub = ValutaBot.MiniApp.Features.MarketAnalysis.Engines.MacroContextEngine.ComputeMetricsFromSnapshots(t0, snapshots);
+            var sub = ValutaBot.MiniApp.Features.MarketAnalysis.Engines.MacroContextEngine.ComputeMetricsFromSnapshots(t0, snapshots, "EURUSD");
             Assert.True(sub.DxyMomentum5sBps < -9.0 && sub.DxyMomentum5sBps > -11.0, $"dxy5s={sub.DxyMomentum5sBps}");
             Assert.True(sub.DxyMomentum15sBps < sub.DxyMomentum5sBps, $"dxy15s={sub.DxyMomentum15sBps} vs 5s={sub.DxyMomentum5sBps}");
             Assert.True(sub.DxyMomentum30sBps < sub.DxyMomentum15sBps, $"dxy30s={sub.DxyMomentum30sBps} vs 15s={sub.DxyMomentum15sBps}");
             Assert.Equal(1.0, sub.BasketSync5sScore);
+            Assert.True(double.IsFinite(sub.PeerDxyMomentum1mBps));
+            Assert.True(double.IsFinite(sub.BasketDispersion1mBps) && sub.BasketDispersion1mBps >= 0.0);
 
             // Point-in-time guarantee: ticks after target asOfUtc must NOT leak into an earlier candle's DXY snapshot
             var snapshotsWithFuture = new Dictionary<string, (DateTime time, double price)[]>

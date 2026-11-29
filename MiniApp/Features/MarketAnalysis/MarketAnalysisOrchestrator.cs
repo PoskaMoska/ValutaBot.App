@@ -481,10 +481,10 @@ public class MarketAnalysisOrchestrator(
                 dxyAsOfUtc = closedCloseUtc;
             }
         }
-        var dxyMetrics = MacroContextEngine.ComputeDollarBasketMetrics(dxyAsOfUtc);
+        var dxyMetrics = MacroContextEngine.ComputeDollarBasketMetrics(dxyAsOfUtc, prep.CleanAsset);
         if (dxyAsOfUtc.HasValue && dxyMetrics.DxyMomentum1mBps == 0.0 && dxyMetrics.DxyMomentum5sBps == 0.0 && dxyMetrics.BasketSyncScore == 0.5)
         {
-            dxyMetrics = MacroContextEngine.ComputeDollarBasketMetrics();
+            dxyMetrics = MacroContextEngine.ComputeDollarBasketMetrics(null, prep.CleanAsset);
         }
         double liveSpreadBps = 0.0;
 
@@ -500,6 +500,8 @@ public class MarketAnalysisOrchestrator(
         var subsecMetrics = RealtimeTickCollector.ComputeSubsecondTickMetrics(prep.CleanAsset, subsecRefUtc);
 
         var macroPayload = new {
+            DayHigh = S(dayAnchors.DayHigh),
+            DayLow = S(dayAnchors.DayLow),
             DayRangePositionPct = S(dayAnchors.DayRangePositionPct, 0.5),
             DistToDayHighBps = S(dayAnchors.DistToDayHighBps),
             DistToDayLowBps = S(dayAnchors.DistToDayLowBps),
@@ -512,6 +514,9 @@ public class MarketAnalysisOrchestrator(
             DxyMomentum15sBps = S(dxyMetrics.DxyMomentum15sBps),
             DxyMomentum30sBps = S(dxyMetrics.DxyMomentum30sBps),
             BasketSync5sScore = S(dxyMetrics.BasketSync5sScore),
+            PeerDxyMomentum1mBps = S(dxyMetrics.PeerDxyMomentum1mBps),
+            PeerDxyMomentum5mBps = S(dxyMetrics.PeerDxyMomentum5mBps),
+            BasketDispersion1mBps = S(dxyMetrics.BasketDispersion1mBps),
             SpreadBps = S(liveSpreadBps),
             PriceEntropy = S(priceEntropy),
             TrendMaturity = S(trendMaturity),
@@ -1027,15 +1032,15 @@ public class MarketAnalysisOrchestrator(
         bool isS10 = tfNorm == "s10";
         bool isS15 = tfNorm == "s15";
 
-        // Horizon-calibrated EV margins: ultra-short s5/s10 carry higher fill-latency buffer;
-        // s15/s30/m1 scale honestly with real payout breakeven without dead-blocking calibrated tails.
+        // Horizon-calibrated EV margins: ultra-short s5/s10 carry fill-latency buffer;
+        // s30/m1 enforce honest 4.5% edge + 58% floor so sub-58% coin flips never slip through on 92% payouts.
         double margin = tfNorm switch
         {
             "s5" => 0.055,
             "s10" => 0.068,
             "s15" => 0.045,
-            "s30" => 0.030,
-            "m1" or "1m" or "1min" => 0.020,
+            "s30" => 0.045,
+            "m1" or "1m" or "1min" => 0.045,
             _ => 0.045
         };
         if (payoutPct < 75)
@@ -1043,9 +1048,9 @@ public class MarketAnalysisOrchestrator(
             margin += 0.010;
         }
         string session = TradeOutcomeTracker.ComputeSession(utcNow);
-        if (!isS5 && string.Equals(session, "OVERLAP", StringComparison.OrdinalIgnoreCase))
+        if (string.Equals(session, "OVERLAP", StringComparison.OrdinalIgnoreCase))
         {
-            margin += isS10 ? 0.022 : (isS15 ? 0.015 : 0.010);
+            margin += isS5 ? 0.018 : (isS10 ? 0.022 : (isS15 ? 0.015 : 0.010));
         }
         if (string.Equals(marketRegime, "CHAOS_EXPANSION", StringComparison.OrdinalIgnoreCase))
         {
@@ -1057,8 +1062,8 @@ public class MarketAnalysisOrchestrator(
             "s5" => 59.0,
             "s10" => 58.8,
             "s15" => 58.0,
-            "s30" => 56.0,
-            "m1" or "1m" or "1min" => 54.0,
+            "s30" => 58.0,
+            "m1" or "1m" or "1min" => 58.0,
             _ => 58.0
         };
         double requiredExactPct = Math.Max(floorPct, (breakEvenWinRate + margin) * 100.0);
@@ -1283,6 +1288,8 @@ public class MarketAnalysisOrchestrator(
             HourUtc = DateTime.UtcNow.Hour,
             DayOfWeek = (int)DateTime.UtcNow.DayOfWeek == 0 ? 7 : (int)DateTime.UtcNow.DayOfWeek,
             Session = TradeOutcomeTracker.ComputeSession(DateTime.UtcNow),
+            DayHigh = S(sensors.DayAnchors.DayHigh),
+            DayLow = S(sensors.DayAnchors.DayLow),
             DayRangePositionPct = S(sensors.DayAnchors.DayRangePositionPct, 0.5),
             DistToDayHighBps = S(sensors.DayAnchors.DistToDayHighBps),
             DistToDayLowBps = S(sensors.DayAnchors.DistToDayLowBps),
@@ -1297,6 +1304,9 @@ public class MarketAnalysisOrchestrator(
             DxyMomentum15sBps = S(sensors.DxyMetrics.DxyMomentum15sBps),
             DxyMomentum30sBps = S(sensors.DxyMetrics.DxyMomentum30sBps),
             BasketSync5sScore = S(sensors.DxyMetrics.BasketSync5sScore),
+            PeerDxyMomentum1mBps = S(sensors.DxyMetrics.PeerDxyMomentum1mBps),
+            PeerDxyMomentum5mBps = S(sensors.DxyMetrics.PeerDxyMomentum5mBps),
+            BasketDispersion1mBps = S(sensors.DxyMetrics.BasketDispersion1mBps),
             SpreadBps = S(sensors.LiveSpreadBps),
             TickCountLastCandle = prep.ClosedCandles is { Length: > 0 } ? S(prep.ClosedCandles[^1].Volume) : 0,
             CrowdSentiment = S(liveCrowdSentiment, 50.0),

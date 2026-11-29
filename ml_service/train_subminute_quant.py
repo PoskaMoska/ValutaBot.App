@@ -56,15 +56,20 @@ from models.subminute_quant_predictor import (
     DEFAULT_NPZ_PATH,
     HTF_FEATURES,
     INTERVAL_SECONDS,
+    MACRO_LIQUIDITY_FEATURES,
     MICRO_FEATURES,
     MODEL_VERSION,
     REGIME_FEATURES,
     STATE_FEATURES,
     STRUCT_FEATURES,
+    _eval_lr,
     canonical_asset_base,
     compute_features_batch,
+    compute_seq_tensor_batch,
     eval_hgb_flat_batch,
+    eval_hybnn_prob_batch,
     eval_resnn_prob_batch,
+    SEQ_MIRROR_SIGNS,
     is_synthetic_otc_mask,
     is_weekend_otc_mask,
     mirror_feature_matrix,
@@ -75,8 +80,11 @@ from models.subminute_quant_predictor import (
 try:
     import torch
     from models.res_quant_net import (
+        pack_hybnn_for_npz,
         pack_resnn_for_npz,
+        predict_hybrid_seq,
         predict_res_quant,
+        train_hybrid_seq_model,
         train_res_quant_model,
     )
 
@@ -172,6 +180,7 @@ def _make_hgb(tf: str, seed: int = 42) -> HistGradientBoostingClassifier:
 def _make_lgb(tf: str, seed: int = 42) -> Any:
     if lgb is None:
         return None
+    n_jobs = min(6, os.cpu_count() or 4)
     if tf == "1min":
         return lgb.LGBMClassifier(
             n_estimators=420,
@@ -184,7 +193,7 @@ def _make_lgb(tf: str, seed: int = 42) -> Any:
             colsample_bytree=0.65,
             reg_alpha=5.0,
             reg_lambda=25.0,
-            n_jobs=2,
+            n_jobs=n_jobs,
             random_state=seed,
             verbose=-1,
         )
@@ -200,7 +209,7 @@ def _make_lgb(tf: str, seed: int = 42) -> Any:
             colsample_bytree=0.65,
             reg_alpha=3.0,
             reg_lambda=15.0,
-            n_jobs=2,
+            n_jobs=n_jobs,
             random_state=seed,
             verbose=-1,
         )
@@ -215,7 +224,7 @@ def _make_lgb(tf: str, seed: int = 42) -> Any:
         colsample_bytree=0.65,
         reg_alpha=2.0,
         reg_lambda=12.0,
-        n_jobs=2,
+        n_jobs=n_jobs,
         random_state=seed,
         verbose=-1,
     )
@@ -262,11 +271,16 @@ def pack_lgb_for_npz(model: Any, prefix: str) -> Dict[str, np.ndarray]:
     }
 
 
-def _fit_robust_isotonic(dir_strength: np.ndarray, won: np.ndarray) -> Tuple[np.ndarray, np.ndarray]:
+def _fit_robust_isotonic(
+    dir_strength: np.ndarray,
+    won: np.ndarray,
+    prior: float = 30.0,
+    z_se: float = 1.0,
+) -> Tuple[np.ndarray, np.ndarray]:
     """
     Fits monotonic OOF non-tie win-rate calibration over equal-count quantile bins
-    with Empirical Bayes shrinkage toward 0.50 and a 1-SE conservative tail guard
-    so small-N coin-flip streaks can never inflate tail confidence.
+    with Empirical Bayes shrinkage toward 0.50 and a z-SE conservative tail guard
+    so small-N or high-bin-count coin-flip streaks cannot inflate tail confidence.
     """
     x = np.asarray(dir_strength, dtype=np.float64)
     y = np.asarray(won, dtype=np.float64)
@@ -285,7 +299,6 @@ def _fit_robust_isotonic(dir_strength: np.ndarray, won: np.ndarray) -> Tuple[np.
     n_bins = max(2, n // bin_sz)
     edges = np.linspace(0, n, n_bins + 1, dtype=np.int64)
 
-    prior = 30.0
     bx, by, bw = [], [], []
     for i in range(n_bins):
         lo, hi = int(edges[i]), int(edges[i + 1])
@@ -295,7 +308,7 @@ def _fit_robust_isotonic(dir_strength: np.ndarray, won: np.ndarray) -> Tuple[np.
         wins = float(np.sum(ys_s[lo:hi]))
         p_eb = (wins + 0.5 * prior) / (cnt + prior)
         se = math.sqrt(p_eb * (1.0 - p_eb) / (cnt + prior))
-        p_cons = float(np.clip(p_eb - 1.0 * se, 0.50, 0.75))
+        p_cons = float(np.clip(p_eb - z_se * se, 0.50, 0.75))
         bx.append(float(np.mean(xs_s[lo:hi])))
         by.append(p_cons)
         bw.append(float(cnt))
@@ -343,10 +356,36 @@ def _fit_shrunk_pair_isotonic(
     return grid_x.astype(np.float64), blended_y.astype(np.float64)
 
 
+def _panel_std_ddof0(arr: np.ndarray, min_count: int = 3) -> np.ndarray:
+    fin = np.isfinite(arr)
+    cnt = np.sum(fin, axis=1)
+    safe = np.maximum(cnt, 1)
+    z = np.where(fin, arr, 0.0)
+    mu = np.sum(z, axis=1) / safe
+    var = np.sum(np.where(fin, (z - mu[:, None]) ** 2, 0.0), axis=1) / safe
+    return np.where(cnt >= min_count, np.sqrt(np.maximum(var, 0.0)), np.nan)
+
+
+def _panel_peer_means(wdf: pd.DataFrame, global_mean: np.ndarray, prefix: str, min_count: int = 3) -> Dict[str, np.ndarray]:
+    cols_out: Dict[str, np.ndarray] = {}
+    all_cols = list(wdf.columns)
+    for col in all_cols:
+        peers = [c for c in all_cols if c != col]
+        if len(peers) < min_count:
+            cols_out[f"{prefix}__{col}"] = global_mean
+            continue
+        p_arr = wdf[peers].to_numpy()
+        p_fin = np.isfinite(p_arr)
+        p_cnt = np.sum(p_fin, axis=1)
+        p_mu = np.sum(np.where(p_fin, p_arr, 0.0), axis=1) / np.maximum(p_cnt, 1)
+        cols_out[f"{prefix}__{col}"] = np.where(p_cnt >= min_count, p_mu, global_mean)
+    return cols_out
+
+
 def _compute_usd_basket_df(df: pd.DataFrame, dt: int) -> Optional[pd.DataFrame]:
     """
-    Computes strictly causal per-timestamp USD basket momentum (1m & 5m) and sync score
-    across major USD pairs, matching live MacroContextEngine.ComputeDollarBasketMetrics.
+    Computes strictly causal per-timestamp USD basket momentum (1m & 5m), sync score,
+    cross-pair dispersion, and leave-one-out peer averages matching MacroContextEngine.
     """
     bars_1m = max(1, int(round(60.0 / max(1, dt))))
     bars_5m = max(1, int(round(300.0 / max(1, dt))))
@@ -357,7 +396,8 @@ def _compute_usd_basket_df(df: pd.DataFrame, dt: int) -> Optional[pd.DataFrame]:
         u_sign = usd_basket_sign(asset)
         if abs(u_sign) < 0.5:
             continue
-        gs = g.sort_values("ts")
+        a_norm = _norm_asset(asset)
+        gs = g.sort_values("ts").drop_duplicates("ts", keep="last")
         ts = gs["ts"].to_numpy()
         c = np.maximum(gs["close_price"].to_numpy(), 1e-9)
         n = len(c)
@@ -371,30 +411,41 @@ def _compute_usd_basket_df(df: pd.DataFrame, dt: int) -> Optional[pd.DataFrame]:
             ok5 = (ts[bars_5m:] - ts[:-bars_5m]) <= int(max(dt, 300) * 1.6)
             m5 = (c[bars_5m:] - c[:-bars_5m]) / np.maximum(c[:-bars_5m], 1e-9) * 10000.0 * u_sign
             r5[bars_5m:] = np.where(ok5 & (np.abs(m5) <= 80.0), m5, np.nan)
-        per_asset_1m[asset] = pd.Series(r1, index=ts)
-        per_asset_5m[asset] = pd.Series(r5, index=ts)
+        per_asset_1m[a_norm] = pd.Series(r1, index=ts)
+        per_asset_5m[a_norm] = pd.Series(r5, index=ts)
 
     if len(per_asset_1m) < 3:
         return None
 
     m1_df = pd.DataFrame(per_asset_1m)
     m5_df = pd.DataFrame(per_asset_5m)
-    dxy_1m = m1_df.median(axis=1, skipna=True)
-    dxy_5m = m5_df.median(axis=1, skipna=True)
+    m1_arr = m1_df.to_numpy()
+    m5_arr = m5_df.to_numpy()
+    vc1 = np.sum(np.isfinite(m1_arr), axis=1)
+    vc5 = np.sum(np.isfinite(m5_arr), axis=1)
+    dxy_1m = np.where(vc1 >= 3, np.sum(np.where(np.isfinite(m1_arr), m1_arr, 0.0), axis=1) / np.maximum(vc1, 1), np.nan)
+    dxy_5m = np.where(vc5 >= 3, np.sum(np.where(np.isfinite(m5_arr), m5_arr, 0.0), axis=1) / np.maximum(vc5, 1), np.nan)
 
-    signs = np.sign(m1_df.to_numpy())
-    med_sign = np.sign(dxy_1m.to_numpy())[:, None]
-    valid_cnt = np.sum(np.isfinite(m1_df.to_numpy()), axis=1)
+    signs = np.sign(m1_arr)
+    med_sign = np.sign(dxy_1m)[:, None]
     agree_cnt = np.sum(np.where(np.isfinite(signs) & (med_sign != 0), (signs == med_sign).astype(np.float64), 0.0), axis=1)
-    bsync = np.where(valid_cnt >= 3, np.where(med_sign[:, 0] == 0, 0.5, agree_cnt / np.maximum(valid_cnt, 1)), np.nan)
-    return pd.DataFrame({"dxy_1m": dxy_1m.to_numpy(), "dxy_5m": dxy_5m.to_numpy(), "bsync": bsync}, index=m1_df.index)
+    bsync = np.where(vc1 >= 3, np.where(med_sign[:, 0] == 0, 0.5, agree_cnt / np.maximum(vc1, 1)), np.nan)
+
+    out_cols: Dict[str, np.ndarray] = {
+        "dxy_1m": dxy_1m,
+        "dxy_5m": dxy_5m,
+        "bsync": bsync,
+        "p_disp_1m": _panel_std_ddof0(m1_arr, min_count=3),
+    }
+    out_cols.update(_panel_peer_means(m1_df, dxy_1m, "peer_1m"))
+    out_cols.update(_panel_peer_means(m5_df, dxy_5m, "peer_5m"))
+    return pd.DataFrame(out_cols, index=m1_df.index)
 
 
 def _compute_usd_basket_df_from_s5(s5_df: pd.DataFrame) -> Optional[pd.DataFrame]:
     """
-    Computes strictly causal s5-resolution USD basket momentum (5s, 15s, 30s, 1m, 5m)
-    and sync scores (bsync on 1m, bsync_5s on 5s) matching MacroContextEngine.
-    Indexed by s5 bar `open_time` (`end_ts = bar_open + dt - 5` aligns any TF's close).
+    Computes strictly causal s5-resolution USD basket momentum (5s, 15s, 30s, 1m, 5m),
+    sync scores (bsync on 1m, bsync_5s on 5s), dispersion, and leave-one-out peer averages.
     """
     windows = [
         ("5s", 1, 5, 50.0),
@@ -409,7 +460,8 @@ def _compute_usd_basket_df_from_s5(s5_df: pd.DataFrame) -> Optional[pd.DataFrame
         u_sign = usd_basket_sign(asset)
         if abs(u_sign) < 0.5:
             continue
-        gs = g.sort_values("ts").drop_duplicates("ts")
+        a_norm = _norm_asset(asset)
+        gs = g.sort_values("ts").drop_duplicates("ts", keep="last")
         ts = gs["ts"].to_numpy(np.int64)
         c = np.maximum(gs["close_price"].to_numpy(np.float64), 1e-9)
         n = len(c)
@@ -419,7 +471,7 @@ def _compute_usd_basket_df_from_s5(s5_df: pd.DataFrame) -> Optional[pd.DataFrame
                 ok = (ts[k_bars:] - ts[:-k_bars]) <= int(target_sec * 1.6)
                 ret = (c[k_bars:] - c[:-k_bars]) / np.maximum(c[:-k_bars], 1e-9) * 10000.0 * u_sign
                 arr[k_bars:] = np.where(ok & (np.abs(ret) <= cap), ret, np.nan)
-            per_asset[name][asset] = pd.Series(arr, index=ts)
+            per_asset[name][a_norm] = pd.Series(arr, index=ts)
 
     if len(per_asset["1m"]) < 3:
         return None
@@ -429,8 +481,10 @@ def _compute_usd_basket_df_from_s5(s5_df: pd.DataFrame) -> Optional[pd.DataFrame
     for name, _, _, _ in windows:
         wdf = pd.DataFrame(per_asset[name])
         dfs[name] = wdf
-        vc = np.sum(np.isfinite(wdf.to_numpy()), axis=1)
-        out_cols[f"dxy_{name}"] = np.where(vc >= 3, wdf.mean(axis=1, skipna=True).to_numpy(), np.nan)
+        arr = wdf.to_numpy()
+        fin = np.isfinite(arr)
+        vc = np.sum(fin, axis=1)
+        out_cols[f"dxy_{name}"] = np.where(vc >= 3, np.sum(np.where(fin, arr, 0.0), axis=1) / np.maximum(vc, 1), np.nan)
 
     def _sync(wdf: pd.DataFrame, dxy_vals: np.ndarray) -> np.ndarray:
         arr = wdf.to_numpy()
@@ -442,6 +496,9 @@ def _compute_usd_basket_df_from_s5(s5_df: pd.DataFrame) -> Optional[pd.DataFrame
 
     out_cols["bsync"] = _sync(dfs["1m"], out_cols["dxy_1m"])
     out_cols["bsync_5s"] = _sync(dfs["5s"], out_cols["dxy_5s"])
+    out_cols["p_disp_1m"] = _panel_std_ddof0(dfs["1m"].to_numpy(), min_count=3)
+    out_cols.update(_panel_peer_means(dfs["1m"], out_cols["dxy_1m"], "peer_1m"))
+    out_cols.update(_panel_peer_means(dfs["5m"], out_cols["dxy_5m"], "peer_5m"))
     return pd.DataFrame(out_cols, index=dfs["1m"].index)
 
 
@@ -450,10 +507,11 @@ def build_dataset_for_interval(
     dt: int,
     s5_map: Optional[Dict[str, Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]]],
     s5_basket_df: Optional[pd.DataFrame] = None,
-) -> Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
-    """Builds chronological (X, fwd, ts, asset_norm) arrays cleanly across all assets with jump guard."""
+    return_seq: bool = False,
+) -> Tuple[Any, ...]:
+    """Builds chronological (X, [Seq,] fwd, ts, asset_norm) arrays cleanly across all assets with jump guard."""
     fb_basket_df = _compute_usd_basket_df(df, dt)
-    x_list, fwd_list, ts_list, asset_list = [], [], [], []
+    x_list, seq_list, fwd_list, ts_list, asset_list = [], [], [], [], []
     for asset, g in df.groupby("asset", sort=False):
         g_s = g.sort_values("ts")
         ts = g_s["ts"].to_numpy()
@@ -467,8 +525,10 @@ def build_dataset_for_interval(
         if dt > 5 and s5_map is not None and asset in s5_map:
             st, so, sh, sl, sc = s5_map[asset]
 
+        a_norm = _norm_asset(asset)
         u_sign = usd_basket_sign(asset)
         basket_arrays = None
+        peer_arrays = None
         if abs(u_sign) > 0.5 and (s5_basket_df is not None or fb_basket_df is not None):
             n_g = len(ts)
             nan_v = np.full(n_g, np.nan, dtype=np.float64)
@@ -484,6 +544,13 @@ def build_dataset_for_interval(
             a1 = _pick("dxy_1m")
             a5 = _pick("dxy_5m")
             ab = _pick("bsync")
+            ap1 = _pick(f"peer_1m__{a_norm}")
+            ap5 = _pick(f"peer_5m__{a_norm}")
+            adisp = _pick("p_disp_1m")
+            ap1 = np.where(np.isfinite(ap1), ap1, a1)
+            ap5 = np.where(np.isfinite(ap5), ap5, a5)
+            peer_arrays = (ap1, ap5, adisp)
+
             if re_s5 is not None:
                 a5s = re_s5["dxy_5s"].to_numpy()
                 a15s = re_s5["dxy_15s"].to_numpy()
@@ -499,9 +566,11 @@ def build_dataset_for_interval(
             basket_arrays=basket_arrays,
             usd_sign=u_sign,
             s5_h=sh, s5_l=sl,
+            peer_arrays=peer_arrays,
         )
         if len(mat) == 0:
             continue
+        seq_mat = compute_seq_tensor_batch(ts, o, h, l, c, dt, win=24) if return_seq else None
         n = len(ts)
 
         # Exclude FX<->OTC switchover discontinuities (>40 bps jump inside 45-bar indicator window)
@@ -530,9 +599,20 @@ def build_dataset_for_interval(
             continue
 
         x_list.append(mat[keep])
+        if seq_mat is not None:
+            seq_list.append(seq_mat[keep])
         fwd_list.append(fwd[keep])
         ts_list.append(ts[keep])
-        asset_list.append(np.full(int(np.sum(keep)), _norm_asset(asset), dtype=object))
+        asset_list.append(np.full(int(np.sum(keep)), a_norm, dtype=object))
+
+    if not x_list:
+        empty_x = np.empty((0, len(ALL_FEATURES)), dtype=np.float64)
+        empty_f = np.empty(0, dtype=np.float64)
+        empty_t = np.empty(0, dtype=np.int64)
+        empty_a = np.empty(0, dtype=object)
+        if return_seq:
+            return empty_x, np.empty((0, 24, 5), dtype=np.float32), empty_f, empty_t, empty_a
+        return empty_x, empty_f, empty_t, empty_a
 
     X = np.vstack(x_list)
     fwd = np.concatenate(fwd_list)
@@ -540,6 +620,9 @@ def build_dataset_for_interval(
     assets = np.concatenate(asset_list)
 
     order = np.argsort(ts_all, kind="mergesort")
+    if return_seq:
+        S_all = np.vstack(seq_list)
+        return X[order], S_all[order], fwd[order], ts_all[order], assets[order]
     return X[order], fwd[order], ts_all[order], assets[order]
 
 
@@ -605,7 +688,8 @@ def build_phase_augmented_from_s5(
     dt: int,
     s5_map: Dict[str, Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]],
     s5_basket_df: Optional[pd.DataFrame],
-) -> Optional[Tuple[np.ndarray, np.ndarray, np.ndarray]]:
+    return_seq: bool = False,
+) -> Optional[Tuple[Any, ...]]:
     """
     Synthesizes non-zero phase-shifted OHLC grids strictly from s5 ticks for training
     (e.g. 6x on s30, 3x on s15, 2x on s10, 12x on 1min) while OOF/validation remain offset-0 only.
@@ -614,15 +698,22 @@ def build_phase_augmented_from_s5(
     if bars_needed < 2:
         return None
     phase_step = 10 if dt >= 60 else 5
-    parts_x, parts_f, parts_ts = [], [], []
+    parts_x, parts_seq, parts_f, parts_ts = [], [], [], []
     for phase in range(phase_step, dt, phase_step):
         resampled = resample_s5_grid(s5_df, dt, phase=phase)
         if not resampled.empty:
-            Xp, fp, tsp, _ = build_dataset_for_interval(
-                resampled, dt, s5_map, s5_basket_df=s5_basket_df
+            res = build_dataset_for_interval(
+                resampled, dt, s5_map, s5_basket_df=s5_basket_df, return_seq=return_seq
             )
+            if return_seq:
+                Xp, Sp, fp, tsp, _ = res
+            else:
+                Xp, fp, tsp, _ = res
+                Sp = None
             if len(Xp) > 0:
                 parts_x.append(Xp)
+                if Sp is not None:
+                    parts_seq.append(Sp)
                 parts_f.append(fp)
                 parts_ts.append(tsp)
     if not parts_x:
@@ -631,6 +722,9 @@ def build_phase_augmented_from_s5(
     f_aug = np.concatenate(parts_f)
     ts_aug = np.concatenate(parts_ts)
     order = np.argsort(ts_aug, kind="mergesort")
+    if return_seq:
+        S_aug = np.concatenate(parts_seq, axis=0)
+        return X_aug[order], S_aug[order], f_aug[order], ts_aug[order]
     return X_aug[order], f_aug[order], ts_aug[order]
 
 
@@ -720,10 +814,12 @@ def train_interval(
     assets_all: np.ndarray,
     oc_df: pd.DataFrame,
     cutoff_nov13: int,
-    aux_train: Optional[Tuple[np.ndarray, np.ndarray, np.ndarray]] = None,
+    aux_train: Optional[Tuple[Any, ...]] = None,
+    seq_all: Optional[np.ndarray] = None,
 ) -> Tuple[Dict[str, np.ndarray], Dict[str, Any]]:
     dt = INTERVAL_SECONDS[tf]
     X_raw_full = X_all
+    seq_raw_full = seq_all
     fwd_raw_full = fwd_all
     ts_raw_full = ts_all
 
@@ -731,13 +827,27 @@ def train_interval(
     # so models learn pure live FX structure without PRNG/rollover contamination.
     fx_mask = (~is_synthetic_otc_mask(ts_all)) & (~is_synthetic_otc_mask(ts_all + dt))
     X_all = X_all[fx_mask]
+    if seq_all is not None:
+        seq_all = seq_all[fx_mask]
     fwd_all = fwd_all[fx_mask]
     ts_all = ts_all[fx_mask]
     assets_all = assets_all[fx_mask]
+
+    aux_hgb_raw = aux_seq = aux_fwd = aux_ts = None
     if aux_train is not None:
-        ax, af, ats = aux_train
-        aux_fx = (~is_synthetic_otc_mask(ats)) & (~is_synthetic_otc_mask(ats + dt))
-        aux_train = (ax[aux_fx], af[aux_fx], ats[aux_fx])
+        if len(aux_train) == 4:
+            ax, aseq, af, ats = aux_train
+            aux_fx = (~is_synthetic_otc_mask(ats)) & (~is_synthetic_otc_mask(ats + dt))
+            aux_hgb_raw = ax[aux_fx]
+            aux_seq = aseq[aux_fx]
+            aux_fwd = af[aux_fx]
+            aux_ts = ats[aux_fx]
+        else:
+            ax, af, ats = aux_train
+            aux_fx = (~is_synthetic_otc_mask(ats)) & (~is_synthetic_otc_mask(ats + dt))
+            aux_hgb_raw = ax[aux_fx]
+            aux_fwd = af[aux_fx]
+            aux_ts = ats[aux_fx]
 
     n_core = len(CORE_FEATURES)
     max_hgb = len(ALL_FEATURES) - len(MICRO_FEATURES) if tf == "s5" else len(ALL_FEATURES)
@@ -755,6 +865,7 @@ def train_interval(
         | set(STATE_FEATURES)
         | set(HTF_FEATURES)
         | {"signed_tick_thrust", "wick_rej_at_edge", "htf_ch_288", "imp_eff_dir"}
+        | {"p_usd_1m", "p_usd_5m", "day_pos", "day_wick_rej"}
         | (
             set()
             if tf == "s5"
@@ -774,16 +885,15 @@ def train_interval(
     purge_sec = dt * 120
     atr20_idx = hgb_feature_names.index("atr20")
 
-    aux_hgb = aux_train[0][:, active_hgb_cols] if aux_train is not None else None
-    aux_core = aux_train[0][:, active_lr_cols] if aux_train is not None else None
-    aux_fwd = aux_train[1] if aux_train is not None else None
-    aux_ts = aux_train[2] if aux_train is not None else None
+    aux_hgb = aux_hgb_raw[:, active_hgb_cols] if aux_hgb_raw is not None else None
+    aux_core = aux_hgb_raw[:, active_lr_cols] if aux_hgb_raw is not None else None
 
     def _concat_train(
         mask_main: np.ndarray, t_limit: Optional[int], non_tie_only: bool = True
-    ) -> Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    ) -> Tuple[np.ndarray, np.ndarray, Optional[np.ndarray], np.ndarray, np.ndarray, np.ndarray]:
         xh = X_hgb_all[mask_main]
         xc = X_core_all[mask_main]
+        sq = seq_all[mask_main] if seq_all is not None else None
         fw = fwd_all[mask_main]
         tm = ts_all[mask_main]
         is_main = np.ones(len(fw), dtype=bool)
@@ -796,10 +906,12 @@ def train_interval(
             if np.any(am):
                 xh = np.vstack([xh, aux_hgb[am]])
                 xc = np.vstack([xc, aux_core[am]])
+                if sq is not None and aux_seq is not None:
+                    sq = np.concatenate([sq, aux_seq[am]], axis=0)
                 fw = np.concatenate([fw, aux_fwd[am]])
                 tm = np.concatenate([tm, aux_ts[am]])
                 is_main = np.concatenate([is_main, np.zeros(int(np.sum(am)), dtype=bool)])
-        return xh, xc, fw, tm, is_main
+        return xh, xc, sq, fw, tm, is_main
 
     def _fit_sym_lr(xc_tr: np.ndarray, y_tr: np.ndarray) -> Tuple[LogisticRegression, StandardScaler, np.ndarray]:
         xc_fit = np.vstack([xc_tr, mirror_feature_matrix(xc_tr, lr_feature_names)])
@@ -905,6 +1017,79 @@ def train_interval(
         xh_va_mir = mirror_feature_matrix(xh_va, hgb_feature_names)
         return predict_res_quant(nn_m, nn_meds, nn_scales, xh_va, xh_va_mir)
 
+    def _fit_sym_hybnn(
+        xh_tr: np.ndarray,
+        sq_tr: np.ndarray,
+        fw_tr: np.ndarray,
+        tm_tr: np.ndarray,
+        main_tr: np.ndarray,
+        fixed_epochs: Optional[int] = None,
+    ) -> Tuple[Any, np.ndarray, np.ndarray, int]:
+        y_tr_bin = (fw_tr > 0).astype(np.int64)
+        if fixed_epochs is not None:
+            x_mir = mirror_feature_matrix(xh_tr, hgb_feature_names)
+            r_tr = _ret_atr_targets(xh_tr, fw_tr)
+            return train_hybrid_seq_model(
+                xh_tr,
+                x_mir,
+                sq_tr,
+                y_tr_bin,
+                r_tr,
+                fixed_epochs=fixed_epochs,
+                max_epochs=14,
+                seq_dim=32,
+                hidden=128,
+                dropout=0.25,
+                lr=1e-3,
+                weight_decay=1e-2,
+                seed=42,
+            )
+
+        main_ts = tm_tr[main_tr]
+        t_val_start = int(np.quantile(main_ts, 0.88))
+        t_fit_end = t_val_start - purge_sec
+        fit_m = tm_tr <= t_fit_end
+        es_m = main_tr & (tm_tr >= t_val_start)
+        if int(np.sum(fit_m)) < 2000 or int(np.sum(es_m)) < 300:
+            t_fit_end = int(np.quantile(tm_tr, 0.85))
+            fit_m = tm_tr <= t_fit_end
+            es_m = tm_tr > t_fit_end
+
+        x_f = xh_tr[fit_m]
+        x_f_mir = mirror_feature_matrix(x_f, hgb_feature_names)
+        y_f = y_tr_bin[fit_m]
+        r_f = _ret_atr_targets(x_f, fw_tr[fit_m])
+
+        x_e = xh_tr[es_m]
+        x_e_mir = mirror_feature_matrix(x_e, hgb_feature_names)
+        y_e = y_tr_bin[es_m]
+
+        return train_hybrid_seq_model(
+            x_f,
+            x_f_mir,
+            sq_tr[fit_m],
+            y_f,
+            r_f,
+            X_es=x_e,
+            X_es_mir=x_e_mir,
+            Seq_es=sq_tr[es_m],
+            y_es=y_e,
+            max_epochs=14,
+            seq_dim=32,
+            hidden=128,
+            dropout=0.25,
+            lr=1e-3,
+            weight_decay=1e-2,
+            patience=3,
+            seed=42,
+        )
+
+    def _pred_sym_hybnn(
+        hyb_m: Any, hyb_meds: np.ndarray, hyb_scales: np.ndarray, xh_va: np.ndarray, sq_va: np.ndarray
+    ) -> np.ndarray:
+        xh_va_mir = mirror_feature_matrix(xh_va, hgb_feature_names)
+        return predict_hybrid_seq(hyb_m, hyb_meds, hyb_scales, xh_va, xh_va_mir, sq_va)
+
     # 1) 3-Fold Chronological Expanding Walk-Forward CV for OOF & calibration
     n_total = len(ts_all)
     fold_bounds = [
@@ -912,11 +1097,13 @@ def train_interval(
         (0.67, 0.83),
         (0.83, 1.00),
     ]
-    oof_p_hgb, oof_p_lgb, oof_p_nn, oof_p_lr, oof_fwd, oof_assets = [], [], [], [], [], []
+    oof_p_hgb, oof_p_lgb, oof_p_nn, oof_p_hyb, oof_p_lr, oof_fwd, oof_assets = [], [], [], [], [], [], []
     oof_indices: List[int] = []
     nn_best_epochs: List[int] = []
+    hyb_best_epochs: List[int] = []
 
-    for lo_frac, hi_frac in fold_bounds:
+    for fi, (lo_frac, hi_frac) in enumerate(fold_bounds, 1):
+        f_t0 = time.time()
         va_start = int(n_total * lo_frac)
         va_end = int(n_total * hi_frac)
         t_cut = int(ts_all[va_start]) - purge_sec
@@ -925,7 +1112,7 @@ def train_interval(
         if np.sum(tr_mask) < 5000 or len(va_slice) < 500:
             continue
 
-        xh_tr, xc_tr, fw_tr, tm_tr, main_tr = _concat_train(tr_mask, t_cut, non_tie_only=True)
+        xh_tr, xc_tr, sq_tr, fw_tr, tm_tr, main_tr = _concat_train(tr_mask, t_cut, non_tie_only=True)
         y_tr = (fw_tr > 0).astype(np.int64)
         lr_f, sc_f, meds_f = _fit_sym_lr(xc_tr, y_tr)
         m_hgb_f, f_cols_f, f_names_f = _fit_sym_tree(xh_tr, y_tr, _make_hgb)
@@ -938,31 +1125,45 @@ def train_interval(
             nn_f, nn_meds_f, nn_scales_f, ep_f = _fit_sym_resnn(xh_tr, fw_tr, tm_tr, main_tr)
             nn_best_epochs.append(ep_f)
             oof_p_nn.append(_pred_sym_resnn(nn_f, nn_meds_f, nn_scales_f, X_hgb_all[va_slice]))
+            if sq_tr is not None and seq_all is not None:
+                hyb_f, hyb_meds_f, hyb_scales_f, hep_f = _fit_sym_hybnn(xh_tr, sq_tr, fw_tr, tm_tr, main_tr)
+                hyb_best_epochs.append(hep_f)
+                oof_p_hyb.append(
+                    _pred_sym_hybnn(hyb_f, hyb_meds_f, hyb_scales_f, X_hgb_all[va_slice], seq_all[va_slice])
+                )
         oof_fwd.append(fwd_all[va_slice])
         oof_assets.append(assets_all[va_slice])
         oof_indices.extend(va_slice.tolist())
+        print(
+            f"      [{tf}] fold {fi}/3 tr={len(xh_tr):,} va={len(va_slice):,} in {time.time() - f_t0:.1f}s "
+            f"(nn_ep={nn_best_epochs[-1] if nn_best_epochs else 0}, hyb_ep={hyb_best_epochs[-1] if hyb_best_epochs else 0})",
+            flush=True,
+        )
 
     p_hgb_oof = np.concatenate(oof_p_hgb)
     p_lgb_oof = np.concatenate(oof_p_lgb) if oof_p_lgb else None
     p_nn_oof = np.concatenate(oof_p_nn) if oof_p_nn else None
+    p_hyb_oof = np.concatenate(oof_p_hyb) if oof_p_hyb else None
     p_lr_oof = np.concatenate(oof_p_lr)
     fwd_oof = np.concatenate(oof_fwd)
     assets_oof = np.concatenate(oof_assets)
     nt_oof = fwd_oof != 0
     y_oof_nt = (fwd_oof[nt_oof] > 0).astype(np.int64)
 
-    # 4-family simplex search (HGB, LightGBM, AntiSymResMLPNet, LR) minimizing OOF log_loss
-    best_w_hgb, best_w_lgb, best_w_nn, best_w_lr = 0.70, 0.0, 0.0, 0.30
+    # 5-family simplex search (HGB, LightGBM, AntiSymResMLPNet, HybridSeqResMLPNet, LR) minimizing OOF log_loss
+    best_w_hgb, best_w_lgb, best_w_nn, best_w_hyb, best_w_lr = 0.70, 0.0, 0.0, 0.0, 0.30
     best_ll = 999.0
     p_h_nt = p_hgb_oof[nt_oof]
     p_l_nt = p_lgb_oof[nt_oof] if p_lgb_oof is not None else p_h_nt
     p_n_nt = p_nn_oof[nt_oof] if p_nn_oof is not None else p_h_nt
+    p_hy_nt = p_hyb_oof[nt_oof] if p_hyb_oof is not None else p_h_nt
     p_r_nt = p_lr_oof[nt_oof]
 
     coarse = [round(0.10 * k, 2) for k in range(11)]
     lgb_opts = coarse if p_lgb_oof is not None else [0.0]
     nn_opts = coarse if p_nn_oof is not None else [0.0]
-    top_candidates: List[Tuple[float, Tuple[float, float, float, float]]] = []
+    hyb_opts = coarse if p_hyb_oof is not None else [0.0]
+    top_candidates: List[Tuple[float, Tuple[float, float, float, float, float]]] = []
     for wh in coarse:
         for wl in lgb_opts:
             if wh + wl > 1.0001:
@@ -970,10 +1171,17 @@ def train_interval(
             for wn in nn_opts:
                 if wh + wl + wn > 1.0001:
                     continue
-                wlr = max(0.0, round(1.0 - wh - wl - wn, 4))
-                p_cand = np.clip(wh * p_h_nt + wl * p_l_nt + wn * p_n_nt + wlr * p_r_nt, 1e-6, 1.0 - 1e-6)
-                ll = float(log_loss(y_oof_nt, p_cand))
-                top_candidates.append((ll, (wh, wl, wn, wlr)))
+                for why in hyb_opts:
+                    if wh + wl + wn + why > 1.0001:
+                        continue
+                    wlr = max(0.0, round(1.0 - wh - wl - wn - why, 4))
+                    p_cand = np.clip(
+                        wh * p_h_nt + wl * p_l_nt + wn * p_n_nt + why * p_hy_nt + wlr * p_r_nt,
+                        1e-6,
+                        1.0 - 1e-6,
+                    )
+                    ll = float(log_loss(y_oof_nt, p_cand))
+                    top_candidates.append((ll, (wh, wl, wn, why, wlr)))
 
     top_candidates.sort(key=lambda t: t[0])
     fine_seen = set()
@@ -981,26 +1189,33 @@ def train_interval(
         for dh in (-0.05, 0.0, 0.05):
             for dl in ((-0.05, 0.0, 0.05) if p_lgb_oof is not None else (0.0,)):
                 for dn in ((-0.05, 0.0, 0.05) if p_nn_oof is not None else (0.0,)):
-                    wh = round(base_w[0] + dh, 4)
-                    wl = round(base_w[1] + dl, 4)
-                    wn = round(base_w[2] + dn, 4)
-                    wlr = round(1.0 - wh - wl - wn, 4)
-                    if wh < 0.0 or wl < 0.0 or wn < 0.0 or wlr < 0.0:
-                        continue
-                    key = (wh, wl, wn, wlr)
-                    if key in fine_seen:
-                        continue
-                    fine_seen.add(key)
-                    p_cand = np.clip(wh * p_h_nt + wl * p_l_nt + wn * p_n_nt + wlr * p_r_nt, 1e-6, 1.0 - 1e-6)
-                    ll = float(log_loss(y_oof_nt, p_cand))
-                    if ll < best_ll:
-                        best_ll = ll
-                        best_w_hgb, best_w_lgb, best_w_nn, best_w_lr = wh, wl, wn, wlr
+                    for dhy in ((-0.05, 0.0, 0.05) if p_hyb_oof is not None else (0.0,)):
+                        wh = round(base_w[0] + dh, 4)
+                        wl = round(base_w[1] + dl, 4)
+                        wn = round(base_w[2] + dn, 4)
+                        why = round(base_w[3] + dhy, 4)
+                        wlr = round(1.0 - wh - wl - wn - why, 4)
+                        if wh < 0.0 or wl < 0.0 or wn < 0.0 or why < 0.0 or wlr < 0.0:
+                            continue
+                        key = (wh, wl, wn, why, wlr)
+                        if key in fine_seen:
+                            continue
+                        fine_seen.add(key)
+                        p_cand = np.clip(
+                            wh * p_h_nt + wl * p_l_nt + wn * p_n_nt + why * p_hy_nt + wlr * p_r_nt,
+                            1e-6,
+                            1.0 - 1e-6,
+                        )
+                        ll = float(log_loss(y_oof_nt, p_cand))
+                        if ll < best_ll:
+                            best_ll = ll
+                            best_w_hgb, best_w_lgb, best_w_nn, best_w_hyb, best_w_lr = wh, wl, wn, why, wlr
 
     p_ens_oof = (
         best_w_hgb * p_hgb_oof
         + best_w_lgb * (p_lgb_oof if p_lgb_oof is not None else p_hgb_oof)
         + best_w_nn * (p_nn_oof if p_nn_oof is not None else p_hgb_oof)
+        + best_w_hyb * (p_hyb_oof if p_hyb_oof is not None else p_hgb_oof)
         + best_w_lr * p_lr_oof
     )
     oof_auc = float(roc_auc_score(y_oof_nt, p_ens_oof[nt_oof]))
@@ -1057,7 +1272,7 @@ def train_interval(
     nov_te_mask = ts_all >= cutoff_nov13
     nov_info: Dict[str, Any] = {}
     if np.sum(nov_tr_mask) >= 5000 and np.sum(nov_te_mask) >= 500:
-        xh_ntr, xc_ntr, fw_ntr, tm_ntr, main_ntr = _concat_train(nov_tr_mask, t_nov_cut, non_tie_only=True)
+        xh_ntr, xc_ntr, sq_ntr, fw_ntr, tm_ntr, main_ntr = _concat_train(nov_tr_mask, t_nov_cut, non_tie_only=True)
         y_ntr = (fw_ntr > 0).astype(np.int64)
         lr_n, sc_n, meds_n = _fit_sym_lr(xc_ntr, y_ntr)
         m_hgb_n, f_cols_n, f_names_n = _fit_sym_tree(xh_ntr, y_ntr, _make_hgb)
@@ -1072,10 +1287,18 @@ def train_interval(
             p_nn_nte = _pred_sym_resnn(nn_n, nn_meds_n, nn_scales_n, X_hgb_all[nov_te_mask])
         else:
             p_nn_nte = p_hgb_nte
+        if best_w_hyb > 0.0 and HAS_TORCH and seq_all is not None and sq_ntr is not None:
+            hyb_n, hyb_meds_n, hyb_scales_n, _ = _fit_sym_hybnn(xh_ntr, sq_ntr, fw_ntr, tm_ntr, main_ntr)
+            p_hyb_nte = _pred_sym_hybnn(
+                hyb_n, hyb_meds_n, hyb_scales_n, X_hgb_all[nov_te_mask], seq_all[nov_te_mask]
+            )
+        else:
+            p_hyb_nte = p_hgb_nte
         p_nte = (
             best_w_hgb * p_hgb_nte
             + best_w_lgb * p_lgb_nte
             + best_w_nn * p_nn_nte
+            + best_w_hyb * p_hyb_nte
             + best_w_lr * _pred_sym_lr(lr_n, sc_n, meds_n, X_core_all[nov_te_mask])
         )
         f_nte = fwd_all[nov_te_mask]
@@ -1095,10 +1318,15 @@ def train_interval(
 
     # Strict Quality Gate (zero relaxation; 1min exports with gate_pass=False if below 53.5% and fails closed to NEUTRAL)
     gate_pass = bool(oof_auc >= 0.515 and max(oof_top20_wr, oof_top10_wr) >= 53.5)
+    print(
+        f"      [{tf}] OOF simplex w=({best_w_hgb:.2f}/{best_w_lgb:.2f}/{best_w_nn:.2f}/{best_w_hyb:.2f}/{best_w_lr:.2f}) "
+        f"AUC={oof_auc:.4f} top20={oof_top20_wr:.2f}% top10={oof_top10_wr:.2f}% -> final refit...",
+        flush=True,
+    )
 
     # 3) Final Refit on Full Clean-FX History with Exact Mirror Augmentation
     full_nt_mask = fwd_all != 0
-    xh_full, xc_full, fw_full, tm_full, main_full = _concat_train(full_nt_mask, None, non_tie_only=True)
+    xh_full, xc_full, sq_full, fw_full, tm_full, main_full = _concat_train(full_nt_mask, None, non_tie_only=True)
     y_full_nt = (fw_full > 0).astype(np.int64)
     lr_final, sc_final, meds_final = _fit_sym_lr(xc_full, y_full_nt)
 
@@ -1118,6 +1346,14 @@ def train_interval(
         nn_final, nn_meds_final, nn_scales_final, best_ep_final = _fit_sym_resnn(
             xh_full, fw_full, tm_full, main_full, fixed_epochs=best_ep_final
         )
+    hyb_final = None
+    hyb_meds_final = hyb_scales_final = None
+    best_ep_hyb = 0
+    if best_w_hyb > 0.0 and HAS_TORCH and sq_full is not None:
+        best_ep_hyb = max(3, int(round(float(np.median(hyb_best_epochs))))) if hyb_best_epochs else 8
+        hyb_final, hyb_meds_final, hyb_scales_final, best_ep_hyb = _fit_sym_hybnn(
+            xh_full, sq_full, fw_full, tm_full, main_full, fixed_epochs=best_ep_hyb
+        )
 
     # Out-of-sample Synthetic OTC + Rollover (21z-23z + Weekend) Calibrator
     otc_nt_mask = is_synthetic_otc_mask(ts_raw_full) & (fwd_raw_full != 0)
@@ -1133,18 +1369,30 @@ def train_interval(
         p_hgb_otc = _pred_sym_tree(hgb_final, all_h_idx, hgb_feature_names, xh_otc)
         p_lgb_otc = _pred_sym_tree(lgb_final, all_h_idx, hgb_feature_names, xh_otc) if lgb_final is not None else p_hgb_otc
         p_nn_otc = _pred_sym_resnn(nn_final, nn_meds_final, nn_scales_final, xh_otc) if nn_final is not None else p_hgb_otc
+        if hyb_final is not None and seq_raw_full is not None and hyb_meds_final is not None and hyb_scales_final is not None:
+            p_hyb_otc = _pred_sym_hybnn(
+                hyb_final, hyb_meds_final, hyb_scales_final, xh_otc, seq_raw_full[otc_nt_mask]
+            )
+        else:
+            p_hyb_otc = p_hgb_otc
         p_lr_otc = _pred_sym_lr(lr_final, sc_final, meds_final, xc_otc)
-        p_otc = best_w_hgb * p_hgb_otc + best_w_lgb * p_lgb_otc + best_w_nn * p_nn_otc + best_w_lr * p_lr_otc
+        p_otc = (
+            best_w_hgb * p_hgb_otc
+            + best_w_lgb * p_lgb_otc
+            + best_w_nn * p_nn_otc
+            + best_w_hyb * p_hyb_otc
+            + best_w_lr * p_lr_otc
+        )
         otc_auc = float(roc_auc_score((fw_otc > 0).astype(np.int64), p_otc))
         otc_str = np.maximum(p_otc, 1.0 - p_otc)
         otc_won = (((p_otc >= 0.5) & (fw_otc > 0)) | ((p_otc < 0.5) & (fw_otc < 0))).astype(np.float64)
         thr_o20 = float(np.percentile(otc_str, 80))
         otc_top20_wr = float(np.mean(otc_won[otc_str >= thr_o20])) * 100.0
-        iso_otc_x, iso_otc_y = _fit_robust_isotonic(otc_str, otc_won)
+        iso_otc_x, iso_otc_y = _fit_robust_isotonic(otc_str, otc_won, prior=300.0, z_se=2.0)
 
     # Companion Tie-Hazard Classifier on ALL Clean-FX bars (symmetric mirror)
     all_main_mask = np.ones(len(ts_all), dtype=bool)
-    xh_tie_all, _, fw_tie_all, _, _ = _concat_train(all_main_mask, None, non_tie_only=False)
+    xh_tie_all, _, _, fw_tie_all, _, _ = _concat_train(all_main_mask, None, non_tie_only=False)
     y_tie_all = (fw_tie_all == 0).astype(np.int64)
     xh_tie_fit = np.vstack([xh_tie_all, mirror_feature_matrix(xh_tie_all, hgb_feature_names)])
     y_tie_fit = np.concatenate([y_tie_all, y_tie_all])
@@ -1158,13 +1406,15 @@ def train_interval(
     )
     tie_hgb.fit(xh_tie_fit, y_tie_fit)
 
-    # Pack Pure-NumPy Arrays & Verify Exact Numeric Parity (< 1e-7 GBDT, < 1e-5 ResNN)
+    # Pack Pure-NumPy Arrays & Verify Exact Numeric Parity (< 1e-7 GBDT, < 1e-5 Neural Nets)
     npz_bundle: Dict[str, np.ndarray] = {}
     npz_bundle.update(pack_hgb_for_npz(hgb_final, f"{tf}_dir"))
     if lgb_final is not None:
         npz_bundle.update(pack_lgb_for_npz(lgb_final, f"{tf}_lgb"))
     if nn_final is not None and nn_meds_final is not None and nn_scales_final is not None:
         npz_bundle.update(pack_resnn_for_npz(nn_final, nn_meds_final, nn_scales_final, f"{tf}_nn"))
+    if hyb_final is not None and hyb_meds_final is not None and hyb_scales_final is not None:
+        npz_bundle.update(pack_hybnn_for_npz(hyb_final, hyb_meds_final, hyb_scales_final, f"{tf}_hyb"))
     npz_bundle.update(pack_hgb_for_npz(tie_hgb, f"{tf}_tie"))
     npz_bundle[f"{tf}_lr_meds"] = np.asarray(meds_final, dtype=np.float64)
     npz_bundle[f"{tf}_lr_mean"] = np.asarray(sc_final.mean_, dtype=np.float64)
@@ -1199,14 +1449,27 @@ def train_interval(
         if nn_parity_diff >= 1e-5:
             raise RuntimeError(f"[{tf}] Pure-NumPy ResNN export parity failed: diff={nn_parity_diff:.3e}")
         max_parity_diff = max(max_parity_diff, nn_parity_diff)
+    if hyb_final is not None and hyb_meds_final is not None and hyb_scales_final is not None and seq_all is not None:
+        sample_X_mir = mirror_feature_matrix(sample_X, hgb_feature_names)
+        sample_Seq = seq_all[-len(sample_X) :]
+        p_hyb_pt = _pred_sym_hybnn(hyb_final, hyb_meds_final, hyb_scales_final, sample_X, sample_Seq)
+        p_hyb_np = eval_hybnn_prob_batch(
+            npz_bundle, f"{tf}_hyb", sample_X, sample_X_mir, sample_Seq, sample_Seq * SEQ_MIRROR_SIGNS
+        )
+        hyb_parity_diff = float(np.max(np.abs(p_hyb_pt - p_hyb_np)))
+        if hyb_parity_diff >= 1e-5:
+            raise RuntimeError(f"[{tf}] Pure-NumPy HybridSeqNN export parity failed: diff={hyb_parity_diff:.3e}")
+        max_parity_diff = max(max_parity_diff, hyb_parity_diff)
 
     meta_info: Dict[str, Any] = {
         "gate_pass": gate_pass,
         "w_hgb": float(best_w_hgb),
         "w_lgb": float(best_w_lgb),
         "w_nn": float(best_w_nn),
+        "w_hyb": float(best_w_hyb),
         "w_lr": float(best_w_lr),
         "nn_epochs": int(best_ep_final) if nn_final is not None else 0,
+        "hyb_epochs": int(best_ep_hyb) if hyb_final is not None else 0,
         "n_train": int(len(y_full_nt)),
         "n_total_bars": int(len(ts_all)),
         "n_hgb_features": int(n_hgb),
@@ -1270,6 +1533,71 @@ def merge_existing_artifacts(
     return merged_arrays, merged_meta
 
 
+def _eval_packed_ensemble_otc(
+    arrays: Dict[str, np.ndarray],
+    info: Dict[str, Any],
+    tf: str,
+    X_raw: np.ndarray,
+    seq_raw: Optional[np.ndarray],
+) -> np.ndarray:
+    """Evaluates the exported 5-family symmetric ensemble in pure NumPy on OTC/rollover rows."""
+    hgb_idx = info["hgb_feature_indices"]
+    lr_idx = info["lr_feature_indices"]
+    hgb_names = [ALL_FEATURES[int(j)] for j in hgb_idx]
+    lr_names = [ALL_FEATURES[int(j)] for j in lr_idx]
+
+    xh = X_raw[:, hgb_idx]
+    xh_m = mirror_feature_matrix(xh, hgb_names)
+    xc = X_raw[:, lr_idx]
+    xc_m = mirror_feature_matrix(xc, lr_names)
+
+    w_hgb = float(info.get("w_hgb", 0.0))
+    w_lgb = float(info.get("w_lgb", 0.0))
+    w_nn = float(info.get("w_nn", 0.0))
+    w_hyb = float(info.get("w_hyb", 0.0))
+    w_lr = float(info.get("w_lr", 0.0))
+
+    p_hgb = 0.5 * (
+        eval_hgb_flat_batch(arrays, f"{tf}_dir", xh)
+        + (1.0 - eval_hgb_flat_batch(arrays, f"{tf}_dir", xh_m))
+    )
+    p_lgb = p_hgb
+    if w_lgb > 0.0 and f"{tf}_lgb_roots" in arrays:
+        p_lgb = 0.5 * (
+            eval_hgb_flat_batch(arrays, f"{tf}_lgb", xh)
+            + (1.0 - eval_hgb_flat_batch(arrays, f"{tf}_lgb", xh_m))
+        )
+    p_nn = p_hgb
+    if w_nn > 0.0 and f"{tf}_nn_in_w" in arrays:
+        chunks = [
+            eval_resnn_prob_batch(arrays, f"{tf}_nn", xh[s : s + 16384], xh_m[s : s + 16384])
+            for s in range(0, len(xh), 16384)
+        ]
+        p_nn = np.concatenate(chunks)
+    p_hyb = p_hgb
+    if w_hyb > 0.0 and f"{tf}_hyb_in_w" in arrays and seq_raw is not None:
+        sq_m = seq_raw * SEQ_MIRROR_SIGNS
+        chunks = [
+            eval_hybnn_prob_batch(
+                arrays,
+                f"{tf}_hyb",
+                xh[s : s + 16384],
+                xh_m[s : s + 16384],
+                seq_raw[s : s + 16384],
+                sq_m[s : s + 16384],
+            )
+            for s in range(0, len(xh), 16384)
+        ]
+        p_hyb = np.concatenate(chunks)
+    p_lr = p_hgb
+    if w_lr > 0.0 and f"{tf}_lr_coef" in arrays:
+        p_lr = 0.5 * (
+            _eval_lr(arrays, tf, xc)
+            + (1.0 - _eval_lr(arrays, tf, xc_m))
+        )
+    return w_hgb * p_hgb + w_lgb * p_lgb + w_nn * p_nn + w_hyb * p_hyb + w_lr * p_lr
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Train Subminute Quant Predictor (s5-1m)")
     parser.add_argument("--db-url", default=os.environ.get("DATABASE_URL", ""), help="PostgreSQL DSN")
@@ -1289,6 +1617,11 @@ def main() -> None:
         "--merge-existing",
         action="store_true",
         help="Preserve unmodified intervals already present in --out-npz/--out-meta when retraining a subset",
+    )
+    parser.add_argument(
+        "--recalibrate-otc",
+        action="store_true",
+        help="Recompute conservative EB-2SE OTC/rollover isotonic curves on existing bundle without full model retraining",
     )
     parser.add_argument("--dry-run", action="store_true", help="Evaluate OOF metrics without saving model artifacts")
     args = parser.parse_args()
@@ -1401,62 +1734,117 @@ def main() -> None:
         "state_features": STATE_FEATURES,
         "htf_features": HTF_FEATURES,
         "struct_features": STRUCT_FEATURES,
+        "macro_liquidity_features": MACRO_LIQUIDITY_FEATURES,
         "micro_features": MICRO_FEATURES,
         "all_features": ALL_FEATURES,
         "intervals": {},
     }
 
-    for tf in requested_intervals:
-        dt = INTERVAL_SECONDS[tf]
-        db_df = interval_dfs[tf]
-        if dt > 5:
-            s5_zero_df = resample_s5_grid(s5_df, dt, phase=0)
-            if tf == "1min" and not hc_1m_df.empty:
-                df = merge_interval_sources(hc_1m_df, s5_zero_df, db_df)
+    if args.recalibrate_otc:
+        with open(args.out_meta, "r", encoding="utf-8") as f:
+            all_meta = json.load(f)
+        with np.load(args.out_npz, allow_pickle=False) as prev_npz:
+            all_arrays = {k: prev_npz[k] for k in prev_npz.files}
+        for tf in requested_intervals:
+            if tf not in all_meta.get("intervals", {}):
+                continue
+            dt = INTERVAL_SECONDS[tf]
+            db_df = interval_dfs[tf]
+            if dt > 5:
+                s5_zero_df = resample_s5_grid(s5_df, dt, phase=0)
+                df = merge_interval_sources(hc_1m_df, s5_zero_df, db_df) if (tf == "1min" and not hc_1m_df.empty) else merge_interval_sources(s5_zero_df, db_df)
             else:
-                df = merge_interval_sources(s5_zero_df, db_df)
-        else:
-            df = db_df
-
-        X_all, fwd_all, ts_all, assets_all = build_dataset_for_interval(
-            df, dt, None if tf == "s5" else s5_map, s5_basket_df=s5_basket_df
-        )
-        aux_tf = build_phase_augmented_from_s5(s5_df, dt, s5_map, s5_basket_df) if dt > 5 else None
-        bundle, info = train_interval(tf, X_all, fwd_all, ts_all, assets_all, oc_df, cutoff_nov13, aux_train=aux_tf)
-        all_arrays.update(bundle)
-        all_meta["intervals"][tf] = info
-        w_str = f"w=({info['w_hgb']:.2f}/{info['w_lgb']:.2f}/{info['w_nn']:.2f}/{info['w_lr']:.2f})"
-        print(
-            f"[{tf.upper():>4}] n={info['n_train']:,} | bars={info['n_total_bars']:,} | {w_str} | OOF_AUC={info['oof_auc']:.4f} | "
-            f"OOF_top20_WR={info['oof_top20_wr_nt']:.2f}% | top10={info['oof_top10_wr_nt']:.2f}% | "
-            f"max_cal={info['max_cal']*100:.2f}% | Nov13_AUC={info.get('nov13_auc', 0):.4f} | "
-            f"gate={info['gate_pass']} (diff={info['parity_max_diff']:.1e})",
-            flush=True,
-        )
-        if info.get("per_asset"):
-            pa_str = " | ".join(
-                f"{k}:auc={v['oof_auc']:.3f},top10={v['oof_top10_wr_nt']:.1f}%,cal_max={v['max_cal']*100:.1f}%"
-                for k, v in info["per_asset"].items()
+                df = db_df
+            X_all, seq_all, fwd_all, ts_all, _ = build_dataset_for_interval(
+                df, dt, None if tf == "s5" else s5_map, s5_basket_df=s5_basket_df, return_seq=True
             )
-            print(f"       per-pair: {pa_str}", flush=True)
+            otc_nt_mask = is_synthetic_otc_mask(ts_all) & (fwd_all != 0)
+            info = all_meta["intervals"][tf]
+            if np.sum(otc_nt_mask) >= 300:
+                p_otc = _eval_packed_ensemble_otc(
+                    all_arrays, info, tf, X_all[otc_nt_mask], seq_all[otc_nt_mask]
+                )
+                fw_otc = fwd_all[otc_nt_mask]
+                otc_auc = float(roc_auc_score((fw_otc > 0).astype(np.int64), p_otc))
+                otc_str = np.maximum(p_otc, 1.0 - p_otc)
+                otc_won = (((p_otc >= 0.5) & (fw_otc > 0)) | ((p_otc < 0.5) & (fw_otc < 0))).astype(np.float64)
+                thr_o20 = float(np.percentile(otc_str, 80))
+                otc_top20_wr = float(np.mean(otc_won[otc_str >= thr_o20])) * 100.0
+                iso_otc_x, iso_otc_y = _fit_robust_isotonic(otc_str, otc_won, prior=300.0, z_se=2.0)
+                all_arrays[f"{tf}_iso_otc_x"] = iso_otc_x.astype(np.float64)
+                all_arrays[f"{tf}_iso_otc_y"] = iso_otc_y.astype(np.float64)
+                info["otc_rollover_n"] = int(np.sum(otc_nt_mask))
+                info["otc_rollover_auc"] = round(otc_auc, 4)
+                info["otc_rollover_top20_wr_nt"] = round(otc_top20_wr, 2)
+                info["otc_max_cal"] = round(float(np.max(iso_otc_y)), 4)
+                print(
+                    f"[RECAL-OTC {tf:>4}] n={info['otc_rollover_n']:,} | otc_auc={info['otc_rollover_auc']:.4f} | "
+                    f"top20={info['otc_rollover_top20_wr_nt']:.2f}% | otc_max_cal={info['otc_max_cal']:.4f}",
+                    flush=True,
+                )
+    else:
+        for tf in requested_intervals:
+            dt = INTERVAL_SECONDS[tf]
+            db_df = interval_dfs[tf]
+            if dt > 5:
+                s5_zero_df = resample_s5_grid(s5_df, dt, phase=0)
+                if tf == "1min" and not hc_1m_df.empty:
+                    df = merge_interval_sources(hc_1m_df, s5_zero_df, db_df)
+                else:
+                    df = merge_interval_sources(s5_zero_df, db_df)
+            else:
+                df = db_df
+
+            X_all, seq_all, fwd_all, ts_all, assets_all = build_dataset_for_interval(
+                df, dt, None if tf == "s5" else s5_map, s5_basket_df=s5_basket_df, return_seq=True
+            )
+            aux_tf = (
+                build_phase_augmented_from_s5(s5_df, dt, s5_map, s5_basket_df, return_seq=True)
+                if dt > 5
+                else None
+            )
+            print(
+                f"      [{tf}] dataset ready: X={X_all.shape}, aux={0 if aux_tf is None else len(aux_tf[0]):,} ({time.time() - t0:.1f}s)",
+                flush=True,
+            )
+            bundle, info = train_interval(
+                tf, X_all, fwd_all, ts_all, assets_all, oc_df, cutoff_nov13, aux_train=aux_tf, seq_all=seq_all
+            )
+            all_arrays.update(bundle)
+            all_meta["intervals"][tf] = info
+            w_str = f"w=({info['w_hgb']:.2f}/{info['w_lgb']:.2f}/{info['w_nn']:.2f}/{info['w_hyb']:.2f}/{info['w_lr']:.2f})"
+            print(
+                f"[{tf.upper():>4}] n={info['n_train']:,} | bars={info['n_total_bars']:,} | {w_str} | OOF_AUC={info['oof_auc']:.4f} | "
+                f"OOF_top20_WR={info['oof_top20_wr_nt']:.2f}% | top10={info['oof_top10_wr_nt']:.2f}% | "
+                f"max_cal={info['max_cal']*100:.2f}% | Nov13_AUC={info.get('nov13_auc', 0):.4f} | "
+                f"gate={info['gate_pass']} (diff={info['parity_max_diff']:.1e})",
+                flush=True,
+            )
+            if info.get("per_asset"):
+                pa_str = " | ".join(
+                    f"{k}:auc={v['oof_auc']:.3f},top10={v['oof_top10_wr_nt']:.1f}%,cal_max={v['max_cal']*100:.1f}%"
+                    for k, v in info["per_asset"].items()
+                )
+                print(f"       per-pair: {pa_str}", flush=True)
 
     if args.dry_run:
         print(f"\n[DRY-RUN] Finished in {time.time() - t0:.1f}s (artifacts untouched).", flush=True)
         return
 
-    # Require tradeable subminute horizons (s5..s30) to pass strict quality gate before saving deployment bundle.
-    # 1min is still saved with honest gate_pass status (failing closed to NEUTRAL in inference if <53.5%).
-    failed = [tf for tf in ("s5", "s10", "s15", "s30") if tf in all_meta["intervals"] and not all_meta["intervals"][tf]["gate_pass"]]
-    if failed:
-        raise RuntimeError(f"Quality gate failed for required subminute intervals: {failed}")
-    if "1min" in all_meta["intervals"] and not all_meta["intervals"]["1min"]["gate_pass"]:
-        print("[WARN] 1min below strict 53.5% OOF gate — exported with gate_pass=False (fail-closed NEUTRAL shadow mode).", flush=True)
+    if not args.recalibrate_otc:
+        # Require tradeable subminute horizons (s5..s30) to pass strict quality gate before saving deployment bundle.
+        # 1min is still saved with honest gate_pass status (failing closed to NEUTRAL in inference if <53.5%).
+        failed = [tf for tf in ("s5", "s10", "s15", "s30") if tf in all_meta["intervals"] and not all_meta["intervals"][tf]["gate_pass"]]
+        if failed:
+            raise RuntimeError(f"Quality gate failed for required subminute intervals: {failed}")
+        if "1min" in all_meta["intervals"] and not all_meta["intervals"]["1min"]["gate_pass"]:
+            print("[WARN] 1min below strict 53.5% OOF gate — exported with gate_pass=False (fail-closed NEUTRAL shadow mode).", flush=True)
 
-    if args.merge_existing and os.path.exists(args.out_npz) and os.path.exists(args.out_meta):
-        all_arrays, all_meta = merge_existing_artifacts(
-            args.out_npz, args.out_meta, all_arrays, all_meta, requested_intervals
-        )
-        print(f"[MERGE] Merged {requested_intervals} into existing {args.out_npz}", flush=True)
+        if args.merge_existing and os.path.exists(args.out_npz) and os.path.exists(args.out_meta):
+            all_arrays, all_meta = merge_existing_artifacts(
+                args.out_npz, args.out_meta, all_arrays, all_meta, requested_intervals
+            )
+            print(f"[MERGE] Merged {requested_intervals} into existing {args.out_npz}", flush=True)
 
     out_dir = os.path.dirname(os.path.abspath(args.out_npz))
     os.makedirs(out_dir, exist_ok=True)

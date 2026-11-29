@@ -17,16 +17,22 @@ from models.subminute_quant_predictor import (
     DEFAULT_META_PATH,
     DEFAULT_NPZ_PATH,
     HTF_FEATURES,
+    MACRO_LIQUIDITY_FEATURES,
     MICRO_FEATURES,
     MODEL_VERSION,
+    SEQ_MIRROR_SIGNS,
     STATE_FEATURES,
     STRUCT_FEATURES,
     SubminuteQuantPredictor,
     canonical_asset_base,
     compute_features_batch,
     compute_features_latest,
+    compute_seq_tensor_batch,
+    compute_seq_tensor_latest,
     eval_hgb_flat_batch,
     eval_hgb_flat_single,
+    eval_hybnn_prob_batch,
+    eval_hybnn_prob_single,
     eval_resnn_prob_batch,
     eval_resnn_prob_single,
     mirror_feature_matrix,
@@ -505,9 +511,17 @@ def test_lightgbm_flat_npz_parity_and_ensemble_symmetry():
 
 def test_struct_features_schema_and_exact_mirror_symmetry():
     assert len(STRUCT_FEATURES) == 8
-    assert len(ALL_FEATURES) == 105
+    assert len(MACRO_LIQUIDITY_FEATURES) == 8
+    assert len(ALL_FEATURES) == 113
     assert ALL_FEATURES[-len(MICRO_FEATURES):] == MICRO_FEATURES
-    assert ALL_FEATURES[-len(MICRO_FEATURES) - len(STRUCT_FEATURES):-len(MICRO_FEATURES)] == STRUCT_FEATURES
+    assert ALL_FEATURES[-len(MICRO_FEATURES) - len(MACRO_LIQUIDITY_FEATURES):-len(MICRO_FEATURES)] == MACRO_LIQUIDITY_FEATURES
+    assert (
+        ALL_FEATURES[
+            -len(MICRO_FEATURES) - len(MACRO_LIQUIDITY_FEATURES) - len(STRUCT_FEATURES)
+            : -len(MICRO_FEATURES) - len(MACRO_LIQUIDITY_FEATURES)
+        ]
+        == STRUCT_FEATURES
+    )
 
     c = _synthetic_candles(n=100, dt=15, base_ts=1794500000)
     micro_s5 = _synthetic_candles(n=120, dt=5, base_ts=c[-30]["openTime"])
@@ -633,4 +647,198 @@ def test_resnn_pure_numpy_parity_antisymmetry_and_no_torch_runtime(monkeypatch):
     r_dn = pred.predict("EURUSD_PO", "s5", c_dn)
     assert r_up is not None and r_dn is not None
     assert r_up[5]["nn_active"] is True
+    assert abs((1.0 - r_up[4]) - r_dn[4]) < 1e-4
+
+
+def test_macro_liquidity_features_and_seq_tensor_causality_symmetry():
+    c = _synthetic_candles(n=120, dt=15, base_ts=1794528000)
+    micro_s5 = _synthetic_candles(n=120, dt=5, base_ts=c[-30]["openTime"])
+    macro = {
+        "DxyMomentum1mBps": 2.4,
+        "DxyMomentum5mBps": 4.1,
+        "BasketSyncScore": 0.83,
+        "PeerDxyMomentum1mBps": 1.9,
+        "PeerDxyMomentum5mBps": 3.5,
+        "BasketDispersion1mBps": 1.45,
+        "DayHigh": max(r["high"] for r in c) + 0.0020,
+        "DayLow": min(r["low"] for r in c) - 0.0015,
+    }
+    feat_eur = compute_features_latest(c, "s15", micro_candles=micro_s5, symbol="EURUSD", macro_context=macro)
+    feat_chf = compute_features_latest(c, "s15", micro_candles=micro_s5, symbol="USDCHF", macro_context=macro)
+    assert feat_eur is not None and feat_chf is not None
+
+    for mf in MACRO_LIQUIDITY_FEATURES:
+        assert np.isfinite(feat_eur[ALL_FEATURES.index(mf)]), f"{mf} must be finite with LOO + Day macro_context"
+
+    # USD-sign polarity on LOO basket vs unsigned dispersion
+    assert feat_eur[ALL_FEATURES.index("p_usd_1m")] == pytest.approx(-feat_chf[ALL_FEATURES.index("p_usd_1m")], abs=1e-12)
+    assert feat_eur[ALL_FEATURES.index("p_usd_5m")] == pytest.approx(-feat_chf[ALL_FEATURES.index("p_usd_5m")], abs=1e-12)
+    assert feat_eur[ALL_FEATURES.index("p_disp_1m")] == pytest.approx(feat_chf[ALL_FEATURES.index("p_disp_1m")], abs=1e-12)
+    assert feat_eur[ALL_FEATURES.index("p_disp_1m")] == pytest.approx(1.45, abs=1e-12)
+
+    # Exact mirror symmetry across all 8 MACRO_LIQUIDITY_FEATURES
+    mir = mirror_feature_matrix(feat_eur, ALL_FEATURES)
+    for fn in ("p_usd_1m", "p_usd_5m", "day_wick_rej"):
+        idx = ALL_FEATURES.index(fn)
+        assert mir[idx] == pytest.approx(-feat_eur[idx], abs=1e-12)
+    for fn in ("p_disp_1m", "vol_shock_5_120", "vol_coil_20_60", "body_eff_20"):
+        idx = ALL_FEATURES.index(fn)
+        assert mir[idx] == pytest.approx(feat_eur[idx], abs=1e-12)
+    idx_dp = ALL_FEATURES.index("day_pos")
+    assert mir[idx_dp] == pytest.approx(1.0 - feat_eur[idx_dp], abs=1e-12)
+
+    # Causal offline DayHigh/DayLow: future spike must not leak into earlier bars
+    ts = np.array([r["openTime"] for r in c], dtype=np.int64)
+    o = np.array([r["open"] for r in c], dtype=np.float64)
+    h = np.array([r["high"] for r in c], dtype=np.float64)
+    l = np.array([r["low"] for r in c], dtype=np.float64)
+    cl = np.array([r["close"] for r in c], dtype=np.float64)
+    v = np.array([r["volume"] for r in c], dtype=np.float64)
+    mat_base, _ = compute_features_batch(ts, o, h, l, cl, v, 15, usd_sign=-1.0)
+    h_spiked = h.copy()
+    h_spiked[-1] += 0.0500
+    mat_future, _ = compute_features_batch(ts, o, h_spiked, l, cl, v, 15, usd_sign=-1.0)
+    np.testing.assert_allclose(mat_base[:-1], mat_future[:-1], rtol=0.0, atol=1e-12, equal_nan=True)
+
+    # Sequence tensor parity (compute_seq_tensor_latest == compute_seq_tensor_batch[-1]) and exact mirror signs
+    seq_latest = compute_seq_tensor_latest(c, "s15", win=24)
+    seq_batch = compute_seq_tensor_batch(ts, o, h, l, cl, 15, win=24)
+    assert seq_latest is not None and seq_batch.shape == (len(c), 24, 5)
+    np.testing.assert_allclose(seq_latest, seq_batch[-1], rtol=0.0, atol=1e-6)
+
+    c_sym = _synthetic_candles(n=60, dt=15, base_ts=1794528000, step_noise=1e-6)
+    seq_sym = compute_seq_tensor_latest(c_sym, "s15", win=24)
+    c_dn = [
+        {
+            "openTime": r["openTime"],
+            "open": 2.2 - r["open"],
+            "high": 2.2 - r["low"],
+            "low": 2.2 - r["high"],
+            "close": 2.2 - r["close"],
+            "volume": r["volume"],
+        }
+        for r in c_sym
+    ]
+    seq_dn = compute_seq_tensor_latest(c_dn, "s15", win=24)
+    assert seq_sym is not None and seq_dn is not None
+    np.testing.assert_allclose(seq_dn, seq_sym * SEQ_MIRROR_SIGNS, rtol=0.0, atol=2e-4)
+
+
+def test_hybrid_seq_pure_numpy_parity_antisymmetry_and_no_torch_runtime(monkeypatch):
+    pytest.importorskip("torch")
+    from sklearn.ensemble import HistGradientBoostingClassifier
+    from sklearn.linear_model import LogisticRegression
+    from sklearn.preprocessing import StandardScaler
+    from models.res_quant_net import (
+        pack_hybnn_for_npz,
+        pack_resnn_for_npz,
+        predict_hybrid_seq,
+        train_hybrid_seq_model,
+        train_res_quant_model,
+    )
+    from models.subminute_quant_predictor import CORE_FEATURES
+
+    rng = np.random.default_rng(91)
+    hgb_idx = [i for i, f in enumerate(ALL_FEATURES) if not f.startswith("micro_")]
+    hgb_names = [ALL_FEATURES[i] for i in hgb_idx]
+    n_hgb = len(hgb_idx)
+
+    X = rng.normal(size=(360, n_hgb))
+    X[:60, 2] = np.nan
+    X[:220, 10] = np.nan
+    X_nn = X.copy()
+    X_nn[:, 10] = np.nan  # Also verify HybridSeqNN handles 100%-NaN columns cleanly
+    c_synth = _synthetic_candles(n=360 + 30, dt=5, base_ts=1794500000, step_noise=0.00018)
+    ts_s = np.array([r["openTime"] for r in c_synth], dtype=np.int64)
+    o_s = np.array([r["open"] for r in c_synth], dtype=np.float64)
+    h_s = np.array([r["high"] for r in c_synth], dtype=np.float64)
+    l_s = np.array([r["low"] for r in c_synth], dtype=np.float64)
+    c_s = np.array([r["close"] for r in c_synth], dtype=np.float64)
+    Seq = compute_seq_tensor_batch(ts_s, o_s, h_s, l_s, c_s, 5, win=24)[-360:]
+
+    y = ((X[:, 0] + 0.5 * Seq[:, -1, 0] - 0.3 * X[:, 1]) > 0).astype(np.int64)
+    ret_atr = np.clip((X[:, 0] + 0.5 * Seq[:, -1, 0]) * 0.8, -4.0, 4.0)
+    X_mir = mirror_feature_matrix(X_nn, hgb_names)
+
+    hyb_m, hyb_meds, hyb_scales, ep_hyb = train_hybrid_seq_model(
+        X_nn, X_mir, Seq, y, ret_atr, fixed_epochs=3, seq_dim=16, hidden=32, dropout=0.1, seed=11
+    )
+    assert ep_hyb == 3
+    packed_hyb = pack_hybnn_for_npz(hyb_m, hyb_meds, hyb_scales, "s5_hyb")
+
+    X_eval = X[:70].copy()
+    X_eval[:20, 0] = np.nan
+    X_eval_mir = mirror_feature_matrix(X_eval, hgb_names)
+    Seq_eval = Seq[:70]
+    Seq_eval_mir = Seq_eval * SEQ_MIRROR_SIGNS
+
+    p_torch = predict_hybrid_seq(hyb_m, hyb_meds, hyb_scales, X_eval, X_eval_mir, Seq_eval)
+    p_np_batch = eval_hybnn_prob_batch(packed_hyb, "s5_hyb", X_eval, X_eval_mir, Seq_eval, Seq_eval_mir)
+    p_np_single = np.array([
+        eval_hybnn_prob_single(packed_hyb, "s5_hyb", X_eval[i], X_eval_mir[i], Seq_eval[i], Seq_eval_mir[i])
+        for i in range(len(X_eval))
+    ])
+    p_np_rev = eval_hybnn_prob_batch(packed_hyb, "s5_hyb", X_eval_mir, X_eval, Seq_eval_mir, Seq_eval)
+
+    np.testing.assert_allclose(p_np_batch, p_torch, rtol=0.0, atol=1e-5)
+    np.testing.assert_allclose(p_np_single, p_torch, rtol=0.0, atol=1e-5)
+    np.testing.assert_allclose(p_np_batch + p_np_rev, 1.0, rtol=0.0, atol=1e-12)
+
+    # Full 5-family predictor inference without torch or lightgbm imported at runtime
+    nn_m, nn_meds, nn_scales, _ = train_res_quant_model(
+        X, X_mir, y, ret_atr, fixed_epochs=2, hidden=32, dropout=0.1, seed=11
+    )
+    m_hgb = HistGradientBoostingClassifier(max_iter=15, max_depth=3, random_state=11).fit(X, y)
+    n_core = len(CORE_FEATURES)
+    X_lr = np.nan_to_num(X[:, :n_core], 0.0)
+    sc = StandardScaler().fit(X_lr)
+    lr = LogisticRegression(random_state=11).fit(sc.transform(X_lr), y)
+
+    bundle = {}
+    bundle.update(pack_hgb_for_npz(m_hgb, "s5_dir"))
+    bundle.update(pack_hgb_for_npz(m_hgb, "s5_tie"))
+    bundle.update(pack_resnn_for_npz(nn_m, nn_meds, nn_scales, "s5_nn"))
+    bundle.update(packed_hyb)
+    bundle["s5_lr_meds"] = np.zeros(n_core, dtype=np.float64)
+    bundle["s5_lr_mean"] = sc.mean_.astype(np.float64)
+    bundle["s5_lr_scale"] = sc.scale_.astype(np.float64)
+    bundle["s5_lr_coef"] = lr.coef_[0].astype(np.float64)
+    bundle["s5_lr_intercept"] = np.array([float(lr.intercept_[0])], dtype=np.float64)
+    bundle["s5_iso_x"] = np.array([0.50, 0.70, 1.0], dtype=np.float64)
+    bundle["s5_iso_y"] = np.array([0.50, 0.65, 0.65], dtype=np.float64)
+
+    pred = SubminuteQuantPredictor.__new__(SubminuteQuantPredictor)
+    pred.arrays = bundle
+    pred.loaded_intervals = {"s5"}
+    pred.gated_intervals = set()
+    pred.meta = {
+        "intervals": {
+            "s5": {
+                "gate_pass": True,
+                "n_hgb_features": n_hgb,
+                "hgb_feature_indices": hgb_idx,
+                "n_core_features": n_core,
+                "lr_feature_indices": list(range(n_core)),
+                "w_hgb": 0.35,
+                "w_lgb": 0.0,
+                "w_nn": 0.25,
+                "w_hyb": 0.25,
+                "w_lr": 0.15,
+                "tie_dampen_threshold": 0.99,
+            }
+        }
+    }
+
+    monkeypatch.setitem(sys.modules, "torch", None)
+    monkeypatch.setitem(sys.modules, "lightgbm", None)
+    c_up = _synthetic_candles(n=100, dt=5, step_noise=1e-6)
+    c_dn = [
+        {"openTime": c["openTime"], "open": 2.2 - c["open"], "high": 2.2 - c["low"], "low": 2.2 - c["high"], "close": 2.2 - c["close"], "volume": c["volume"]}
+        for c in c_up
+    ]
+    r_up = pred.predict("EURUSD_PO", "s5", c_up)
+    r_dn = pred.predict("EURUSD_PO", "s5", c_dn)
+    assert r_up is not None and r_dn is not None
+    assert r_up[5]["nn_active"] is True
+    assert r_up[5]["hyb_active"] is True
     assert abs((1.0 - r_up[4]) - r_dn[4]) < 1e-4
