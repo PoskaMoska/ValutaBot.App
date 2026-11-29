@@ -175,19 +175,6 @@ public class DataRetentionService : BackgroundService
 
         BotLogger.Info($"[SmartStorageGovernor] DB Size: {telemetry.DatabaseSizeMb:F1} MB / {telemetry.MaxVolumeSizeMb:F0} MB ({telemetry.UsagePercent:F1}%). Zone: {telemetry.ActiveZone}.");
 
-        // 3. Drain unused raw tick queue in non-blocking chunks (avoids ACCESS EXCLUSIVE lock of TRUNCATE)
-        try
-        {
-            await ExecuteChunkedDeleteSubminuteAsync(conn, "po_ticks",
-                @"DELETE FROM po_ticks
-                  WHERE ctid IN (
-                      SELECT ctid FROM po_ticks
-                      LIMIT 5000
-                      FOR UPDATE SKIP LOCKED
-                  )", new { }, chunkSize: 5000);
-        }
-        catch { }
-
         // 3b. Emergency critical purge when filesystem is critically full
         if (telemetry.DatabaseSizeMb >= EmergencyThresholdMb)
         {
@@ -394,6 +381,8 @@ public class DataRetentionService : BackgroundService
                 await conn.ExecuteAsync("VACUUM (ANALYZE) subminute_candles;", commandTimeout: 120);
                 await conn.ExecuteAsync("VACUUM (ANALYZE) pending_trades;", commandTimeout: 60);
                 await conn.ExecuteAsync("VACUUM (ANALYZE) historical_candles;", commandTimeout: 120);
+                await conn.ExecuteAsync("VACUUM (ANALYZE) weekend_otc_candles;", commandTimeout: 120);
+                await conn.ExecuteAsync("VACUUM (ANALYZE) weekend_otc_experiments;", commandTimeout: 120);
             }
         }
         catch (Exception exVac)
@@ -532,6 +521,20 @@ public class DataRetentionService : BackgroundService
                     autovacuum_vacuum_scale_factor = 0.05,
                     autovacuum_analyze_scale_factor = 0.02,
                     autovacuum_vacuum_cost_limit = 1000,
+                    autovacuum_vacuum_cost_delay = 2
+                );
+                ALTER TABLE weekend_otc_candles SET (
+                    fillfactor = 85,
+                    autovacuum_vacuum_scale_factor = 0.03,
+                    autovacuum_analyze_scale_factor = 0.02,
+                    autovacuum_vacuum_cost_limit = 2000,
+                    autovacuum_vacuum_cost_delay = 2
+                );
+                ALTER TABLE weekend_otc_experiments SET (
+                    fillfactor = 85,
+                    autovacuum_vacuum_scale_factor = 0.03,
+                    autovacuum_analyze_scale_factor = 0.02,
+                    autovacuum_vacuum_cost_limit = 2000,
                     autovacuum_vacuum_cost_delay = 2
                 );
             ", commandTimeout: 30);

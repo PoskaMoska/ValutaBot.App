@@ -580,6 +580,56 @@ namespace ValutaBot.App.MiniApp.Data
                     EXCEPTION WHEN others THEN NULL; END;
                 END $$;
 
+                -- Fix 1: Migrate open_time TEXT -> TIMESTAMPTZ on candle tables (idempotent, zero-downtime)
+                DO $$
+                BEGIN
+                    IF EXISTS (
+                        SELECT 1 FROM information_schema.columns
+                        WHERE table_name = 'subminute_candles'
+                          AND column_name = 'open_time'
+                          AND data_type = 'text'
+                    ) THEN
+                        ALTER TABLE subminute_candles
+                            ALTER COLUMN open_time TYPE TIMESTAMPTZ USING open_time::timestamptz;
+                    END IF;
+                EXCEPTION WHEN others THEN NULL; END;
+                DO $$
+                BEGIN
+                    IF EXISTS (
+                        SELECT 1 FROM information_schema.columns
+                        WHERE table_name = 'weekend_otc_candles'
+                          AND column_name = 'open_time'
+                          AND data_type = 'text'
+                    ) THEN
+                        ALTER TABLE weekend_otc_candles
+                            ALTER COLUMN open_time TYPE TIMESTAMPTZ USING open_time::timestamptz;
+                    END IF;
+                EXCEPTION WHEN others THEN NULL; END;
+                DO $$
+                BEGIN
+                    IF EXISTS (
+                        SELECT 1 FROM information_schema.columns
+                        WHERE table_name = 'historical_candles'
+                          AND column_name = 'open_time'
+                          AND data_type = 'text'
+                    ) THEN
+                        ALTER TABLE historical_candles
+                            ALTER COLUMN open_time TYPE TIMESTAMPTZ USING open_time::timestamptz;
+                    END IF;
+                EXCEPTION WHEN others THEN NULL; END;
+                DO $$
+                BEGIN
+                    IF EXISTS (
+                        SELECT 1 FROM information_schema.columns
+                        WHERE table_name = 'weekend_otc_experiments'
+                          AND column_name = 'open_time'
+                          AND data_type = 'text'
+                    ) THEN
+                        ALTER TABLE weekend_otc_experiments
+                            ALTER COLUMN open_time TYPE TIMESTAMPTZ USING open_time::timestamptz;
+                    END IF;
+                EXCEPTION WHEN others THEN NULL; END;
+
                 -- Preserve module_diagnostics across C# restarts (populated nightly by Python _daily_diagnostics_loop)
                 CREATE TABLE IF NOT EXISTS module_diagnostics (
                     id SERIAL PRIMARY KEY,

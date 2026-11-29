@@ -18,7 +18,7 @@ public class HistoricalCandleAccumulatorService : BackgroundService
 {
     private static readonly string[] BaseAssets = PriceFeed.TrackedForexPairs;
     private static readonly string[] Assets = BaseAssets.Select(PriceFeed.CandleKey).ToArray();
-    private const int MaxCandlesPerAsset = 300_000;
+    private const int MaxCandlesPerAsset = 100_000;
     private const string Interval = "1m";
     private DateTime _lastRollupMinuteUtc = DateTime.MinValue;
 

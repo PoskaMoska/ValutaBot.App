@@ -593,8 +593,8 @@ public static partial class MiniAppController
                 var losses = lastNight - wins;
                 
                 var candles = await Dapper.SqlMapper.ExecuteScalarAsync<int>(conn, "SELECT COUNT(*) FROM subminute_candles WHERE asset LIKE '%_PO';");
-                var ticks = await Dapper.SqlMapper.ExecuteScalarAsync<int>(conn, "SELECT COUNT(*) FROM subminute_candles WHERE asset LIKE '%_PO' AND open_time >= (NOW() - INTERVAL '12 hours')::text;");
-                var rawTicks = await Dapper.SqlMapper.ExecuteScalarAsync<long>(conn, "SELECT COUNT(*) FROM po_ticks;");
+                var ticks = await Dapper.SqlMapper.ExecuteScalarAsync<int>(conn, "SELECT COUNT(*) FROM subminute_candles WHERE asset LIKE '%_PO' AND open_time >= (NOW() - INTERVAL '12 hours');");
+                var rawTicks = 0L; // po_ticks table removed; raw ticks are flushed directly into subminute_candles
                 
                 double winrate = lastNight > 0 ? (double)wins / lastNight * 100 : 0;
                 
