@@ -48,13 +48,17 @@ namespace ValutaBot.App.MiniApp.Backtesting
             using var reader = await cmd.ExecuteReaderAsync();
             while (await reader.ReadAsync())
             {
+                var rawOpenTime = reader.GetValue(0);
+                DateTime openTimeUtc = rawOpenTime is DateTime dt
+                    ? (dt.Kind == DateTimeKind.Utc ? dt : dt.ToUniversalTime())
+                    : DateTime.Parse(Convert.ToString(rawOpenTime, System.Globalization.CultureInfo.InvariantCulture) ?? "", System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AdjustToUniversal | System.Globalization.DateTimeStyles.AssumeUniversal);
                 all.Add(new CachedOhlc(
                     reader.GetDouble(1),
                     reader.GetDouble(2),
                     reader.GetDouble(3),
                     reader.GetDouble(4),
                     reader.GetDouble(5),
-                    DateTime.Parse(reader.GetString(0))
+                    openTimeUtc
                 ));
             }
 

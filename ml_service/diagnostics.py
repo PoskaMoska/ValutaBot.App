@@ -257,8 +257,7 @@ def run_dataset_sanity_audit(sample_limit: int = 500, notify_telegram: bool = Tr
             min_created_at = min(created_ats)
             # 160 candles of m5 = ~13.3 hours; buffer 14h back
             start_cutoff = min_created_at - timedelta(hours=14)
-            start_iso_t = start_cutoff.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S")
-            start_iso_s = start_cutoff.astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+            start_cutoff_utc = start_cutoff.astimezone(timezone.utc) if start_cutoff.tzinfo else start_cutoff.replace(tzinfo=timezone.utc)
 
             for tbl, o_col, h_col, l_col, c_col in [
                 ("subminute_candles", "open_price", "high_price", "low_price", "close_price"),
@@ -268,18 +267,24 @@ def run_dataset_sanity_audit(sample_limit: int = 500, notify_telegram: bool = Tr
                     cur.execute(f"""
                         SELECT asset, interval, open_time, {o_col}, {h_col}, {l_col}, {c_col}, volume
                         FROM {tbl}
-                        WHERE open_time >= %s OR open_time >= %s
+                        WHERE open_time >= %s
                         ORDER BY asset, interval, open_time ASC
-                    """, (start_iso_t, start_iso_s))
+                    """, (start_cutoff_utc,))
                     for a_raw, iv_raw, ot, op, hi, lo, cl, vol in cur.fetchall():
                         ca = _clean_asset_name(a_raw)
                         iv = _normalize_interval(iv_raw)
                         bucket = candle_store.setdefault((ca, iv), ([], []))
-                        ts_str = str(ot)[:19].replace("T", " ")
+                        if isinstance(ot, datetime):
+                            ot_utc = ot.astimezone(timezone.utc) if ot.tzinfo else ot.replace(tzinfo=timezone.utc)
+                            ts_str = ot_utc.strftime("%Y-%m-%d %H:%M:%S")
+                            ts_iso = ot_utc.strftime("%Y-%m-%dT%H:%M:%SZ")
+                        else:
+                            ts_str = str(ot)[:19].replace("T", " ")
+                            ts_iso = str(ot)
                         if not bucket[0] or bucket[0][-1] != ts_str:
                             bucket[0].append(ts_str)
                             bucket[1].append({
-                                "Timestamp": ot,
+                                "Timestamp": ts_iso,
                                 "Open": float(op),
                                 "High": float(hi),
                                 "Low": float(lo),

@@ -577,10 +577,11 @@ namespace ValutaBot.MiniApp
 
                 static void AppendCandleCmd(NpgsqlBatch targetBatch, string sql, CandleBatchAggregate item)
                 {
+                    DateTime openUtc = item.OpenTime.Kind == DateTimeKind.Utc ? item.OpenTime : item.OpenTime.ToUniversalTime();
                     var cmd = new NpgsqlBatchCommand(sql);
                     cmd.Parameters.Add(new NpgsqlParameter { Value = item.Asset });
                     cmd.Parameters.Add(new NpgsqlParameter { Value = item.Interval });
-                    cmd.Parameters.Add(new NpgsqlParameter { Value = item.OpenTime.ToString("o") });
+                    cmd.Parameters.Add(new NpgsqlParameter { Value = openUtc });
                     cmd.Parameters.Add(new NpgsqlParameter { Value = item.Open });
                     cmd.Parameters.Add(new NpgsqlParameter { Value = item.High });
                     cmd.Parameters.Add(new NpgsqlParameter { Value = item.Low });
@@ -898,11 +899,14 @@ namespace ValutaBot.MiniApp
                 if (dbInterval == "1min" && dbCandles.Count < limit)
                 {
                     int missingLimit = limit - dbCandles.Count;
-                    string? oldestCutoff = dbCandles.Count > 0
-                        ? dbCandles.Min(c => c.Timestamp).AddMinutes(1).ToString("O")
-                        : null;
+                    DateTime? oldestCutoff = null;
+                    if (dbCandles.Count > 0)
+                    {
+                        var minTs = dbCandles.Min(c => c.Timestamp).AddMinutes(1);
+                        oldestCutoff = minTs.Kind == DateTimeKind.Utc ? minTs : minTs.ToUniversalTime();
+                    }
 
-                    string histSql = oldestCutoff != null
+                    string histSql = oldestCutoff.HasValue
                         ? @"
                             SELECT open_time as ""OpenTime"", open as ""Open"", high as ""High"", low as ""Low"", close as ""Close"", volume as ""Volume"", 50.0 as ""CrowdSentiment""
                             FROM historical_candles

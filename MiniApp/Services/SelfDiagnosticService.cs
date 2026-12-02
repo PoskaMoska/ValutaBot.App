@@ -337,10 +337,13 @@ public class SelfDiagnosticService : BackgroundService
                 string feedQuery = PriceFeed.UsePocketOption
                     ? $"SELECT MAX(open_time) FROM subminute_candles WHERE asset IN ({PriceFeed.BuildTrackedCandleKeysSqlInList()}) AND interval = 's5'"
                     : "SELECT MAX(open_time) FROM subminute_candles WHERE interval = 's5'";
-                var latestCandleStr = await Dapper.SqlMapper.QueryFirstOrDefaultAsync<string>(conn, feedQuery);
+                var latestCandle = await Dapper.SqlMapper.QueryFirstOrDefaultAsync<DateTime?>(conn, feedQuery);
                 
-                if (DateTime.TryParse(latestCandleStr, null, System.Globalization.DateTimeStyles.RoundtripKind, out var latestCandleUtc))
+                if (latestCandle.HasValue)
                 {
+                    var latestCandleUtc = latestCandle.Value.Kind == DateTimeKind.Utc
+                        ? latestCandle.Value
+                        : latestCandle.Value.ToUniversalTime();
                     var stallDuration = DateTime.UtcNow - latestCandleUtc;
                     if (stallDuration > TimeSpan.FromMinutes(2))
                     {
@@ -410,7 +413,16 @@ public class SelfDiagnosticService : BackgroundService
                         double zeroVolPct = root.GetProperty("zero_vol_candle_pct").GetDouble();
                         double zeroMfePct = root.GetProperty("zero_mfe_loss_pct").GetDouble();
 
-                        int deadSensorsCount = root.TryGetProperty("dead_sensors", out var dsArr) && dsArr.ValueKind == System.Text.Json.JsonValueKind.Array ? dsArr.GetArrayLength() : 0;
+                        var deadSensorNames = new List<string>();
+                        if (root.TryGetProperty("dead_sensors", out var dsArr) && dsArr.ValueKind == System.Text.Json.JsonValueKind.Array)
+                        {
+                            foreach (var item in dsArr.EnumerateArray())
+                            {
+                                var name = item.GetString();
+                                if (!string.IsNullOrWhiteSpace(name)) deadSensorNames.Add(name);
+                            }
+                        }
+                        int deadSensorsCount = deadSensorNames.Count;
                         bool hasCriticalAnomaly = corrupted > 0 || deadSensorsCount > 0 || flatWin > 20 || shortWin > 10;
                         bool isDailyDigestDue = DateTime.UtcNow.Date > _lastDatasetTelegramDigestDate && DateTime.UtcNow.Hour >= 9;
 
@@ -418,6 +430,9 @@ public class SelfDiagnosticService : BackgroundService
                         {
                             _lastDatasetTelegramDigestDate = DateTime.UtcNow.Date;
                             string icon = hasCriticalAnomaly ? "🟡" : "🟢";
+                            string deadSensorsText = deadSensorsCount == 0
+                                ? "Нет (все активны)"
+                                : $"{deadSensorsCount} ({string.Join(", ", deadSensorNames)})";
                             string msg = $"{icon} <b>Авто-Аудит чистоты датасета (V3 Sanity Check)</b>\n" +
                                          $"Проверено последних слепков: <b>{totalChecked}</b>\n" +
                                          $"• Битый JSON / Короткие окна: <b>{corrupted} / {shortWin}</b>\n" +
@@ -425,7 +440,7 @@ public class SelfDiagnosticService : BackgroundService
                                          $"• Замороженные свечи (>50% flat): <b>{flatWin}</b>\n" +
                                          $"• Нулевой тиковый объём: <b>{zeroVolPct:F2}%</b>\n" +
                                          $"• Убытки с MFE=0 (сразу против входа): <b>{zeroMfePct:F1}%</b>\n" +
-                                         $"• Залипшие датчики MacroContext: <b>{(deadSensorsCount == 0 ? "Нет (все активны)" : deadSensorsCount.ToString())}</b>";
+                                         $"• Залипшие датчики MacroContext: <b>{deadSensorsText}</b>";
                             await TelegramBotService.SendMessageToAdmins(msg);
                         }
                     }

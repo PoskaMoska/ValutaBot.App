@@ -214,23 +214,24 @@ public class DataRetentionService : BackgroundService
         {
             try
             {
-                string? oldestStr = await conn.ExecuteScalarAsync<string?>(
+                DateTime? oldestDt = await conn.ExecuteScalarAsync<DateTime?>(
                     "SELECT open_time FROM subminute_candles WHERE asset LIKE '%_PO' ORDER BY open_time ASC LIMIT 1;",
                     commandTimeout: 10);
-                if (!string.IsNullOrWhiteSpace(oldestStr) &&
-                    DateTime.TryParse(oldestStr, CultureInfo.InvariantCulture,
-                        DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out var parsedOldest))
+                if (oldestDt.HasValue)
                 {
-                    oldestPoUtc = parsedOldest;
+                    oldestPoUtc = oldestDt.Value.Kind == DateTimeKind.Utc
+                        ? oldestDt.Value
+                        : oldestDt.Value.ToUniversalTime();
                 }
             }
             catch { }
         }
 
         DateTime? subCutoffUtc = ComputeWatermarkSubminuteCutoffUtc(telemetry.ActiveZone, utcNow, oldestPoUtc);
-        var legacySubCutoff = utcNow.Subtract(TimeSpan.FromHours(12)).ToString("o");
-        var histCutoff = utcNow.Subtract(TimeSpan.FromDays(MaxHistoricalCandlesDays)).ToString("o");
-        var weekendArchiveCutoff = utcNow.Subtract(TimeSpan.FromDays(90)).ToString("o");
+        DateTime legacySubCutoffUtc = utcNow.Subtract(TimeSpan.FromHours(12));
+        DateTime histCutoffUtc = utcNow.Subtract(TimeSpan.FromDays(MaxHistoricalCandlesDays));
+        DateTime weekendArchiveCutoffUtc = utcNow.Subtract(TimeSpan.FromDays(90));
+        string weekendArchiveCutoffIso = weekendArchiveCutoffUtc.ToString("o");
         var shadowCutoff = utcNow.Subtract(shadowRetention);
         var stalePendingCutoff = utcNow.AddHours(-2).ToString("o");
 
@@ -238,7 +239,9 @@ public class DataRetentionService : BackgroundService
         int subPoDeleted = 0;
         if (subCutoffUtc.HasValue)
         {
-            string subCutoff = subCutoffUtc.Value.ToString("o");
+            DateTime subCutoff = subCutoffUtc.Value.Kind == DateTimeKind.Utc
+                ? subCutoffUtc.Value
+                : subCutoffUtc.Value.ToUniversalTime();
             subPoDeleted = await ExecuteChunkedDeleteSubminuteAsync(conn, "subminute_candles (PO Watermark)",
                 @"DELETE FROM subminute_candles
                   WHERE ctid IN (
@@ -258,7 +261,7 @@ public class DataRetentionService : BackgroundService
                   ORDER BY open_time ASC
                   LIMIT 5000
                   FOR UPDATE SKIP LOCKED
-              )", new { cutoff = legacySubCutoff }, chunkSize: 5000);
+              )", new { cutoff = legacySubCutoffUtc }, chunkSize: 5000);
 
         int histDeleted = await ExecuteChunkedDeleteSubminuteAsync(conn, "historical_candles",
             @"DELETE FROM historical_candles
@@ -267,7 +270,7 @@ public class DataRetentionService : BackgroundService
                   WHERE open_time < @cutoff
                   LIMIT 3000
                   FOR UPDATE SKIP LOCKED
-              )", new { cutoff = histCutoff }, chunkSize: 3000);
+              )", new { cutoff = histCutoffUtc }, chunkSize: 3000);
         int pendingDeleted = await ExecuteChunkedDeleteSubminuteAsync(conn, "pending_trades (Stale)",
             @"DELETE FROM pending_trades
               WHERE ctid IN (
@@ -285,7 +288,7 @@ public class DataRetentionService : BackgroundService
                   ORDER BY open_time ASC
                   LIMIT 5000
                   FOR UPDATE SKIP LOCKED
-              )", new { cutoff = weekendArchiveCutoff }, chunkSize: 5000);
+              )", new { cutoff = weekendArchiveCutoffUtc }, chunkSize: 5000);
 
         await ExecuteChunkedDeleteSubminuteAsync(conn, "weekend_otc_experiments (>90d)",
             @"DELETE FROM weekend_otc_experiments
@@ -295,7 +298,7 @@ public class DataRetentionService : BackgroundService
                   ORDER BY created_at ASC
                   LIMIT 5000
                   FOR UPDATE SKIP LOCKED
-              )", new { cutoff = weekendArchiveCutoff }, chunkSize: 5000);
+              )", new { cutoff = weekendArchiveCutoffIso }, chunkSize: 5000);
 
         await ExecuteChunkedDeleteSubminuteAsync(conn, "paper_trades (>90d)",
             @"DELETE FROM paper_trades
@@ -305,7 +308,7 @@ public class DataRetentionService : BackgroundService
                   ORDER BY created_at ASC
                   LIMIT 5000
                   FOR UPDATE SKIP LOCKED
-              )", new { cutoff = weekendArchiveCutoff }, chunkSize: 5000);
+              )", new { cutoff = weekendArchiveCutoffIso }, chunkSize: 5000);
 
         // 6. Importance Sampling and Pruning for trade_outcomes
         int shadowDeleted = 0;
@@ -443,7 +446,7 @@ public class DataRetentionService : BackgroundService
                   ORDER BY open_time ASC
                   LIMIT 5000
                   FOR UPDATE SKIP LOCKED
-              )", new { cutoff = DateTime.UtcNow.AddHours(-96).ToString("o") }, chunkSize: 5000);
+              )", new { cutoff = DateTime.UtcNow.AddHours(-96) }, chunkSize: 5000);
 
         // Step 3: Compact ALL features_json immediately (not just old ones)
         int emergencyCompacted = await ExecuteSafeDeleteAsync(conn, "trade_outcomes (Emergency: JSON Compaction ALL)",
@@ -468,7 +471,7 @@ public class DataRetentionService : BackgroundService
                   WHERE open_time < @cutoff
                   LIMIT 3000
                   FOR UPDATE SKIP LOCKED
-              )", new { cutoff = DateTime.UtcNow.AddDays(-7).ToString("o") }, chunkSize: 3000);
+              )", new { cutoff = DateTime.UtcNow.AddDays(-7) }, chunkSize: 3000);
 
         BotLogger.Warn($"[SmartStorageGovernor] Emergency purge complete: {emergencyShadowDeleted} shadow/hold, {emergencySubDeleted} subminute candles, {emergencyCompacted} JSON compacted, {emergencyHistDeleted} historical.");
 

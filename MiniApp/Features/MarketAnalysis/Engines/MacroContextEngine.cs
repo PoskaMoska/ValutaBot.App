@@ -73,8 +73,8 @@ namespace ValutaBot.MiniApp.Features.MarketAnalysis.Engines
 
             try
             {
-                string dayStart = now.ToString("yyyy-MM-dd");
-                string asianEnd = dayStart + "T08:00:00";
+                DateTime dayStartUtc = new DateTime(now.Year, now.Month, now.Day, 0, 0, 0, DateTimeKind.Utc);
+                DateTime asianEndUtc = dayStartUtc.AddHours(8);
 
                 using var conn = DbConnectionFactory.GetConnection();
                 await conn.OpenAsync();
@@ -89,7 +89,7 @@ namespace ValutaBot.MiniApp.Features.MarketAnalysis.Engines
                     WHERE asset = @Asset 
                       AND interval = '1min'
                       AND open_time >= @DayStart;
-                ", new { Asset = candleKey, DayStart = dayStart, AsianEnd = asianEnd });
+                ", new { Asset = candleKey, DayStart = dayStartUtc, AsianEnd = asianEndUtc });
 
                 double dayH = row?.day_high ?? currentPrice;
                 double dayL = row?.day_low ?? currentPrice;

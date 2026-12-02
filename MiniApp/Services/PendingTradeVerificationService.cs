@@ -207,13 +207,13 @@ public class PendingTradeVerificationService : BackgroundService
                             FROM subminute_candles
                             WHERE asset = @Asset
                               AND interval = @Interval
-                              AND open_time >= @CreatedIso
-                              AND open_time <= @TargetIso
+                              AND open_time >= @CreatedUtc
+                              AND open_time <= @TargetUtc
                         ", new { 
                             Asset = cleanAsset, 
                             Interval = verifyInterval, 
-                            CreatedIso = createdBucket.ToString("yyyy-MM-ddTHH:mm:ss"), 
-                            TargetIso = targetGrid.ToString("yyyy-MM-ddTHH:mm:ss.fffffffZ") 
+                            CreatedUtc = createdBucket, 
+                            TargetUtc = targetGrid 
                         }, cancellationToken: ct, commandTimeout: 8));
 
                         double exitVal = exitPrice.Value;
@@ -402,8 +402,8 @@ public class PendingTradeVerificationService : BackgroundService
         CancellationToken ct = default)
     {
         DateTime grid = targetGridUtc.Kind == DateTimeKind.Utc ? targetGridUtc : targetGridUtc.ToUniversalTime();
-        string minIso = grid.AddSeconds(-15).ToString("yyyy-MM-ddTHH:mm:ss");
-        string maxIso = grid.AddSeconds(5).ToString("yyyy-MM-ddTHH:mm:ss.fffffffZ");
+        DateTime minUtc = grid.AddSeconds(-15);
+        DateTime maxUtc = grid.AddSeconds(5);
 
         const string primarySql = @"
             SELECT close_price
@@ -411,21 +411,21 @@ public class PendingTradeVerificationService : BackgroundService
                 SELECT close_price, open_time
                 FROM subminute_candles
                 WHERE asset = @Asset AND interval = 's5'
-                  AND open_time >= @MinIso
-                  AND open_time <= @MaxIso
+                  AND open_time >= @MinUtc
+                  AND open_time <= @MaxUtc
                 ORDER BY open_time DESC
                 LIMIT 5
             ) sub
-            WHERE open_time::timestamptz + INTERVAL '5 seconds' >= @TargetGrid - INTERVAL '1500 milliseconds'
-              AND open_time::timestamptz + INTERVAL '5 seconds' <= @TargetGrid + INTERVAL '3000 milliseconds'
-            ORDER BY ABS(EXTRACT(EPOCH FROM (open_time::timestamptz + INTERVAL '5 seconds' - @TargetGrid))) ASC
+            WHERE open_time + INTERVAL '5 seconds' >= @TargetGrid - INTERVAL '1500 milliseconds'
+              AND open_time + INTERVAL '5 seconds' <= @TargetGrid + INTERVAL '3000 milliseconds'
+            ORDER BY ABS(EXTRACT(EPOCH FROM (open_time + INTERVAL '5 seconds' - @TargetGrid))) ASC
             LIMIT 1;";
 
         var price = await conn.QueryFirstOrDefaultAsync<double?>(new CommandDefinition(primarySql, new
         {
             Asset = candleAsset,
-            MinIso = minIso,
-            MaxIso = maxIso,
+            MinUtc = minUtc,
+            MaxUtc = maxUtc,
             TargetGrid = grid
         }, cancellationToken: ct, commandTimeout: 8));
 
@@ -437,21 +437,21 @@ public class PendingTradeVerificationService : BackgroundService
                     SELECT close_price, open_time
                     FROM weekend_otc_candles
                     WHERE asset = @Asset AND interval = 's5'
-                      AND open_time >= @MinIso
-                      AND open_time <= @MaxIso
+                      AND open_time >= @MinUtc
+                      AND open_time <= @MaxUtc
                     ORDER BY open_time DESC
                     LIMIT 5
                 ) sub
-                WHERE open_time::timestamptz + INTERVAL '5 seconds' >= @TargetGrid - INTERVAL '1500 milliseconds'
-                  AND open_time::timestamptz + INTERVAL '5 seconds' <= @TargetGrid + INTERVAL '3000 milliseconds'
-                ORDER BY ABS(EXTRACT(EPOCH FROM (open_time::timestamptz + INTERVAL '5 seconds' - @TargetGrid))) ASC
+                WHERE open_time + INTERVAL '5 seconds' >= @TargetGrid - INTERVAL '1500 milliseconds'
+                  AND open_time + INTERVAL '5 seconds' <= @TargetGrid + INTERVAL '3000 milliseconds'
+                ORDER BY ABS(EXTRACT(EPOCH FROM (open_time + INTERVAL '5 seconds' - @TargetGrid))) ASC
                 LIMIT 1;";
 
             price = await conn.QueryFirstOrDefaultAsync<double?>(new CommandDefinition(archiveSql, new
             {
                 Asset = candleAsset,
-                MinIso = minIso,
-                MaxIso = maxIso,
+                MinUtc = minUtc,
+                MaxUtc = maxUtc,
                 TargetGrid = grid
             }, cancellationToken: ct, commandTimeout: 8));
         }

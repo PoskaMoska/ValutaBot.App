@@ -80,6 +80,7 @@ public class HistoricalCandleAccumulatorService : BackgroundService
         {
             try
             {
+                DateTime minStartUtc = closedMinute.Kind == DateTimeKind.Utc ? closedMinute : closedMinute.ToUniversalTime();
                 // Aggregate s5 candles from the closed minute into one m1 candle
                 var s5Rows = (await conn.QueryAsync<dynamic>(@"
                     SELECT open_price, high_price, low_price, close_price, volume
@@ -92,8 +93,8 @@ public class HistoricalCandleAccumulatorService : BackgroundService
                 ", new
                 {
                     Asset    = asset,
-                    MinStart = closedMinute.ToString("O"),
-                    MinEnd   = closedMinute.AddMinutes(1).ToString("O")
+                    MinStart = minStartUtc,
+                    MinEnd   = minStartUtc.AddMinutes(1)
                 })).AsList();
 
                 if (s5Rows.Count == 0) continue;
@@ -126,7 +127,7 @@ public class HistoricalCandleAccumulatorService : BackgroundService
                 {
                     Asset    = asset,
                     Interval,
-                    OpenTime = closedMinute.ToString("O"),
+                    OpenTime = minStartUtc,
                     Open     = open,
                     High     = high,
                     Low      = low,

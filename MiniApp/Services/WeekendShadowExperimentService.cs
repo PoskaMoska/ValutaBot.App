@@ -27,7 +27,7 @@ public static class WeekendShadowExperimentService
         int Id,
         string Asset,
         string Timeframe,
-        string OpenTime,
+        DateTime OpenTime,
         string VerifyAt,
         double EntryPrice,
         string WeekdayModelDir,
@@ -75,7 +75,7 @@ public static class WeekendShadowExperimentService
                         id SERIAL PRIMARY KEY,
                         asset TEXT NOT NULL,
                         interval TEXT NOT NULL,
-                        open_time TEXT NOT NULL,
+                        open_time TIMESTAMPTZ NOT NULL,
                         open_price DOUBLE PRECISION NOT NULL,
                         high_price DOUBLE PRECISION NOT NULL,
                         low_price DOUBLE PRECISION NOT NULL,
@@ -92,7 +92,7 @@ public static class WeekendShadowExperimentService
                         id SERIAL PRIMARY KEY,
                         asset TEXT NOT NULL,
                         timeframe TEXT NOT NULL,
-                        open_time TEXT NOT NULL,
+                        open_time TIMESTAMPTZ NOT NULL,
                         verify_at TEXT NOT NULL,
                         entry_price DOUBLE PRECISION NOT NULL,
                         exit_price DOUBLE PRECISION NULL,
@@ -127,11 +127,11 @@ public static class WeekendShadowExperimentService
                             FROM subminute_candles
                             WHERE interval = 's5'
                               AND asset LIKE '%_PO'
-                              AND open_time >= to_char((NOW() AT TIME ZONE 'UTC') - INTERVAL '8 days', 'YYYY-MM-DD') || 'T00:00:00Z'
+                              AND open_time >= (date_trunc('day', (NOW() AT TIME ZONE 'UTC') - INTERVAL '8 days') AT TIME ZONE 'UTC')
                               AND (
-                                  (EXTRACT(DOW FROM (open_time::timestamptz AT TIME ZONE 'UTC')) = 5 AND (open_time::timestamptz AT TIME ZONE 'UTC')::time >= '20:44:00'::time)
-                               OR EXTRACT(DOW FROM (open_time::timestamptz AT TIME ZONE 'UTC')) = 6
-                               OR (EXTRACT(DOW FROM (open_time::timestamptz AT TIME ZONE 'UTC')) = 0 AND (open_time::timestamptz AT TIME ZONE 'UTC')::time < '21:00:00'::time)
+                                  (EXTRACT(DOW FROM (open_time AT TIME ZONE 'UTC')) = 5 AND (open_time AT TIME ZONE 'UTC')::time >= '20:44:00'::time)
+                               OR EXTRACT(DOW FROM (open_time AT TIME ZONE 'UTC')) = 6
+                               OR (EXTRACT(DOW FROM (open_time AT TIME ZONE 'UTC')) = 0 AND (open_time AT TIME ZONE 'UTC')::time < '21:00:00'::time)
                               )
                             ON CONFLICT (asset, interval, open_time) DO NOTHING;
                         END IF;
@@ -329,7 +329,7 @@ public static class WeekendShadowExperimentService
                     {
                         Asset = cleanAsset,
                         Timeframe = normTf,
-                        OpenTime = utcOpen.ToString("o"),
+                        OpenTime = utcOpen,
                         VerifyAt = verifyAtUtc.ToString("o"),
                         EntryPrice = entryPrice,
                         snapshot.WeekdayModelDir,
