@@ -44,6 +44,7 @@ public class DataRetentionService : BackgroundService
     internal const int MinSafeSubminuteDays   = 4;
     internal const int MaxSubminuteHistoryDays = 30;
     internal const int MaxHistoricalCandlesDays = 90;
+    internal const int MaxWeekendOtcCandlesDays = 30; // Hot Postgres window (full history archived to Parquet via export_otc_archive.py)
 
     internal static StorageZone ClassifyStorageZone(double dbSizeMb) => dbSizeMb switch
     {
@@ -230,6 +231,7 @@ public class DataRetentionService : BackgroundService
         DateTime? subCutoffUtc = ComputeWatermarkSubminuteCutoffUtc(telemetry.ActiveZone, utcNow, oldestPoUtc);
         DateTime legacySubCutoffUtc = utcNow.Subtract(TimeSpan.FromHours(12));
         DateTime histCutoffUtc = utcNow.Subtract(TimeSpan.FromDays(MaxHistoricalCandlesDays));
+        DateTime weekendOtcCandlesCutoffUtc = utcNow.Subtract(TimeSpan.FromDays(MaxWeekendOtcCandlesDays));
         DateTime weekendArchiveCutoffUtc = utcNow.Subtract(TimeSpan.FromDays(90));
         string weekendArchiveCutoffIso = weekendArchiveCutoffUtc.ToString("o");
         var shadowCutoff = utcNow.Subtract(shadowRetention);
@@ -280,7 +282,7 @@ public class DataRetentionService : BackgroundService
                   FOR UPDATE SKIP LOCKED
               )", new { cutoff = stalePendingCutoff }, chunkSize: 3000);
 
-        await ExecuteChunkedDeleteSubminuteAsync(conn, "weekend_otc_candles (>90d)",
+        await ExecuteChunkedDeleteSubminuteAsync(conn, $"weekend_otc_candles (>{MaxWeekendOtcCandlesDays}d)",
             @"DELETE FROM weekend_otc_candles
               WHERE ctid IN (
                   SELECT ctid FROM weekend_otc_candles
@@ -288,7 +290,7 @@ public class DataRetentionService : BackgroundService
                   ORDER BY open_time ASC
                   LIMIT 5000
                   FOR UPDATE SKIP LOCKED
-              )", new { cutoff = weekendArchiveCutoffUtc }, chunkSize: 5000);
+              )", new { cutoff = weekendOtcCandlesCutoffUtc }, chunkSize: 5000);
 
         await ExecuteChunkedDeleteSubminuteAsync(conn, "weekend_otc_experiments (>90d)",
             @"DELETE FROM weekend_otc_experiments
@@ -344,8 +346,8 @@ public class DataRetentionService : BackgroundService
                       FOR UPDATE SKIP LOCKED
                   )", new { }, chunkSize: 3000);
 
-            var jsonCutoff = DateTime.UtcNow.AddHours(-24).ToString("o");
-            var jsonCutoffLegacy = DateTime.UtcNow.AddHours(-24).ToString("yyyy-MM-dd HH:mm:ss+00");
+            var jsonCutoff = DateTime.UtcNow.AddHours(-6).ToString("o");
+            var jsonCutoffLegacy = DateTime.UtcNow.AddHours(-6).ToString("yyyy-MM-dd HH:mm:ss+00");
             jsonCompacted = await ExecuteSafeDeleteAsync(conn, "trade_outcomes (Features JSON Compaction)",
                 @"WITH targets AS (
                       SELECT ctid FROM trade_outcomes
@@ -386,6 +388,7 @@ public class DataRetentionService : BackgroundService
                 await conn.ExecuteAsync("VACUUM (ANALYZE) historical_candles;", commandTimeout: 120);
                 await conn.ExecuteAsync("VACUUM (ANALYZE) weekend_otc_candles;", commandTimeout: 120);
                 await conn.ExecuteAsync("VACUUM (ANALYZE) weekend_otc_experiments;", commandTimeout: 120);
+                await conn.ExecuteAsync("VACUUM (ANALYZE) paper_trades;", commandTimeout: 60);
             }
         }
         catch (Exception exVac)
@@ -540,6 +543,14 @@ public class DataRetentionService : BackgroundService
                     autovacuum_vacuum_cost_limit = 2000,
                     autovacuum_vacuum_cost_delay = 2
                 );
+                ALTER TABLE paper_trades SET (
+                    fillfactor = 80,
+                    autovacuum_vacuum_threshold = 50,
+                    autovacuum_vacuum_scale_factor = 0.03,
+                    autovacuum_analyze_scale_factor = 0.02,
+                    autovacuum_vacuum_cost_limit = 1000,
+                    autovacuum_vacuum_cost_delay = 2
+                );
             ", commandTimeout: 30);
             BotLogger.Info("[SmartStorageGovernor] Applied table-level autovacuum and HOT tuning (fillfactor=80, scale_factor=0.02).");
         }
@@ -601,7 +612,8 @@ public class DataRetentionService : BackgroundService
         "trade_outcomes",
         "subminute_candles",
         "pending_trades",
-        "historical_candles"
+        "historical_candles",
+        "paper_trades"
     };
 
     private static async Task<bool> SafeVacuumFullAsync(System.Data.Common.DbConnection conn, string table)

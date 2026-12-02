@@ -85,8 +85,7 @@ public static class WeekendShadowExperimentService
                         UNIQUE(asset, interval, open_time)
                     );
                     DROP INDEX IF EXISTS idx_weekend_otc_candles_lookup;
-                    CREATE INDEX IF NOT EXISTS idx_weekend_otc_candles_opentime
-                        ON weekend_otc_candles(open_time DESC) WITH (fillfactor = 90);
+                    DROP INDEX IF EXISTS idx_weekend_otc_candles_opentime;
 
                     CREATE TABLE IF NOT EXISTS weekend_otc_experiments (
                         id SERIAL PRIMARY KEY,
@@ -116,8 +115,7 @@ public static class WeekendShadowExperimentService
                     );
                     CREATE INDEX IF NOT EXISTS idx_weekend_otc_exp_pending
                         ON weekend_otc_experiments(verify_at ASC) WHERE actual_dir IS NULL;
-                    CREATE INDEX IF NOT EXISTS idx_weekend_otc_exp_verified
-                        ON weekend_otc_experiments(timeframe, verified_at DESC) WHERE actual_dir IS NOT NULL;
+                    DROP INDEX IF EXISTS idx_weekend_otc_exp_verified;
 
                     DO $$
                     BEGIN

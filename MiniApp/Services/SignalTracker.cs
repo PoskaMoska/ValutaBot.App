@@ -141,7 +141,8 @@ public static class SignalTracker
             MlTelemetry = mlTelemetry,
             SmcTelemetry = smcTelemetry,
             CrowdSentiment = crowdSentiment ?? PocketOptionWebSocketStream.GetCrowdSentiment(asset),
-            Payout = payout ?? PocketOptionWebSocketStream.GetAssetPayout(asset)
+            Payout = payout ?? PocketOptionWebSocketStream.GetAssetPayout(asset),
+            IsOtc = PriceFeed.UsePocketOption && PocketOptionWebSocketStream.IsCurrentlyOtc(asset)
         };
 
         try
@@ -294,6 +295,7 @@ public static class SignalTracker
         public string? SmcTelemetry { get; set; }
         public double CrowdSentiment { get; set; } = 50.0;
         public double Payout { get; set; } = 82.0;
+        public bool IsOtc { get; set; } = false;
     }
 
     public class AccuracyStats

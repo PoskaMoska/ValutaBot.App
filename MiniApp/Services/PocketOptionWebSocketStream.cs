@@ -1985,7 +1985,8 @@ public static class PocketOptionWebSocketStream
 
         if (fedToCandles)
         {
-            _ = RealtimeTickCollector.OnPriceUpdateAsync(candleKey, price, tickTimeUtc, isBackfill, crowdSentiment);
+            bool isOtcTick = asset.EndsWith("_otc", StringComparison.OrdinalIgnoreCase);
+            _ = RealtimeTickCollector.OnPriceUpdateAsync(candleKey, price, tickTimeUtc, isBackfill, crowdSentiment, isOtcTick);
         }
 
         // Raw ticks are aggregated directly in-memory into subminute_candles (RealtimeTickCollector).

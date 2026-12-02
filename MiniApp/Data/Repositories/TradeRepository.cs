@@ -76,9 +76,10 @@ namespace ValutaBot.App.MiniApp.Data.Repositories
         public string? MlTelemetry  { get; set; }
         public string? SmcTelemetry { get; set; }
 
-        // === Pocket Option Crowd Sentiment (chafor) & Broker Payout ===
+        // === Pocket Option Crowd Sentiment (chafor), Broker Payout & OTC feed flag ===
         public double CrowdSentiment { get; set; } = 50.0;
         public double Payout         { get; set; } = 82.0;
+        public bool   IsOtc          { get; set; } = false;
     }
 
     public class EvolutionDumpDto
@@ -321,7 +322,7 @@ FROM outcome_data;", commandTimeout: 10);
                          confidence_bucket, was_close_call, consecutive_losses_before, seconds_since_last_trade,
                          reasoning_text, ml_model_version, ml_model_accuracy, max_favorable_bps, max_adverse_bps,
                          price_entropy, trend_maturity, price_position_pct, bb_squeeze,
-                         ta_telemetry, ml_telemetry, smc_telemetry, crowd_sentiment, payout)
+                         ta_telemetry, ml_telemetry, smc_telemetry, crowd_sentiment, payout, is_otc)
                         VALUES (@Id, @Asset, @Timeframe, @Direction, @Probability, @EntryPrice, @ExitPrice, @PnlBps, @WasWin, @TaScore, @OfScore, @SmcScore, @MlProb, @MlScore, @FeaturesJson, @CreatedAt::timestamptz, @VerifiedAt::timestamptz,
                                 @SmcBosDir, @SmcHasOb, @SmcHasFvg, @OfDeltaRatio, @OfState, @DynamicHorizon,
                                 @MarketRegime, @VelocityRegime, @AtrAtSignal, @AdxAtSignal, @RsiAtSignal, @HigherTfAligned, @MinutesToNews,
@@ -331,7 +332,7 @@ FROM outcome_data;", commandTimeout: 10);
                                 @ReasoningText, @MlModelVersion, @MlModelAccuracy, @MaxFavorableBps, @MaxAdverseBps,
                                 @PriceEntropy, @TrendMaturity, @PricePositionPct, @BbSqueeze,
                                 NULLIF(BTRIM(@TaTelemetry), '')::jsonb, NULLIF(BTRIM(@MlTelemetry), '')::jsonb, NULLIF(BTRIM(@SmcTelemetry), '')::jsonb,
-                                @CrowdSentiment, @Payout)
+                                @CrowdSentiment, @Payout, @IsOtc)
                         ON CONFLICT (id) DO NOTHING", list, transaction: tx, commandTimeout: 10);
                 });
             }
@@ -368,7 +369,7 @@ FROM outcome_data;", commandTimeout: 10);
                      ta_direction, ml_direction, smc_direction, of_direction, conflict_count,
                      confidence_bucket, was_close_call, consecutive_losses_before, seconds_since_last_trade,
                      reasoning_text, ml_model_version, ml_model_accuracy, max_favorable_bps, max_adverse_bps,
-                     price_entropy, trend_maturity, price_position_pct, bb_squeeze, ta_telemetry, ml_telemetry, smc_telemetry, crowd_sentiment, payout)
+                     price_entropy, trend_maturity, price_position_pct, bb_squeeze, ta_telemetry, ml_telemetry, smc_telemetry, crowd_sentiment, payout, is_otc)
                     SELECT @Id, @Asset, @Timeframe, @Direction, @Probability, @EntryPrice, @ExitPrice, @PnlBps, @WasWin, @TaScore, @OfScore, @SmcScore, @MlProb, @MlScore, @FeaturesJson, @CreatedAt::timestamptz, @VerifiedAt::timestamptz,
                            @SmcBosDir, @SmcHasOb, @SmcHasFvg, @OfDeltaRatio, @OfState, @DynamicHorizon,
                            @MarketRegime, @VelocityRegime, @AtrAtSignal, @AdxAtSignal, @RsiAtSignal, @HigherTfAligned, @MinutesToNews,
@@ -378,7 +379,7 @@ FROM outcome_data;", commandTimeout: 10);
                            @ReasoningText, @MlModelVersion, @MlModelAccuracy, @MaxFavorableBps, @MaxAdverseBps,
                            @PriceEntropy, @TrendMaturity, @PricePositionPct, @BbSqueeze,
                            NULLIF(BTRIM(@TaTelemetry), '')::jsonb, NULLIF(BTRIM(@MlTelemetry), '')::jsonb, NULLIF(BTRIM(@SmcTelemetry), '')::jsonb,
-                           @CrowdSentiment, @Payout
+                           @CrowdSentiment, @Payout, @IsOtc
                     WHERE (@PendingTradeId IS NOT NULL AND @PendingTradeId != '' AND EXISTS (SELECT 1 FROM del))
                        OR (@PendingTradeId IS NULL OR @PendingTradeId = '')
                     ON CONFLICT (id) DO NOTHING
@@ -442,7 +443,8 @@ FROM outcome_data;", commandTimeout: 10);
                         outcome.MlTelemetry,
                         outcome.SmcTelemetry,
                         outcome.CrowdSentiment,
-                        outcome.Payout
+                        outcome.Payout,
+                        outcome.IsOtc
                     }, transaction: tx, commandTimeout: 10);
                     bool success = !string.IsNullOrEmpty(insertedId);
                     if (success && !_emergencyOutcomesQueue.IsEmpty)
@@ -578,8 +580,8 @@ FROM outcome_data;", commandTimeout: 10);
                 {
                     SanitizePrediction(record);
                     await conn.ExecuteAsync(@"
-                    INSERT INTO pending_trades (id, direction, asset, timeframe, binance_symbol, entry_price, created_at, verify_at, is_forex, source_directions, probability, ta_score, of_score, smc_score, ml_prob, ml_score, smc_bos_dir, smc_has_ob, smc_has_fvg, of_delta_ratio, of_state, dynamic_horizon, market_regime, velocity_regime, atr_at_signal, adx_at_signal, rsi_at_signal, higher_tf_aligned, minutes_to_news, reasoning_text, ml_model_version, ml_model_accuracy, features_json, price_entropy, trend_maturity, price_position_pct, bb_squeeze, ta_telemetry, ml_telemetry, smc_telemetry, crowd_sentiment, payout)
-                    VALUES (@Id, @Direction, @Asset, @Timeframe, @BrokerSymbol, @EntryPrice, @CreatedAtStr, @VerifyAtStr, @IsForex, @SourceDirectionsStr, @Probability, @TaScore, @OfScore, @SmcScore, @MlProb, @MlScore, @SmcBosDir, @SmcHasOb, @SmcHasFvg, @OfDeltaRatio, @OfState, @DynamicHorizon, @MarketRegime, @VelocityRegime, @AtrAtSignal, @AdxAtSignal, @RsiAtSignal, @HigherTfAligned, @MinutesToNews, @ReasoningText, @MlModelVersion, @MlModelAccuracy, @FeaturesJson, @PriceEntropy, @TrendMaturity, @PricePositionPct, @BbSqueeze, NULLIF(BTRIM(@TaTelemetry), '')::jsonb, NULLIF(BTRIM(@MlTelemetry), '')::jsonb, NULLIF(BTRIM(@SmcTelemetry), '')::jsonb, @CrowdSentiment, @Payout)
+                    INSERT INTO pending_trades (id, direction, asset, timeframe, binance_symbol, entry_price, created_at, verify_at, is_forex, source_directions, probability, ta_score, of_score, smc_score, ml_prob, ml_score, smc_bos_dir, smc_has_ob, smc_has_fvg, of_delta_ratio, of_state, dynamic_horizon, market_regime, velocity_regime, atr_at_signal, adx_at_signal, rsi_at_signal, higher_tf_aligned, minutes_to_news, reasoning_text, ml_model_version, ml_model_accuracy, features_json, price_entropy, trend_maturity, price_position_pct, bb_squeeze, ta_telemetry, ml_telemetry, smc_telemetry, crowd_sentiment, payout, is_otc)
+                    VALUES (@Id, @Direction, @Asset, @Timeframe, @BrokerSymbol, @EntryPrice, @CreatedAtStr, @VerifyAtStr, @IsForex, @SourceDirectionsStr, @Probability, @TaScore, @OfScore, @SmcScore, @MlProb, @MlScore, @SmcBosDir, @SmcHasOb, @SmcHasFvg, @OfDeltaRatio, @OfState, @DynamicHorizon, @MarketRegime, @VelocityRegime, @AtrAtSignal, @AdxAtSignal, @RsiAtSignal, @HigherTfAligned, @MinutesToNews, @ReasoningText, @MlModelVersion, @MlModelAccuracy, @FeaturesJson, @PriceEntropy, @TrendMaturity, @PricePositionPct, @BbSqueeze, NULLIF(BTRIM(@TaTelemetry), '')::jsonb, NULLIF(BTRIM(@MlTelemetry), '')::jsonb, NULLIF(BTRIM(@SmcTelemetry), '')::jsonb, @CrowdSentiment, @Payout, @IsOtc)
                     ON CONFLICT (id) DO NOTHING", 
                     new {
                         record.Id,
@@ -623,7 +625,8 @@ FROM outcome_data;", commandTimeout: 10);
                         record.MlTelemetry,
                         record.SmcTelemetry,
                         record.CrowdSentiment,
-                        record.Payout
+                        record.Payout,
+                        record.IsOtc
                     }, commandTimeout: 8);
                 });
             }
@@ -679,7 +682,8 @@ FROM outcome_data;", commandTimeout: 10);
                               p.ta_telemetry::text as ""TaTelemetry"", p.ml_telemetry::text as ""MlTelemetry"", 
                               p.smc_telemetry::text as ""SmcTelemetry"",
                               COALESCE(p.crowd_sentiment, 50.0) as ""CrowdSentiment"",
-                              COALESCE(p.payout, 82.0) as ""Payout"";", 
+                              COALESCE(p.payout, 82.0) as ""Payout"",
+                              COALESCE(p.is_otc, false) as ""IsOtc"";", 
                     new { UpToIso = upToIso, Limit = limit, ExcludedArray = excludedArray }, commandTimeout: 8);
 
             return rows.Select(r => new SignalTracker.PredictionRecord
@@ -726,7 +730,8 @@ FROM outcome_data;", commandTimeout: 10);
                 MlTelemetry = (string?)r.MlTelemetry,
                 SmcTelemetry = (string?)r.SmcTelemetry,
                 CrowdSentiment = r.CrowdSentiment != null ? Convert.ToDouble(r.CrowdSentiment) : 50.0,
-                Payout = r.Payout != null ? Convert.ToDouble(r.Payout) : 82.0
+                Payout = r.Payout != null ? Convert.ToDouble(r.Payout) : 82.0,
+                IsOtc = r.IsOtc != null && Convert.ToBoolean(r.IsOtc)
             }).Where(r => r.CreatedAt != DateTime.MinValue).ToList();
             });
         }

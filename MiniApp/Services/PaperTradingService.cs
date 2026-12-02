@@ -160,8 +160,7 @@ public static class PaperTradingService
                     );
                     CREATE INDEX IF NOT EXISTS idx_paper_trades_pending
                         ON paper_trades(verify_at ASC) WHERE result IS NULL;
-                    CREATE INDEX IF NOT EXISTS idx_paper_trades_settled
-                        ON paper_trades(account_mode, verified_at DESC) WHERE result IS NOT NULL;
+                    DROP INDEX IF EXISTS idx_paper_trades_settled;
 
                     INSERT INTO paper_accounts (account_mode, initial_balance, balance_usd, peak_balance_usd, stake_usd, updated_at)
                     VALUES (

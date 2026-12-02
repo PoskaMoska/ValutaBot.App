@@ -51,7 +51,7 @@ namespace ValutaBot.MiniApp
             }
         }
 
-        private record struct TickEvent(string Asset, string Interval, double Price, DateTime OpenTime, double CrowdSentiment = 50.0, bool ArchiveOtcOnly = false);
+        private record struct TickEvent(string Asset, string Interval, double Price, DateTime OpenTime, double CrowdSentiment = 50.0, bool ArchiveOtcOnly = false, bool IsOtc = false);
 
         private sealed class CandleBatchAggregate
         {
@@ -59,6 +59,7 @@ namespace ValutaBot.MiniApp
             public required string Interval { get; init; }
             public required DateTime OpenTime { get; init; }
             public required bool ArchiveOtcOnly { get; init; }
+            public bool IsOtc { get; set; }
             public double Open { get; set; }
             public double High { get; set; }
             public double Low { get; set; }
@@ -526,6 +527,7 @@ namespace ValutaBot.MiniApp
                             Interval = tick.Interval,
                             OpenTime = tick.OpenTime,
                             ArchiveOtcOnly = tick.ArchiveOtcOnly,
+                            IsOtc = tick.IsOtc,
                             Open = tick.Price,
                             High = tick.Price,
                             Low = tick.Price,
@@ -542,6 +544,7 @@ namespace ValutaBot.MiniApp
                         agg.Close = tick.Price;
                         agg.Volume++;
                         agg.CrowdSentiment = tick.CrowdSentiment;
+                        agg.IsOtc = tick.IsOtc;
                     }
                 }
 
@@ -556,14 +559,15 @@ namespace ValutaBot.MiniApp
                 // Pipeline all grouped records in a single network round-trip via NpgsqlBatch
                 await using var batch = new NpgsqlBatch(conn, tx) { Timeout = 8 };
                 const string batchSql = @"
-                    INSERT INTO subminute_candles (asset, interval, open_time, open_price, high_price, low_price, close_price, volume, crowd_sentiment)
-                    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+                    INSERT INTO subminute_candles (asset, interval, open_time, open_price, high_price, low_price, close_price, volume, crowd_sentiment, is_otc)
+                    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
                     ON CONFLICT (asset, interval, open_time) DO UPDATE SET
                         high_price      = GREATEST(subminute_candles.high_price,  EXCLUDED.high_price),
                         low_price       = LEAST(subminute_candles.low_price,      EXCLUDED.low_price),
                         close_price     = EXCLUDED.close_price,
                         volume          = subminute_candles.volume + EXCLUDED.volume,
-                        crowd_sentiment = EXCLUDED.crowd_sentiment;";
+                        crowd_sentiment = EXCLUDED.crowd_sentiment,
+                        is_otc          = EXCLUDED.is_otc;";
                 // Long-retention OTC s5 archive (weekend archive + parallel weekday *_OTC research stream)
                 const string weekendBatchSql = @"
                     INSERT INTO weekend_otc_candles (asset, interval, open_time, open_price, high_price, low_price, close_price, volume, crowd_sentiment)
@@ -575,7 +579,7 @@ namespace ValutaBot.MiniApp
                         volume          = weekend_otc_candles.volume + EXCLUDED.volume,
                         crowd_sentiment = EXCLUDED.crowd_sentiment;";
 
-                static void AppendCandleCmd(NpgsqlBatch targetBatch, string sql, CandleBatchAggregate item)
+                static void AppendCandleCmd(NpgsqlBatch targetBatch, string sql, CandleBatchAggregate item, bool includeIsOtc)
                 {
                     DateTime openUtc = item.OpenTime.Kind == DateTimeKind.Utc ? item.OpenTime : item.OpenTime.ToUniversalTime();
                     var cmd = new NpgsqlBatchCommand(sql);
@@ -588,6 +592,10 @@ namespace ValutaBot.MiniApp
                     cmd.Parameters.Add(new NpgsqlParameter { Value = item.Close });
                     cmd.Parameters.Add(new NpgsqlParameter { Value = (double)item.Volume });
                     cmd.Parameters.Add(new NpgsqlParameter { Value = item.CrowdSentiment });
+                    if (includeIsOtc)
+                    {
+                        cmd.Parameters.Add(new NpgsqlParameter { Value = item.IsOtc });
+                    }
                     targetBatch.BatchCommands.Add(cmd);
                 }
 
@@ -595,16 +603,16 @@ namespace ValutaBot.MiniApp
                 {
                     if (!item.ArchiveOtcOnly)
                     {
-                        AppendCandleCmd(batch, batchSql, item);
+                        AppendCandleCmd(batch, batchSql, item, includeIsOtc: true);
                         if (string.Equals(item.Interval, "s5", StringComparison.OrdinalIgnoreCase)
                             && ValutaBot.MiniApp.Services.WeekendShadowExperimentService.IsWeekendOtcWindowUtc(item.OpenTime))
                         {
-                            AppendCandleCmd(batch, weekendBatchSql, item);
+                            AppendCandleCmd(batch, weekendBatchSql, item, includeIsOtc: false);
                         }
                     }
                     else
                     {
-                        AppendCandleCmd(batch, weekendBatchSql, item);
+                        AppendCandleCmd(batch, weekendBatchSql, item, includeIsOtc: false);
                     }
                 }
 
@@ -1013,7 +1021,7 @@ namespace ValutaBot.MiniApp
             }
         }
 
-        public static Task OnPriceUpdateAsync(string asset, double price, long tickTimeUtc, bool isBackfill = false, double crowdSentiment = 50.0)
+        public static Task OnPriceUpdateAsync(string asset, double price, long tickTimeUtc, bool isBackfill = false, double crowdSentiment = 50.0, bool isOtc = false)
         {
             // Data Integrity Guard: reject poisoned ticks (NaN, Infinity, non-positive price or invalid time)
             long nowUtcTicks = DateTime.UtcNow.Ticks;
@@ -1030,11 +1038,11 @@ namespace ValutaBot.MiniApp
                 RecordLiveTick(cleanAsset, nowTicks, price);
             }
 
-            QueueTick(cleanAsset, "s5", price, nowTicks, TimeSpan.FromSeconds(5).Ticks, crowdSentiment);
-            QueueTick(cleanAsset, "s10", price, nowTicks, TimeSpan.FromSeconds(10).Ticks, crowdSentiment);
-            QueueTick(cleanAsset, "s15", price, nowTicks, TimeSpan.FromSeconds(15).Ticks, crowdSentiment);
-            QueueTick(cleanAsset, "s30", price, nowTicks, TimeSpan.FromSeconds(30).Ticks, crowdSentiment);
-            QueueTick(cleanAsset, "1min", price, nowTicks, TimeSpan.FromSeconds(60).Ticks, crowdSentiment);
+            QueueTick(cleanAsset, "s5", price, nowTicks, TimeSpan.FromSeconds(5).Ticks, crowdSentiment, isOtc);
+            QueueTick(cleanAsset, "s10", price, nowTicks, TimeSpan.FromSeconds(10).Ticks, crowdSentiment, isOtc);
+            QueueTick(cleanAsset, "s15", price, nowTicks, TimeSpan.FromSeconds(15).Ticks, crowdSentiment, isOtc);
+            QueueTick(cleanAsset, "s30", price, nowTicks, TimeSpan.FromSeconds(30).Ticks, crowdSentiment, isOtc);
+            QueueTick(cleanAsset, "1min", price, nowTicks, TimeSpan.FromSeconds(60).Ticks, crowdSentiment, isOtc);
 
             UpdateAccumulator(_s5,  cleanAsset, price, nowTicks, TimeSpan.FromSeconds(5).Ticks, isBackfill, crowdSentiment);
             UpdateAccumulator(_s10, cleanAsset, price, nowTicks, TimeSpan.FromSeconds(10).Ticks, isBackfill, crowdSentiment);
@@ -1352,10 +1360,10 @@ namespace ValutaBot.MiniApp
             EnqueueTickEvent(new TickEvent(otcAssetKey, "s5", price, openTime, safeSentiment, ArchiveOtcOnly: true));
         }
 
-        private static void QueueTick(string asset, string interval, double price, long nowTicks, long intervalTicks, double crowdSentiment = 50.0)
+        private static void QueueTick(string asset, string interval, double price, long nowTicks, long intervalTicks, double crowdSentiment = 50.0, bool isOtc = false)
         {
             var openTime = new DateTime(nowTicks - (nowTicks % intervalTicks), DateTimeKind.Utc);
-            EnqueueTickEvent(new TickEvent(asset, interval, price, openTime, crowdSentiment));
+            EnqueueTickEvent(new TickEvent(asset, interval, price, openTime, crowdSentiment, ArchiveOtcOnly: false, IsOtc: isOtc));
         }
 
         private static void EnqueueTickEvent(in TickEvent ev)

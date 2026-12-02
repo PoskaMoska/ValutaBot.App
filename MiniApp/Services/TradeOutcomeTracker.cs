@@ -143,6 +143,7 @@ public static class TradeOutcomeTracker
                 SmcTelemetry = record.SmcTelemetry,
                 CrowdSentiment = record.CrowdSentiment,
                 Payout = record.Payout,
+                IsOtc = record.IsOtc,
                 CreatedAt = record.CreatedAt.ToString("o"),
                 VerifiedAt = DateTime.UtcNow.ToString("o")
             };

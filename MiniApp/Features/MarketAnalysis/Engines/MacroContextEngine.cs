@@ -48,9 +48,12 @@ namespace ValutaBot.MiniApp.Features.MarketAnalysis.Engines
         {
             string cleanAsset = ValutaBot.MiniApp.PriceFeed.BaseAsset(asset);
             string candleKey = ValutaBot.MiniApp.PriceFeed.CandleKey(cleanAsset);
+            bool isOtc = ValutaBot.MiniApp.PriceFeed.UsePocketOption
+                && ValutaBot.MiniApp.PocketOptionWebSocketStream.IsCurrentlyOtc(cleanAsset);
+            string cacheKey = isOtc ? $"{candleKey}:otc" : $"{candleKey}:fx";
             var now = DateTime.UtcNow;
 
-            if (_dayAnchorsCache.TryGetValue(candleKey, out var cached) && now < cached.expiry)
+            if (_dayAnchorsCache.TryGetValue(cacheKey, out var cached) && now < cached.expiry)
             {
                 // Update live distances using current live price
                 double posPct = (cached.anchors.DayHigh > cached.anchors.DayLow)
@@ -88,8 +91,9 @@ namespace ValutaBot.MiniApp.Features.MarketAnalysis.Engines
                     FROM subminute_candles 
                     WHERE asset = @Asset 
                       AND interval = '1min'
-                      AND open_time >= @DayStart;
-                ", new { Asset = candleKey, DayStart = dayStartUtc, AsianEnd = asianEndUtc });
+                      AND open_time >= @DayStart
+                      AND is_otc = @IsOtc;
+                ", new { Asset = candleKey, DayStart = dayStartUtc, AsianEnd = asianEndUtc, IsOtc = isOtc });
 
                 double dayH = row?.day_high ?? currentPrice;
                 double dayL = row?.day_low ?? currentPrice;
@@ -118,7 +122,7 @@ namespace ValutaBot.MiniApp.Features.MarketAnalysis.Engines
                     DistToAsianLowBps: distAsiaL
                 );
 
-                _dayAnchorsCache[candleKey] = (anchors, now.AddSeconds(60));
+                _dayAnchorsCache[cacheKey] = (anchors, now.AddSeconds(60));
                 return anchors;
             }
             catch (Exception ex)

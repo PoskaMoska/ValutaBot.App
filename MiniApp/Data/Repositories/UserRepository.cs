@@ -149,9 +149,12 @@ namespace ValutaBot.App.MiniApp.Data.Repositories
                 if (settings == null)
                 {
                     settings = new UserSettings();
-                    await conn.ExecuteAsync(
-                        "INSERT INTO user_settings (chat_id, enable_ml, enable_smc, enable_of) VALUES (@chatId, @EnableMl, @EnableSmc, @EnableOf) ON CONFLICT (chat_id) DO NOTHING",
-                        new { chatId, settings.EnableMl, settings.EnableSmc, settings.EnableOf }, commandTimeout: 8);
+                    if (chatId >= 0)
+                    {
+                        await conn.ExecuteAsync(
+                            "INSERT INTO user_settings (chat_id, enable_ml, enable_smc, enable_of) VALUES (@chatId, @EnableMl, @EnableSmc, @EnableOf) ON CONFLICT (chat_id) DO NOTHING",
+                            new { chatId, settings.EnableMl, settings.EnableSmc, settings.EnableOf }, commandTimeout: 8);
+                    }
                 }
                 _settingsCache[chatId] = (settings, DateTime.UtcNow);
                 return settings;

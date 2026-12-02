@@ -690,6 +690,28 @@ namespace ValutaBot.App.MiniApp.Data
                 );
             ");
 
+                await conn.ExecuteAsync(@"
+                    -- Ensure circuit_breaker_state allows NULL halted_until/reason (required for EXPIRED clear)
+                    DO $$
+                    BEGIN
+                        ALTER TABLE circuit_breaker_state
+                            ALTER COLUMN halted_until DROP NOT NULL,
+                            ALTER COLUMN reason DROP NOT NULL;
+                    EXCEPTION WHEN others THEN NULL; END $$;
+
+                    -- Align user_settings defaults/columns & ensure is_otc flag across candle/trade tables
+                    DO $$
+                    BEGIN
+                        ALTER TABLE user_settings
+                            ALTER COLUMN enable_ml SET DEFAULT true,
+                            ADD COLUMN IF NOT EXISTS trade_amount DECIMAL(18,2) DEFAULT 1.0,
+                            ADD COLUMN IF NOT EXISTS custom_config JSONB DEFAULT '{}';
+                        ALTER TABLE subminute_candles ADD COLUMN IF NOT EXISTS is_otc BOOLEAN NOT NULL DEFAULT false;
+                        ALTER TABLE pending_trades ADD COLUMN IF NOT EXISTS is_otc BOOLEAN NOT NULL DEFAULT false;
+                        ALTER TABLE trade_outcomes ADD COLUMN IF NOT EXISTS is_otc BOOLEAN NOT NULL DEFAULT false;
+                    EXCEPTION WHEN others THEN NULL; END $$;
+                ");
+
                 BotLogger.Info("[PostgreSQL DB] Database tables initialized successfully.");
             }
             finally
