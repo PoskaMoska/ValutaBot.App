@@ -447,7 +447,10 @@ public class MarketAnalysisOrchestrator(
             double _var20 = 0.0;
             for (int _i = _l20Start; _i < prep.ClosedCandles.Length; _i++) { double _d = prep.ClosedCandles[_i].Close - sma20; _var20 += _d * _d; }
             double stdev20 = Math.Sqrt(_var20 / 20.0);
-            bbSqueeze = sma20 > 1e-6 && (stdev20 * 4.0) / sma20 < 0.0005;
+            // Scale-invariant Bollinger-inside-ATR squeeze (works identically across s5..m15 & any asset)
+            bbSqueeze = mainAtr > 1e-9
+                ? (stdev20 / mainAtr) < 0.55
+                : (sma20 > 1e-6 && (stdev20 * 4.0) / sma20 < 0.0005);
 
             int streak = 0;
             bool? upTrend = null;
@@ -467,7 +470,7 @@ public class MarketAnalysisOrchestrator(
             priceEntropy = mainAtr > 1e-6 ? Math.Clamp(stdev20 / mainAtr, 0.0, 5.0) : 0.0;
         }
 
-        int? minutesToNews = -1;
+        int? minutesToNews = ValutaBot.MiniApp.Services.EconomicCalendarService.GetMinutesToNearestHighImpactNews(prep.CleanAsset, DateTime.UtcNow);
         var dayAnchors = await MacroContextEngine.GetDayLevelAnchorsAsync(prep.CleanAsset, prep.CurrentLivePrice);
         DateTime? dxyAsOfUtc = null;
         if (prep.ClosedCandles.Length > 0 && prep.IntervalSecs > 0 && prep.IntervalSecs <= 60)
@@ -1024,7 +1027,8 @@ public class MarketAnalysisOrchestrator(
         bool isQuantSubminute,
         double mlDirectionalConfidence,
         int consensusProbabilityPct,
-        string? marketRegime = null)
+        string? marketRegime = null,
+        int minutesToNews = -1)
     {
         double breakEvenWinRate = 1.0 / (1.0 + Math.Max(payoutPct, 50) / 100.0);
         string tfNorm = (timeframe ?? "s5").Trim().ToLowerInvariant();
@@ -1055,6 +1059,11 @@ public class MarketAnalysisOrchestrator(
         if (string.Equals(marketRegime, "CHAOS_EXPANSION", StringComparison.OrdinalIgnoreCase))
         {
             margin += 0.015;
+        }
+        if (minutesToNews is >= 0 and <= 10)
+        {
+            // Scheduled High-Impact macro release proximity: tighten EV margin instead of hard-blocking
+            margin += 0.030;
         }
 
         double floorPct = tfNorm switch
@@ -1178,7 +1187,8 @@ public class MarketAnalysisOrchestrator(
             isQuantSubminute,
             effectiveMlConf,
             cm.Consensus.Probability,
-            cm.EffectiveMarketRegime);
+            cm.EffectiveMarketRegime,
+            sensors.MinutesToNews ?? -1);
         double breakEvenWinRate = entryPolicy.BreakEvenWinRate;
         int requiredProb = entryPolicy.RequiredProbPct;
 

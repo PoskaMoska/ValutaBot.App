@@ -64,10 +64,12 @@ from models.subminute_quant_predictor import (
     STRUCT_FEATURES,
     _eval_lr,
     canonical_asset_base,
+    build_moe_context_matrix,
     compute_features_batch,
     compute_seq_tensor_batch,
     eval_hgb_flat_batch,
     eval_hybnn_prob_batch,
+    eval_moe_blend_batch,
     eval_resnn_prob_batch,
     SEQ_MIRROR_SIGNS,
     is_synthetic_otc_mask,
@@ -103,7 +105,7 @@ def _norm_asset(name: str) -> str:
 def _parse_unix_s(series: pd.Series) -> np.ndarray:
     try:
         dt = pd.to_datetime(series, format="ISO8601", utc=True)
-    except ValueError:
+    except (ValueError, TypeError):
         dt = pd.to_datetime(series, utc=True)
     return dt.dt.tz_localize(None).to_numpy().astype("datetime64[s]").astype("int64")
 
@@ -806,6 +808,146 @@ def evaluate_real_outcomes(
     return res
 
 
+def _fit_moe_router(
+    X_oof: np.ndarray,
+    P_oof: np.ndarray,
+    y_oof: np.ndarray,
+    active_mask: np.ndarray,
+    base_weights: np.ndarray,
+    prefix: str,
+) -> Tuple[Optional[Dict[str, np.ndarray]], Optional[np.ndarray], bool]:
+    """
+    Fits a Regime-Gated Mixture-of-Experts (MoE) router + epistemic uncertainty scaler
+    strictly on OOF predictions. Returns `(npz_arrays, p_moe_oof, accepted)` where `accepted`
+    is True only if MoE improves out-of-sample chronological log_loss over static blending.
+    """
+    if not HAS_TORCH or int(np.sum(active_mask)) < 2 or len(y_oof) < 4000:
+        return None, None, False
+
+    ctx = build_moe_context_matrix(X_oof, P_oof, active_mask)
+    n_ctx = ctx.shape[1]
+    n_tot = len(y_oof)
+    split = int(n_tot * 0.70)
+    if split < 2000 or (n_tot - split) < 1000:
+        return None, None, False
+
+    # Fit robust normalization on chronological train slice only
+    meds = np.zeros(n_ctx, dtype=np.float64)
+    scales = np.ones(n_ctx, dtype=np.float64)
+    for j in range(n_ctx):
+        col = ctx[:split, j]
+        fin = col[np.isfinite(col)]
+        if len(fin) >= 16:
+            meds[j] = float(np.median(fin))
+            q10, q90 = np.percentile(fin, [10.0, 90.0])
+            scales[j] = max(float(np.std(np.clip(fin, q10, q90))), 0.10)
+
+    c_imp = np.where(np.isfinite(ctx), ctx, meds)
+    c_norm = np.clip((c_imp - meds) / np.maximum(scales, 1e-6), -5.0, 5.0).astype(np.float32)
+
+    p_stat_val = np.clip(P_oof[split:] @ base_weights, 1e-6, 1.0 - 1e-6)
+    stat_val_ll = float(log_loss(y_oof[split:], p_stat_val))
+
+    torch.manual_seed(42)
+    hidden = 16
+
+    class _MoERouterNet(torch.nn.Module):
+        def __init__(self) -> None:
+            super().__init__()
+            self.h_proj = torch.nn.Linear(n_ctx, hidden)
+            self.g_proj = torch.nn.Linear(hidden, 5)
+            self.u_proj = torch.nn.Linear(hidden, 1)
+            with torch.no_grad():
+                torch.nn.init.zeros_(self.g_proj.weight)
+                init_b = np.log(np.maximum(base_weights, 1e-3)).astype(np.float32)
+                self.g_proj.bias.copy_(torch.from_numpy(init_b))
+                torch.nn.init.zeros_(self.u_proj.weight)
+                self.u_proj.bias.fill_(2.5)
+
+        def forward(self, c: torch.Tensor, p: torch.Tensor, m: torch.Tensor) -> Tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+            h = torch.tanh(self.h_proj(c))
+            gl = self.g_proj(h).masked_fill(~m.unsqueeze(0), -1e9)
+            w = torch.softmax(gl, dim=-1)
+            gamma = 0.45 + 0.55 * torch.sigmoid(self.u_proj(h).squeeze(-1))
+            p_mix = torch.sum(w * p, dim=-1)
+            p_out = torch.clamp(0.5 + gamma * (p_mix - 0.5), 1e-6, 1.0 - 1e-6)
+            return p_out, w, gamma
+
+    def _train_net(c_tr: np.ndarray, p_tr: np.ndarray, y_tr: np.ndarray, epochs: int, c_va: Optional[np.ndarray] = None, p_va: Optional[np.ndarray] = None, y_va: Optional[np.ndarray] = None):
+        net = _MoERouterNet()
+        opt = torch.optim.AdamW(net.parameters(), lr=1.5e-3, weight_decay=2e-2)
+        t_c = torch.from_numpy(c_tr)
+        t_p = torch.from_numpy(p_tr.astype(np.float32))
+        t_y = torch.from_numpy(y_tr.astype(np.float32))
+        t_m = torch.from_numpy(active_mask.astype(bool))
+        best_state = {k: v.detach().clone() for k, v in net.state_dict().items()}
+        best_val_loss = float("inf")
+        best_ep = 1
+        for ep in range(1, epochs + 1):
+            net.train()
+            opt.zero_grad()
+            p_out, _, _ = net(t_c, t_p, t_m)
+            loss = torch.nn.functional.binary_cross_entropy(p_out, t_y)
+            loss.backward()
+            opt.step()
+            if c_va is not None and p_va is not None and y_va is not None:
+                net.eval()
+                with torch.no_grad():
+                    pv, _, _ = net(
+                        torch.from_numpy(c_va),
+                        torch.from_numpy(p_va.astype(np.float32)),
+                        t_m,
+                    )
+                    v_ll = float(log_loss(y_va, pv.numpy()))
+                if v_ll < best_val_loss:
+                    best_val_loss = v_ll
+                    best_ep = ep
+                    best_state = {k: v.detach().clone() for k, v in net.state_dict().items()}
+        if c_va is not None:
+            net.load_state_dict(best_state)
+        return net, best_val_loss, best_ep
+
+    net_cv, moe_val_ll, best_ep = _train_net(
+        c_norm[:split], P_oof[:split], y_oof[:split], epochs=120,
+        c_va=c_norm[split:], p_va=P_oof[split:], y_va=y_oof[split:],
+    )
+    print(
+        f"      [{prefix}] MoE val check: stat_ll={stat_val_ll:.6f} vs moe_ll={moe_val_ll:.6f} (ep={best_ep})",
+        flush=True,
+    )
+    if moe_val_ll >= stat_val_ll - 1e-5:
+        return None, None, False
+
+    # Refit full OOF using validated epoch budget + recompute full-OOF norm stats
+    meds_f = np.zeros(n_ctx, dtype=np.float64)
+    scales_f = np.ones(n_ctx, dtype=np.float64)
+    for j in range(n_ctx):
+        col = ctx[:, j]
+        fin = col[np.isfinite(col)]
+        if len(fin) >= 16:
+            meds_f[j] = float(np.median(fin))
+            q10, q90 = np.percentile(fin, [10.0, 90.0])
+            scales_f[j] = max(float(np.std(np.clip(fin, q10, q90))), 0.10)
+    c_imp_f = np.where(np.isfinite(ctx), ctx, meds_f)
+    c_norm_f = np.clip((c_imp_f - meds_f) / np.maximum(scales_f, 1e-6), -5.0, 5.0).astype(np.float32)
+
+    net_final, _, _ = _train_net(c_norm_f, P_oof, y_oof, epochs=max(best_ep, 25))
+    sd = {k: v.detach().cpu().numpy().astype(np.float64) for k, v in net_final.state_dict().items()}
+    moe_arrays = {
+        f"{prefix}_moe_meds": meds_f,
+        f"{prefix}_moe_scale": scales_f,
+        f"{prefix}_moe_mask": active_mask.astype(np.bool_),
+        f"{prefix}_moe_h_w": sd["h_proj.weight"],
+        f"{prefix}_moe_h_b": sd["h_proj.bias"],
+        f"{prefix}_moe_g_w": sd["g_proj.weight"],
+        f"{prefix}_moe_g_b": sd["g_proj.bias"],
+        f"{prefix}_moe_u_w": sd["u_proj.weight"].reshape(-1),
+        f"{prefix}_moe_u_b": sd["u_proj.bias"].reshape(-1),
+    }
+    p_moe_oof, _, _ = eval_moe_blend_batch(moe_arrays, prefix, X_oof, P_oof)
+    return moe_arrays, p_moe_oof, True
+
+
 def train_interval(
     tf: str,
     X_all: np.ndarray,
@@ -1218,6 +1360,48 @@ def train_interval(
         + best_w_hyb * (p_hyb_oof if p_hyb_oof is not None else p_hgb_oof)
         + best_w_lr * p_lr_oof
     )
+
+    moe_active_mask = np.array(
+        [
+            True,
+            p_lgb_oof is not None,
+            p_nn_oof is not None,
+            p_hyb_oof is not None,
+            True,
+        ],
+        dtype=bool,
+    )
+    base_w_vec = np.array([best_w_hgb, best_w_lgb, best_w_nn, best_w_hyb, best_w_lr], dtype=np.float64)
+    P_oof_full = np.column_stack(
+        [
+            p_hgb_oof,
+            p_lgb_oof if p_lgb_oof is not None else p_hgb_oof,
+            p_nn_oof if p_nn_oof is not None else np.full_like(p_hgb_oof, 0.5),
+            p_hyb_oof if p_hyb_oof is not None else np.full_like(p_hgb_oof, 0.5),
+            p_lr_oof,
+        ]
+    )
+    X_oof_full = X_all[np.asarray(oof_indices, dtype=np.int64)]
+    moe_arrays, p_moe_nt, moe_used = _fit_moe_router(
+        X_oof_full[nt_oof],
+        P_oof_full[nt_oof],
+        y_oof_nt,
+        moe_active_mask,
+        base_w_vec,
+        tf,
+    )
+    if moe_used and p_moe_nt is not None:
+        stat_ll_nt = float(log_loss(y_oof_nt, np.clip(p_ens_oof[nt_oof], 1e-6, 1.0 - 1e-6)))
+        moe_ll_nt = float(log_loss(y_oof_nt, np.clip(p_moe_nt, 1e-6, 1.0 - 1e-6)))
+        print(
+            f"      [{tf}] MoE router ACCEPTED (OOF log_loss {stat_ll_nt:.5f} -> {moe_ll_nt:.5f})",
+            flush=True,
+        )
+        p_ens_oof = p_ens_oof.copy()
+        p_ens_oof[nt_oof] = p_moe_nt
+    else:
+        print(f"      [{tf}] MoE router skipped (static blend held OOF edge)", flush=True)
+
     oof_auc = float(roc_auc_score(y_oof_nt, p_ens_oof[nt_oof]))
     oof_buy_pct = float(np.mean(p_ens_oof[nt_oof] >= 0.5)) * 100.0
     oof_dir_nt = np.maximum(p_ens_oof[nt_oof], 1.0 - p_ens_oof[nt_oof])
@@ -1376,13 +1560,17 @@ def train_interval(
         else:
             p_hyb_otc = p_hgb_otc
         p_lr_otc = _pred_sym_lr(lr_final, sc_final, meds_final, xc_otc)
-        p_otc = (
-            best_w_hgb * p_hgb_otc
-            + best_w_lgb * p_lgb_otc
-            + best_w_nn * p_nn_otc
-            + best_w_hyb * p_hyb_otc
-            + best_w_lr * p_lr_otc
-        )
+        if moe_used and moe_arrays is not None:
+            P_otc_mat = np.column_stack([p_hgb_otc, p_lgb_otc, p_nn_otc, p_hyb_otc, p_lr_otc])
+            p_otc, _, _ = eval_moe_blend_batch(moe_arrays, tf, X_raw_full[otc_nt_mask], P_otc_mat)
+        else:
+            p_otc = (
+                best_w_hgb * p_hgb_otc
+                + best_w_lgb * p_lgb_otc
+                + best_w_nn * p_nn_otc
+                + best_w_hyb * p_hyb_otc
+                + best_w_lr * p_lr_otc
+            )
         otc_auc = float(roc_auc_score((fw_otc > 0).astype(np.int64), p_otc))
         otc_str = np.maximum(p_otc, 1.0 - p_otc)
         otc_won = (((p_otc >= 0.5) & (fw_otc > 0)) | ((p_otc < 0.5) & (fw_otc < 0))).astype(np.float64)
@@ -1428,6 +1616,8 @@ def train_interval(
         npz_bundle[f"{tf}_{base_asset}_iso_y"] = py.astype(np.float64)
     npz_bundle[f"{tf}_iso_otc_x"] = iso_otc_x.astype(np.float64)
     npz_bundle[f"{tf}_iso_otc_y"] = iso_otc_y.astype(np.float64)
+    if moe_used and moe_arrays is not None:
+        npz_bundle.update(moe_arrays)
 
     # Strict Numerical Parity Check (Last 2000 rows including any NaNs)
     sample_X = X_hgb_all[-min(2000, len(X_hgb_all)) :]
@@ -1468,6 +1658,7 @@ def train_interval(
         "w_nn": float(best_w_nn),
         "w_hyb": float(best_w_hyb),
         "w_lr": float(best_w_lr),
+        "moe_active": bool(moe_used),
         "nn_epochs": int(best_ep_final) if nn_final is not None else 0,
         "hyb_epochs": int(best_ep_hyb) if hyb_final is not None else 0,
         "n_train": int(len(y_full_nt)),
@@ -1624,9 +1815,25 @@ def main() -> None:
         help="Recompute conservative EB-2SE OTC/rollover isotonic curves on existing bundle without full model retraining",
     )
     parser.add_argument("--dry-run", action="store_true", help="Evaluate OOF metrics without saving model artifacts")
+    parser.add_argument(
+        "--days",
+        type=float,
+        default=0.0,
+        help="Optional trailing window in days (e.g. --days 3) for fast 1-2 minute R&D experiments",
+    )
+    parser.add_argument(
+        "--use-cache",
+        action="store_true",
+        help="Read/write local candle dataset cache in ml_service/.cache to avoid repeated DB downloads",
+    )
+    parser.add_argument(
+        "--refresh-cache",
+        action="store_true",
+        help="Force re-download from PostgreSQL and overwrite local candle dataset cache",
+    )
     args = parser.parse_args()
 
-    if not args.db_url:
+    if not args.db_url and not (args.use_cache and not args.refresh_cache):
         raise SystemExit("DATABASE_URL / --db-url is required.")
 
     requested_intervals = [tf.strip() for tf in args.intervals.split(",") if tf.strip() in TRAIN_INTERVALS]
@@ -1635,81 +1842,117 @@ def main() -> None:
 
     t0 = time.time()
     cutoff_nov13 = int(pd.Timestamp("2026-11-13T00:00:00Z").timestamp())
-    print("[1/4] Loading subminute_candles + archive/historical candles from PostgreSQL...", flush=True)
+    cache_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".cache")
+    cache_tag = f"days_{args.days:g}" if args.days and args.days > 0 else "full"
+    cache_path = os.path.join(cache_dir, f"quant_{cache_tag}.pkl")
+
     interval_dfs: Dict[str, pd.DataFrame] = {}
     hc_1m_df = pd.DataFrame()
-    conn = psycopg2.connect(args.db_url, options="-c default_transaction_read_only=on", connect_timeout=20)
-    try:
-        for tf in TRAIN_INTERVALS:
-            q_iv = "1min" if tf == "1min" else tf
-            df_iv = _query_df(
+    oc_df = pd.DataFrame()
+    loaded_from_cache = False
+
+    if args.use_cache and not args.refresh_cache and os.path.exists(cache_path):
+        import pickle
+
+        print(f"[1/4] Loading cached candles from {cache_path}...", flush=True)
+        with open(cache_path, "rb") as cf:
+            cached = pickle.load(cf)
+        interval_dfs = cached["interval_dfs"]
+        hc_1m_df = cached["hc_1m_df"]
+        oc_df = cached["oc_df"]
+        loaded_from_cache = True
+    else:
+        print("[1/4] Loading subminute_candles + archive/historical candles from PostgreSQL...", flush=True)
+        conn = psycopg2.connect(args.db_url, options="-c default_transaction_read_only=on", connect_timeout=20)
+        since_clause = ""
+        since_params: Tuple[Any, ...] = ()
+        if args.days and args.days > 0:
+            since_dt = datetime.now(timezone.utc) - pd.Timedelta(days=float(args.days))
+            since_clause = " AND open_time >= %s"
+            since_params = (since_dt,)
+        try:
+            for tf in TRAIN_INTERVALS:
+                q_iv = "1min" if tf == "1min" else tf
+                df_iv = _query_df(
+                    conn,
+                    f"""
+                    SELECT asset, open_time, open_price, high_price, low_price, close_price, volume
+                    FROM subminute_candles
+                    WHERE interval = %s{since_clause}
+                    ORDER BY asset, open_time ASC
+                    """,
+                    params=(q_iv,) + since_params,
+                )
+                df_iv = normalize_candle_frame(df_iv)
+                df_iv["ts"] = _parse_unix_s(df_iv["open_time"]) if not df_iv.empty else np.array([], dtype=np.int64)
+                interval_dfs[tf] = df_iv
+
+            if "1min" in requested_intervals and args.include_historical_1m and not args.no_historical_1m:
+                if args.hist_since:
+                    hc_raw = _query_df(
+                        conn,
+                        """
+                        SELECT asset, open_time, open AS open_price, high AS high_price,
+                               low AS low_price, close AS close_price, volume
+                        FROM historical_candles
+                        WHERE interval = '1m' AND open_time >= %s
+                        ORDER BY asset, open_time ASC
+                        """,
+                        params=(args.hist_since,),
+                    )
+                else:
+                    hc_raw = _query_df(
+                        conn,
+                        """
+                        SELECT asset, open_time, open AS open_price, high AS high_price,
+                               low AS low_price, close AS close_price, volume
+                        FROM historical_candles
+                        WHERE interval = '1m'
+                        ORDER BY asset, open_time ASC
+                        """,
+                    )
+                hc_1m_df = normalize_candle_frame(hc_raw)
+                if not hc_1m_df.empty:
+                    hc_1m_df["ts"] = _parse_unix_s(hc_1m_df["open_time"])
+                    print(f"      Loaded historical_candles (1m): {len(hc_1m_df):,} rows", flush=True)
+
+            oc_df = _query_df(
                 conn,
                 """
-                SELECT asset, open_time, open_price, high_price, low_price, close_price, volume
-                FROM subminute_candles
-                WHERE interval = %s
-                ORDER BY asset, open_time ASC
+                SELECT asset, timeframe, created_at, entry_price, exit_price
+                FROM trade_outcomes
+                WHERE created_at >= '2026-11-13T00:00:00Z'
+                  AND verified_at IS NOT NULL
+                  AND entry_price > 0
+                  AND exit_price > 0
+                ORDER BY created_at ASC
                 """,
-                params=(q_iv,),
             )
-            df_iv = normalize_candle_frame(df_iv)
-            df_iv["ts"] = _parse_unix_s(df_iv["open_time"]) if not df_iv.empty else np.array([], dtype=np.int64)
-            interval_dfs[tf] = df_iv
+            oc_df["ts"] = _parse_unix_s(oc_df["created_at"]) if not oc_df.empty else np.array([], dtype=np.int64)
+        finally:
+            conn.close()
 
-        if "1min" in requested_intervals and args.include_historical_1m and not args.no_historical_1m:
-            if args.hist_since:
-                hc_raw = _query_df(
-                    conn,
-                    """
-                    SELECT asset, open_time, open AS open_price, high AS high_price,
-                           low AS low_price, close AS close_price, volume
-                    FROM historical_candles
-                    WHERE interval = '1m' AND open_time >= %s
-                    ORDER BY asset, open_time ASC
-                    """,
-                    params=(args.hist_since,),
+        if not (args.days and args.days > 0) and not args.no_archive and args.archive_parquet and os.path.exists(args.archive_parquet):
+            arch_s5 = pd.read_parquet(args.archive_parquet)
+            merged_s5 = merge_candle_frames(arch_s5, interval_dfs["s5"])
+            merged_s5["ts"] = _parse_unix_s(merged_s5["open_time"]) if not merged_s5.empty else np.array([], dtype=np.int64)
+            print(
+                f"      Merged local s5 archive ({len(arch_s5):,} rows) + DB ({len(interval_dfs['s5']):,}) -> {len(merged_s5):,} rows",
+                flush=True,
+            )
+            interval_dfs["s5"] = merged_s5
+
+        if args.use_cache or args.refresh_cache:
+            import pickle
+
+            os.makedirs(cache_dir, exist_ok=True)
+            with open(cache_path, "wb") as cf:
+                pickle.dump(
+                    {"interval_dfs": interval_dfs, "hc_1m_df": hc_1m_df, "oc_df": oc_df},
+                    cf,
+                    protocol=pickle.HIGHEST_PROTOCOL,
                 )
-            else:
-                hc_raw = _query_df(
-                    conn,
-                    """
-                    SELECT asset, open_time, open AS open_price, high AS high_price,
-                           low AS low_price, close AS close_price, volume
-                    FROM historical_candles
-                    WHERE interval = '1m'
-                    ORDER BY asset, open_time ASC
-                    """,
-                )
-            hc_1m_df = normalize_candle_frame(hc_raw)
-            if not hc_1m_df.empty:
-                hc_1m_df["ts"] = _parse_unix_s(hc_1m_df["open_time"])
-                print(f"      Loaded historical_candles (1m): {len(hc_1m_df):,} rows", flush=True)
-
-        oc_df = _query_df(
-            conn,
-            """
-            SELECT asset, timeframe, created_at, entry_price, exit_price
-            FROM trade_outcomes
-            WHERE created_at >= '2026-11-13T00:00:00Z'
-              AND verified_at IS NOT NULL
-              AND entry_price > 0
-              AND exit_price > 0
-            ORDER BY created_at ASC
-            """,
-        )
-        oc_df["ts"] = _parse_unix_s(oc_df["created_at"]) if not oc_df.empty else np.array([], dtype=np.int64)
-    finally:
-        conn.close()
-
-    if not args.no_archive and args.archive_parquet and os.path.exists(args.archive_parquet):
-        arch_s5 = pd.read_parquet(args.archive_parquet)
-        merged_s5 = merge_candle_frames(arch_s5, interval_dfs["s5"])
-        merged_s5["ts"] = _parse_unix_s(merged_s5["open_time"]) if not merged_s5.empty else np.array([], dtype=np.int64)
-        print(
-            f"      Merged local s5 archive ({len(arch_s5):,} rows) + DB ({len(interval_dfs['s5']):,}) -> {len(merged_s5):,} rows",
-            flush=True,
-        )
-        interval_dfs["s5"] = merged_s5
+            print(f"      Saved local cache to {cache_path}", flush=True)
 
     s5_df = interval_dfs["s5"]
     s5_basket_df = _compute_usd_basket_df_from_s5(s5_df)

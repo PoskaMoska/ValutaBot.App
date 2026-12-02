@@ -61,3 +61,6 @@ ml_service/data/po_ticks/
 ml_service/data/dukascopy/
 **/.env
 .env.*
+
+# Local ML R&D candle dataset cache
+ml_service/.cache/

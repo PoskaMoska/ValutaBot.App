@@ -842,3 +842,42 @@ def test_hybrid_seq_pure_numpy_parity_antisymmetry_and_no_torch_runtime(monkeypa
     assert r_up[5]["nn_active"] is True
     assert r_up[5]["hyb_active"] is True
     assert abs((1.0 - r_up[4]) - r_dn[4]) < 1e-4
+
+
+def test_moe_router_and_attention_antisymmetry():
+    from models.subminute_quant_predictor import (
+        MOE_CONTEXT_FEATURES,
+        build_moe_context_matrix,
+        eval_moe_blend_batch,
+    )
+
+    rng = np.random.default_rng(7)
+    n = 64
+    X = rng.normal(size=(n, len(ALL_FEATURES)))
+    X_mir = mirror_feature_matrix(X, ALL_FEATURES)
+    P = np.clip(rng.uniform(0.30, 0.70, size=(n, 5)), 0.05, 0.95)
+    P_mir = 1.0 - P
+    mask = np.array([True, True, True, True, True], dtype=bool)
+
+    ctx = build_moe_context_matrix(X, P, mask)
+    ctx_mir = build_moe_context_matrix(X_mir, P_mir, mask)
+    assert ctx.shape == (n, len(MOE_CONTEXT_FEATURES) + 2)
+    np.testing.assert_allclose(ctx, ctx_mir, rtol=0.0, atol=1e-12)
+
+    n_ctx = ctx.shape[1]
+    arrays = {
+        "s5_moe_meds": np.zeros(n_ctx, dtype=np.float64),
+        "s5_moe_scale": np.ones(n_ctx, dtype=np.float64),
+        "s5_moe_mask": mask,
+        "s5_moe_h_w": rng.normal(scale=0.3, size=(16, n_ctx)),
+        "s5_moe_h_b": rng.normal(scale=0.1, size=(16,)),
+        "s5_moe_g_w": rng.normal(scale=0.3, size=(5, 16)),
+        "s5_moe_g_b": np.zeros(5, dtype=np.float64),
+        "s5_moe_u_w": rng.normal(scale=0.2, size=(16,)),
+        "s5_moe_u_b": np.array([1.5], dtype=np.float64),
+    }
+    p_out, w, gamma = eval_moe_blend_batch(arrays, "s5", X, P)
+    p_mir, w_mir, gamma_mir = eval_moe_blend_batch(arrays, "s5", X_mir, P_mir)
+    np.testing.assert_allclose(w, w_mir, rtol=0.0, atol=1e-12)
+    np.testing.assert_allclose(gamma, gamma_mir, rtol=0.0, atol=1e-12)
+    np.testing.assert_allclose(1.0 - p_out, p_mir, rtol=0.0, atol=1e-12)

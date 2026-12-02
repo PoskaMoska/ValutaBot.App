@@ -22,7 +22,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
 
-MODEL_VERSION = "neural_quant_v9"
+MODEL_VERSION = "neural_quant_v10"
 MODEL_DIR = os.path.dirname(os.path.abspath(__file__))
 DEFAULT_NPZ_PATH = os.path.join(MODEL_DIR, "subminute_quant_v7.npz")
 DEFAULT_META_PATH = os.path.join(MODEL_DIR, "subminute_quant_v7.json")
@@ -1375,10 +1375,25 @@ def eval_hybnn_raw_logit(
     hs = _silu(_causal_conv1d_k3(s_in, arrays[f"{prefix}_c1_w"], arrays[f"{prefix}_c1_b"], dilation=1))
     hs = hs + _silu(_causal_conv1d_k3(hs, arrays[f"{prefix}_c2_w"], arrays[f"{prefix}_c2_b"], dilation=2))
     hs = hs + _silu(_causal_conv1d_k3(hs, arrays[f"{prefix}_c3_w"], arrays[f"{prefix}_c3_b"], dilation=4))
-    if np.ndim(x) == 1:
-        s_feat = np.concatenate([hs[-1], np.mean(hs[-6:], axis=0)], axis=-1)
+    att_w_key = f"{prefix}_att_w"
+    if att_w_key in arrays:
+        att_w = arrays[att_w_key]
+        att_b = arrays[f"{prefix}_att_b"][0]
+        logits_att = hs @ att_w + att_b
+        logits_att = logits_att - np.max(logits_att, axis=-1, keepdims=True)
+        alpha = np.exp(np.clip(logits_att, -40.0, 0.0))
+        alpha = alpha / np.maximum(np.sum(alpha, axis=-1, keepdims=True), 1e-12)
+        if np.ndim(x) == 1:
+            attn_ctx = np.sum(hs * alpha[:, None], axis=0)
+            s_feat = np.concatenate([hs[-1], attn_ctx], axis=-1)
+        else:
+            attn_ctx = np.sum(hs * alpha[:, :, None], axis=1)
+            s_feat = np.concatenate([hs[:, -1, :], attn_ctx], axis=-1)
     else:
-        s_feat = np.concatenate([hs[:, -1, :], np.mean(hs[:, -6:, :], axis=1)], axis=-1)
+        if np.ndim(x) == 1:
+            s_feat = np.concatenate([hs[-1], np.mean(hs[-6:], axis=0)], axis=-1)
+        else:
+            s_feat = np.concatenate([hs[:, -1, :], np.mean(hs[:, -6:, :], axis=1)], axis=-1)
     s_emb = _layer_norm(s_feat, arrays[f"{prefix}_sln_w"], arrays[f"{prefix}_sln_b"])
 
     z_in = np.concatenate([x_norm, fin.astype(np.float64), s_emb], axis=-1)
@@ -1421,6 +1436,93 @@ def eval_hybnn_prob_batch(
     lp = eval_hybnn_raw_logit(arrays, prefix, X, Seq)
     ln = eval_hybnn_raw_logit(arrays, prefix, X_mir, Seq_mir)
     return _sigmoid_clip(0.5 * (lp - ln))
+
+
+MOE_CONTEXT_FEATURES: List[str] = [
+    "atr_ratio_5_20",
+    "vol_comp",
+    "er20",
+    "er60",
+    "vr5_20",
+    "vr12_48",
+    "autocorr1_24",
+    "rev_rate12",
+    "tie_rate5",
+    "tie_rate20",
+    "basket_sync",
+    "p_disp_1m",
+    "vol_shock_5_120",
+    "vol_coil_20_60",
+    "hr_sin",
+    "hr_cos",
+]
+
+
+def build_moe_context_matrix(
+    X_all: np.ndarray,
+    expert_probs: np.ndarray,
+    active_mask: Optional[np.ndarray] = None,
+) -> np.ndarray:
+    """
+    Constructs sign-invariant (even) market-regime + expert-disagreement context features
+    for the Mixture-of-Experts gating router.
+    `expert_probs` shape: (N, 5) for [HGB, LGB, AntiSymNN, HybridSeq, LR].
+    """
+    X_2d = np.atleast_2d(np.asarray(X_all, dtype=np.float64))
+    P_2d = np.atleast_2d(np.asarray(expert_probs, dtype=np.float64))
+    n = X_2d.shape[0]
+    idx_map = {name: i for i, name in enumerate(ALL_FEATURES)}
+    cols = [X_2d[:, idx_map[name]] for name in MOE_CONTEXT_FEATURES]
+    ctx_base = np.column_stack(cols) if cols else np.empty((n, 0), dtype=np.float64)
+
+    if active_mask is not None:
+        mask = np.asarray(active_mask, dtype=bool)
+        if np.any(mask):
+            p_act = P_2d[:, mask]
+            exp_std = np.std(p_act, axis=1)
+            exp_margin = np.mean(np.abs(p_act - 0.5), axis=1)
+        else:
+            exp_std = np.zeros(n, dtype=np.float64)
+            exp_margin = np.zeros(n, dtype=np.float64)
+    else:
+        exp_std = np.std(P_2d, axis=1)
+        exp_margin = np.mean(np.abs(P_2d - 0.5), axis=1)
+
+    return np.column_stack([ctx_base, exp_std, exp_margin])
+
+
+def eval_moe_blend_batch(
+    arrays: Dict[str, np.ndarray],
+    prefix: str,
+    X_all: np.ndarray,
+    expert_probs: np.ndarray,
+) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """
+    Evaluates the Regime-Gated Mixture-of-Experts router + Epistemic Uncertainty scaling in pure NumPy.
+    Returns `(p_final, weights [N, 5], gamma [N])`.
+    Preserves exact antisymmetry since all context inputs are sign-invariant.
+    """
+    ctx = build_moe_context_matrix(X_all, expert_probs, arrays.get(f"{prefix}_moe_mask"))
+    meds = arrays[f"{prefix}_moe_meds"]
+    scale = arrays[f"{prefix}_moe_scale"]
+    fin = np.isfinite(ctx)
+    c_imp = np.where(fin, ctx, meds)
+    c_norm = np.clip((c_imp - meds) / np.maximum(scale, 1e-6), -5.0, 5.0)
+
+    h = np.tanh(c_norm @ arrays[f"{prefix}_moe_h_w"].T + arrays[f"{prefix}_moe_h_b"])
+    gate_logits = h @ arrays[f"{prefix}_moe_g_w"].T + arrays[f"{prefix}_moe_g_b"]
+    mask = np.asarray(arrays[f"{prefix}_moe_mask"], dtype=bool)
+    gate_logits[:, ~mask] = -1e9
+    gate_logits = gate_logits - np.max(gate_logits, axis=1, keepdims=True)
+    exp_g = np.exp(np.clip(gate_logits, -40.0, 0.0)) * mask[None, :].astype(np.float64)
+    w = exp_g / np.maximum(np.sum(exp_g, axis=1, keepdims=True), 1e-12)
+
+    unc_logit = h @ arrays[f"{prefix}_moe_u_w"] + arrays[f"{prefix}_moe_u_b"][0]
+    gamma = 0.45 + 0.55 * _sigmoid60(unc_logit)
+
+    p_mix = np.sum(w * np.asarray(expert_probs, dtype=np.float64), axis=1)
+    p_final = np.clip(0.5 + gamma * (p_mix - 0.5), 1e-6, 1.0 - 1e-6)
+    return p_final, w, gamma
 
 
 class SubminuteQuantPredictor:
@@ -1525,13 +1627,20 @@ class SubminuteQuantPredictor:
         x_lr_mir = feat_mir[lr_idx] if lr_idx is not None else feat_mir[:core_len]
         lr_names = [ALL_FEATURES[int(j)] for j in lr_idx] if lr_idx is not None else CORE_FEATURES[:core_len]
 
+        has_moe = f"{canon}_moe_h_w" in self.arrays and f"{canon}_moe_mask" in self.arrays
+        moe_mask = (
+            np.asarray(self.arrays[f"{canon}_moe_mask"], dtype=bool)
+            if has_moe
+            else np.array([True, False, False, False, False], dtype=bool)
+        )
+
         p_hgb = 0.5 * (
             eval_hgb_flat_single(self.arrays, f"{canon}_dir", x_hgb)
             + (1.0 - eval_hgb_flat_single(self.arrays, f"{canon}_dir", x_hgb_mir))
         )
         w_hgb = float(iv_meta.get("w_hgb", 0.70))
         w_lgb = float(iv_meta.get("w_lgb", 0.0))
-        has_lgb = w_lgb > 0.0 and f"{canon}_lgb_roots" in self.arrays
+        has_lgb = (w_lgb > 0.0 or (has_moe and bool(moe_mask[1]))) and f"{canon}_lgb_roots" in self.arrays
         if has_lgb:
             p_lgb = 0.5 * (
                 eval_hgb_flat_single(self.arrays, f"{canon}_lgb", x_hgb)
@@ -1542,7 +1651,7 @@ class SubminuteQuantPredictor:
             w_lgb = 0.0
 
         w_nn = float(iv_meta.get("w_nn", 0.0))
-        has_nn = w_nn > 0.0 and f"{canon}_nn_in_w" in self.arrays
+        has_nn = (w_nn > 0.0 or (has_moe and bool(moe_mask[2]))) and f"{canon}_nn_in_w" in self.arrays
         if has_nn:
             p_nn = eval_resnn_prob_single(self.arrays, f"{canon}_nn", x_hgb, x_hgb_mir)
         else:
@@ -1550,7 +1659,7 @@ class SubminuteQuantPredictor:
             w_nn = 0.0
 
         w_hyb = float(iv_meta.get("w_hyb", 0.0))
-        has_hyb = w_hyb > 0.0 and f"{canon}_hyb_in_w" in self.arrays
+        has_hyb = (w_hyb > 0.0 or (has_moe and bool(moe_mask[3]))) and f"{canon}_hyb_in_w" in self.arrays
         if has_hyb:
             seq_latest = compute_seq_tensor_latest(candles, canon, win=24)
             if seq_latest is not None:
@@ -1566,25 +1675,34 @@ class SubminuteQuantPredictor:
             w_hyb = 0.0
 
         w_lr = float(iv_meta.get("w_lr", max(0.0, 1.0 - w_hgb - w_lgb - w_nn - w_hyb)))
-        w_sum = w_hgb + w_lgb + w_nn + w_hyb + w_lr
-        if w_sum > 0.0:
-            w_hgb /= w_sum
-            w_lgb /= w_sum
-            w_nn /= w_sum
-            w_hyb /= w_sum
-            w_lr /= w_sum
-        else:
-            w_hgb, w_lgb, w_nn, w_hyb, w_lr = 1.0, 0.0, 0.0, 0.0, 0.0
-
-        if w_lr > 0.0:
+        has_lr = (w_lr > 0.0 or (has_moe and bool(moe_mask[4]))) and f"{canon}_lr_coef" in self.arrays
+        if has_lr:
             p_lr = 0.5 * (
                 float(_eval_lr(self.arrays, canon, x_lr.reshape(1, -1))[0])
                 + (1.0 - float(_eval_lr(self.arrays, canon, x_lr_mir.reshape(1, -1))[0]))
             )
         else:
             p_lr = 0.5
+            w_lr = 0.0
 
-        p_raw_up = w_hgb * p_hgb + w_lgb * p_lgb + w_nn * p_nn + w_hyb * p_hyb + w_lr * p_lr
+        moe_gamma = 1.0
+        if has_moe:
+            p_vec = np.array([[p_hgb, p_lgb, p_nn, p_hyb, p_lr]], dtype=np.float64)
+            p_moe_arr, w_moe_arr, gamma_arr = eval_moe_blend_batch(self.arrays, canon, feat.reshape(1, -1), p_vec)
+            p_raw_up = float(p_moe_arr[0])
+            w_hgb, w_lgb, w_nn, w_hyb, w_lr = [float(v) for v in w_moe_arr[0]]
+            moe_gamma = float(gamma_arr[0])
+        else:
+            w_sum = w_hgb + w_lgb + w_nn + w_hyb + w_lr
+            if w_sum > 0.0:
+                w_hgb /= w_sum
+                w_lgb /= w_sum
+                w_nn /= w_sum
+                w_hyb /= w_sum
+                w_lr /= w_sum
+            else:
+                w_hgb, w_lgb, w_nn, w_hyb, w_lr = 1.0, 0.0, 0.0, 0.0, 0.0
+            p_raw_up = w_hgb * p_hgb + w_lgb * p_lgb + w_nn * p_nn + w_hyb * p_hyb + w_lr * p_lr
 
         # Tie probability hazard check (symmetric across mirror)
         p_tie = 0.0
@@ -1762,6 +1880,8 @@ class SubminuteQuantPredictor:
             "basket_active": basket_active,
             "nn_active": has_nn,
             "hyb_active": has_hyb,
+            "moe_active": has_moe,
+            "moe_gamma": round(float(moe_gamma), 4),
             "calibrator": calibrator_scope,
             "raw_uncapped_prob": round(float(raw_uncapped_prob), 4),
             "top_features": top_features,

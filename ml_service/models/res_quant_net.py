@@ -76,7 +76,8 @@ class AntiSymResMLPNet(nn.Module):
 
 class HybridSeqResMLPNet(nn.Module):
     """
-    Causal Multi-Scale 1D-TCN Sequence + SwiGLU Tabular Hybrid with Strict Mirror Antisymmetry.
+    Causal Multi-Scale 1D-TCN Sequence + Gated Attention Pooling + SwiGLU Tabular Hybrid
+    with Strict Mirror Antisymmetry.
     Encodes the trailing 24 normalized closed bars `[ret/atr, body/atr, wick_asym, rng/atr, close_pos]`
     alongside the 2*D standardized + missing-masked tabular context.
     """
@@ -86,6 +87,7 @@ class HybridSeqResMLPNet(nn.Module):
         self.seq_conv1 = nn.Conv1d(seq_ch, seq_dim, kernel_size=3, padding=2, dilation=1)
         self.seq_conv2 = nn.Conv1d(seq_dim, seq_dim, kernel_size=3, padding=4, dilation=2)
         self.seq_conv3 = nn.Conv1d(seq_dim, seq_dim, kernel_size=3, padding=8, dilation=4)
+        self.seq_attn = nn.Linear(seq_dim, 1)
         self.seq_ln = nn.LayerNorm(seq_dim * 2)
 
         in_dim = n_features * 2 + seq_dim * 2
@@ -103,8 +105,10 @@ class HybridSeqResMLPNet(nn.Module):
         h = h + F.silu(self.seq_conv2(h)[..., :T])
         h = h + F.silu(self.seq_conv3(h)[..., :T])
         last_step = h[..., -1]
-        mean_recent = h[..., -6:].mean(dim=-1)
-        return self.seq_ln(torch.cat([last_step, mean_recent], dim=-1))
+        attn_logits = self.seq_attn(h.transpose(1, 2)).squeeze(-1)
+        alpha = F.softmax(attn_logits, dim=-1)
+        attn_ctx = (h * alpha.unsqueeze(1)).sum(dim=-1)
+        return self.seq_ln(torch.cat([last_step, attn_ctx], dim=-1))
 
     def forward_single(self, tab: torch.Tensor, seq: torch.Tensor) -> Tuple[torch.Tensor, torch.Tensor]:
         s_emb = self._encode_seq(seq)
@@ -454,6 +458,8 @@ def pack_hybnn_for_npz(
         f"{prefix}_c2_b": sd["seq_conv2.bias"],
         f"{prefix}_c3_w": sd["seq_conv3.weight"],
         f"{prefix}_c3_b": sd["seq_conv3.bias"],
+        f"{prefix}_att_w": sd["seq_attn.weight"].reshape(-1),
+        f"{prefix}_att_b": sd["seq_attn.bias"].reshape(-1),
         f"{prefix}_sln_w": sd["seq_ln.weight"],
         f"{prefix}_sln_b": sd["seq_ln.bias"],
         f"{prefix}_in_w": sd["in_proj.weight"],

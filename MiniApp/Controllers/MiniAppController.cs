@@ -273,6 +273,7 @@ public static partial class MiniAppController
         builder.Services.AddHostedService<ValutaBot.App.MiniApp.Services.SelfDiagnosticService>(); // Post-deploy self-scanner
         builder.Services.AddHostedService<ValutaBot.MiniApp.Services.AutoTradingScannerService>(); // Dual-engine architecture (fast subminute, slow m1)
         builder.Services.AddHostedService<ValutaBot.MiniApp.Services.TrialReminderBackgroundService>(); // 3-day trial reminders & funnel
+        builder.Services.AddHostedService<ValutaBot.MiniApp.Services.EconomicCalendarService>(); // High-impact macro news calendar cache
 
         builder.Services.AddHttpClient("MLPythonService", client => 
         {
