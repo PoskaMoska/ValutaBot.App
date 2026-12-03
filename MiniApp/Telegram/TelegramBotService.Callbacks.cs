@@ -22,7 +22,7 @@ public partial class TelegramBotService
                 return;
             }
 
-            UserStates[chatId] = UserState.AwaitingId;
+            SetUserState(chatId, UserState.AwaitingId);
             await AnswerCallbackQuery(token, queryId, "Введите ваш ID");
             await SendMessage(token, chatId, "✍️ <b>Пожалуйста, введите ваш ID аккаунта Pocket Option.</b>\n\n" +
                                            "Вы можете найти его в личном кабинете Pocket Option (это число из 7-10 цифр в вашем профиле).\n\n" +

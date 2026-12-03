@@ -47,6 +47,7 @@ public partial class TelegramBotService
         
         if (status == "deposit" || deposit > 0)
         {
+            reg.HasRegistered = true;
             reg.HasDeposited = true;
             reg.DepositAmount += deposit;
         }

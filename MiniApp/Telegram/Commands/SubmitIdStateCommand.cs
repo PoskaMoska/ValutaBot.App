@@ -36,7 +36,7 @@ namespace ValutaBot.App.MiniApp.Telegram.Commands
                         return;
                     }
 
-                    bool foundReg = reg != null && reg.HasRegistered;
+                    bool foundReg = reg != null && (reg.HasRegistered || reg.HasDeposited);
                     bool hasDeposited = reg != null && reg.HasDeposited;
 
                     if (reg != null)

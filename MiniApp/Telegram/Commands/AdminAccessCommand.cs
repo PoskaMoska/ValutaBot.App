@@ -31,6 +31,17 @@ namespace ValutaBot.App.MiniApp.Telegram.Commands
                 }
 
                 await UserRepository.RemoveAllowedUserAsync(targetChatId);
+                var reg = await RegistrationRepository.GetRegistrationByChatIdAsync(targetChatId);
+                if (reg != null)
+                {
+                    reg.HasDeposited = false;
+                    if (reg.TrialEndsAt.HasValue && reg.TrialEndsAt.Value > DateTime.UtcNow)
+                    {
+                        reg.TrialEndsAt = DateTime.UtcNow.AddSeconds(-1);
+                    }
+                    await RegistrationRepository.SaveRegistrationAsync(reg);
+                }
+                TelegramBotService.InvalidateUserCache(targetChatId);
                 
                 await TelegramBotService.SendMessage(token, chatId, $"🔄 <b>Доступ для пользователя {targetChatId} успешно сброшен!</b>");
                 if (targetChatId != chatId)

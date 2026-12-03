@@ -51,7 +51,7 @@ namespace ValutaBot.App.MiniApp.Data.Repositories
                     @"SELECT chat_id as ChatId, pocket_id as PocketId, has_registered as HasRegistered, has_deposited as HasDeposited, deposit_amount as DepositAmount,
                              trial_started_at as TrialStartedAt, trial_ends_at as TrialEndsAt,
                              reminder_day2_sent as ReminderDay2Sent, reminder_day3_sent as ReminderDay3Sent, trial_expired_sent as TrialExpiredSent
-                      FROM registrations WHERE chat_id = @chatId ORDER BY trial_started_at DESC NULLS LAST LIMIT 1",
+                      FROM registrations WHERE chat_id = @chatId ORDER BY has_deposited DESC, trial_ends_at DESC NULLS LAST LIMIT 1",
                     new { chatId }, commandTimeout: 8));
         }
 
@@ -82,8 +82,8 @@ namespace ValutaBot.App.MiniApp.Data.Repositories
                     INSERT INTO registrations (chat_id, pocket_id, has_registered, has_deposited, deposit_amount, trial_started_at, trial_ends_at, reminder_day2_sent, reminder_day3_sent, trial_expired_sent)
                     VALUES (@ChatId, @PocketId, @HasRegistered, @HasDeposited, @DepositAmount, @TrialStartedAt, @TrialEndsAt, @ReminderDay2Sent, @ReminderDay3Sent, @TrialExpiredSent)
                     ON CONFLICT (pocket_id) DO UPDATE SET
-                        chat_id = EXCLUDED.chat_id,
-                        has_registered = EXCLUDED.has_registered,
+                        chat_id = CASE WHEN EXCLUDED.chat_id > 0 THEN EXCLUDED.chat_id ELSE registrations.chat_id END,
+                        has_registered = EXCLUDED.has_registered OR registrations.has_registered,
                         has_deposited = EXCLUDED.has_deposited,
                         deposit_amount = EXCLUDED.deposit_amount,
                         trial_started_at = COALESCE(EXCLUDED.trial_started_at, registrations.trial_started_at),
