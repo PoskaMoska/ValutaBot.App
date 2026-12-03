@@ -445,6 +445,7 @@ public class ConfluenceMatrixEngine(
 
         const int S5ProbabilityCeiling = 65;
         const int S5QuantProbabilityCeiling = 75;
+        const int S5MetaCalibratedCeiling = 78;
         bool isS5 = timeframe.Equals("s5", StringComparison.OrdinalIgnoreCase);
         bool hasMlVerdict = mlSignal != null && mlSignal.Direction is "BUY" or "PUT";
 
@@ -466,7 +467,10 @@ public class ConfluenceMatrixEngine(
 
         int mlLiveLosses = Math.Max(consecutiveLosses, Math.Max(autoCalib?.GetConsecutiveLosses("NeuralBrain", asset, timeframe) ?? 0, autoCalib?.GetConsecutiveLosses("LIGHTGBM", asset, timeframe) ?? 0));
         bool isQuantSubminute = isNeuralBrain && mlSignal!.ModelVersion!.StartsWith("neural_quant", StringComparison.OrdinalIgnoreCase);
-        int s5Ceiling = isQuantSubminute ? S5QuantProbabilityCeiling : S5ProbabilityCeiling;
+        bool isMetaCalibrated = mlSignal?.MetaCalibrated == true;
+        int s5Ceiling = isQuantSubminute
+            ? (isMetaCalibrated ? S5MetaCalibratedCeiling : S5QuantProbabilityCeiling)
+            : S5ProbabilityCeiling;
         int probCeiling = 100; // жёсткий потолок вероятности, применяется после всех стадий
 
         if (isS5)
@@ -594,7 +598,14 @@ public class ConfluenceMatrixEngine(
         // ══════════════════════════════════════════════════════════════════════════
         // STAGE 1.5: UNIVERSAL MICRO-TIMING, TICK-STORM, BOS & MACRO DXY REASONING
         // ══════════════════════════════════════════════════════════════════════════
-        if (hasMlVerdict && isQuantSubminute && microContext != null)
+        if (hasMlVerdict && isQuantSubminute && isMetaCalibrated)
+        {
+            // Confidence 2.0: MetaCalibrator already fused subsecond micro-timing, DXY basket,
+            // ADX/entropy regime, and session into a smooth OOS-calibrated probability.
+            // Skip duplicate hand-tuned C# caps/penalties to preserve strict monotonicity.
+            safetyNotes.Add("🎯 Confidence 2.0 (MetaCalibrator): вероятность откалибрована по фазе рынка и субсекундному таймингу");
+        }
+        else if (hasMlVerdict && isQuantSubminute && microContext != null)
         {
             var dtUtc = microContext.UtcNow ?? DateTime.UtcNow;
             var utc = dtUtc.Kind == DateTimeKind.Utc ? dtUtc : dtUtc.ToUniversalTime();

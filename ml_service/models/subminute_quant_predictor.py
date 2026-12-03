@@ -22,6 +22,8 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
 
+from .meta_calibrator import MetaCalibrator
+
 MODEL_VERSION = "neural_quant_v10"
 MODEL_DIR = os.path.dirname(os.path.abspath(__file__))
 DEFAULT_NPZ_PATH = os.path.join(MODEL_DIR, "subminute_quant_v7.npz")
@@ -1704,6 +1706,24 @@ class SubminuteQuantPredictor:
                 w_hgb, w_lgb, w_nn, w_hyb, w_lr = 1.0, 0.0, 0.0, 0.0, 0.0
             p_raw_up = w_hgb * p_hgb + w_lgb * p_lgb + w_nn * p_nn + w_hyb * p_hyb + w_lr * p_lr
 
+        # Epistemic ensemble disagreement across active experts
+        active_experts = [
+            (w_hgb, p_hgb),
+            (w_lgb, p_lgb),
+            (w_nn, p_nn),
+            (w_hyb, p_hyb),
+            (w_lr, p_lr),
+        ]
+        active_probs = [p for w, p in active_experts if w > 1e-6]
+        if len(active_probs) >= 2:
+            expert_std = float(np.std(active_probs))
+            dir_buy_raw = p_raw_up >= 0.50
+            agree_count = sum(1 for p in active_probs if (p >= 0.50) == dir_buy_raw)
+            expert_agreement = float(agree_count / len(active_probs))
+        else:
+            expert_std = 0.0
+            expert_agreement = 1.0
+
         # Tie probability hazard check (symmetric across mirror)
         p_tie = 0.0
         if f"{canon}_tie_roots" in self.arrays:
@@ -1812,6 +1832,9 @@ class SubminuteQuantPredictor:
         gate_passed = bool(iv_meta.get("gate_pass", True))
         tie_rate20_idx = CORE_FEATURES.index("tie_rate20")
         tie_rate20_val = float(feat[tie_rate20_idx]) if np.isfinite(feat[tie_rate20_idx]) else 0.0
+        base_signed_raw = 0.50
+        meta_calibrated = False
+        meta_info: Dict[str, Any] = {}
         if (not gate_passed) or tie_rate20_val >= 0.75:
             direction = "NEUTRAL"
             cal_conf = 0.50
@@ -1828,6 +1851,22 @@ class SubminuteQuantPredictor:
             cal_conf = max(0.51, cal_conf)
             if weekend_otc:
                 cal_conf = min(cal_conf, 0.52)
+
+            base_cal_conf = float(cal_conf)
+            base_signed_raw = base_cal_conf if is_buy else (1.0 - base_cal_conf)
+
+            # Confidence 2.0: smooth OOS-validated second-stage meta-calibration on live Clean FX
+            if not (weekend_otc or rollover_otc or is_explicit_otc):
+                meta_cal = MetaCalibrator.get_instance()
+                if meta_cal.is_active_for(canon):
+                    m_conf, m_applied, m_info = meta_cal.calibrate(
+                        canon, base_cal_conf, "BUY" if is_buy else "PUT", symbol, macro_context
+                    )
+                    if m_applied:
+                        cal_conf = max(0.50, min(0.80, float(m_conf)))
+                        meta_calibrated = True
+                        meta_info = m_info
+                        calibrator_scope = f"{calibrator_scope}+{m_info.get('meta_model', 'meta_v1')}"
 
             if is_buy:
                 direction = "BUY"
@@ -1865,6 +1904,8 @@ class SubminuteQuantPredictor:
             top_features.insert(0, "rollover_otc:1.00")
         elif jump_guarded:
             top_features.insert(0, f"jump_guarded:{jump_max5_val:.1f}")
+        if meta_calibrated and meta_info.get("meta_top_driver"):
+            top_features.append(f"meta:{meta_info['meta_top_driver']}")
         if not gate_passed:
             top_features.insert(0, "oof_gate_hold:1.00")
 
@@ -1882,6 +1923,11 @@ class SubminuteQuantPredictor:
             "hyb_active": has_hyb,
             "moe_active": has_moe,
             "moe_gamma": round(float(moe_gamma), 4),
+            "expert_std": round(float(expert_std), 5),
+            "expert_agreement": round(float(expert_agreement), 4),
+            "meta_calibrated": meta_calibrated,
+            "base_ml_prob": round(float(base_signed_raw), 4),
+            "meta_delta_pp": meta_info.get("meta_delta_pp"),
             "calibrator": calibrator_scope,
             "raw_uncapped_prob": round(float(raw_uncapped_prob), 4),
             "top_features": top_features,

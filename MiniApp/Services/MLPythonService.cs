@@ -116,7 +116,11 @@ public static class MLPythonService
         double? RawConfidence = null,
         int? HorizonCandles = null,
         System.Collections.Generic.List<string>? TopFeatures = null,
-        [property: JsonPropertyName("raw_uncapped_prob")] double? RawUncappedProb = null
+        [property: JsonPropertyName("raw_uncapped_prob")] double? RawUncappedProb = null,
+        [property: JsonPropertyName("meta_calibrated")] bool MetaCalibrated = false,
+        [property: JsonPropertyName("base_ml_prob")] double? BaseMlProb = null,
+        [property: JsonPropertyName("expert_std")] double? ExpertStd = null,
+        [property: JsonPropertyName("expert_agreement")] double? ExpertAgreement = null
     );
 
     public static void Init(string? baseUrl)

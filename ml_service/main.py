@@ -258,6 +258,8 @@ async def predict(request: Request):
         )
         if quant_res is not None:
             q_dir, q_conf, q_ver, q_hor, q_raw, q_det = quant_res
+            exp_std = q_det.get("expert_std")
+            var_est = round(float(exp_std) ** 2, 6) if exp_std is not None else None
             resp = {
                 "direction": q_dir,
                 "confidence": round(float(q_conf), 4),
@@ -268,7 +270,11 @@ async def predict(request: Request):
                 "accuracy": q_det.get("accuracy"),
                 "auc": q_det.get("auc"),
                 "n_train": q_det.get("n_train"),
-                "variance_estimate": None,
+                "variance_estimate": var_est,
+                "expert_std": exp_std,
+                "expert_agreement": q_det.get("expert_agreement"),
+                "meta_calibrated": bool(q_det.get("meta_calibrated", False)),
+                "base_ml_prob": q_det.get("base_ml_prob"),
                 "raw_confidence": round(float(q_raw), 4),
                 "raw_uncapped_prob": q_det.get("raw_uncapped_prob"),
                 "ml_score": round(float((q_raw - 0.5) * 2.0), 4),

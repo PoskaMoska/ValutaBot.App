@@ -538,5 +538,33 @@ namespace ValutaBot.Tests.Engines
             Assert.Contains("корзины USD", conflictEur.CombinedReasoningText);
             Assert.Equal(63, cleanJpy.Probability);
         }
+
+        [Fact]
+        public async Task EvaluateMatrixAsync_MetaCalibrated_PreservesSmoothProbabilityUpTo78_WithoutDuplicateHeuristics()
+        {
+            var taSignal = new TaSignal(0.1, 55.0, 52.0, 1.1, 0.0, 0.0001, 22.0);
+            var bearBos = new SmcSignal("BEARISH_BOS", "NONE", "NONE", "NONE", "Bearish BOS");
+            var stateSignal = new StateSignal("STABLE", 0.0, 0.0);
+            var mtfResult = new ConfluenceMatrixResult(0.50, false, 5, "MTF", "MTF", new Dictionary<string, string>(), "NEUTRAL");
+            var chaseSubsec = new RealtimeTickCollector.SubsecondTickMetrics(
+                Ticks1_5s: 3, Ticks5s: 8, Ticks15s: 16,
+                AccelRatio1_5s: 1.4, Ret1_5sBps: 0.20, Ret5sBps: 0.30, DirPurity5s: 0.6, LastTickAgeMs: 120.0);
+            var microCtx = new MatrixMicroContext(
+                Subsecond: chaseSubsec,
+                PriceEntropy: 0.90,
+                UtcNow: new DateTime(2026, 12, 3, 10, 0, 0, DateTimeKind.Utc),
+                DxyMomentum1mBps: 0.60,
+                BasketSync5sScore: 0.80);
+
+            var metaDecision = await _engine.EvaluateMatrixAsync(
+                "EURUSD", "s5", true, 1.0, taSignal, bearBos,
+                new MlSignal("BUY", 0.77, 0.62, "neural_quant_v10", 1, 0.77, MetaCalibrated: true),
+                stateSignal, mtfResult, 0, 1.0, null, 50.0, microCtx);
+
+            Assert.Equal("BUY", metaDecision.FinalDirection);
+            Assert.Equal(77, metaDecision.Probability);
+            Assert.Contains("Confidence 2.0 (MetaCalibrator)", metaDecision.CombinedReasoningText);
+            Assert.DoesNotContain("Микро-чейз", metaDecision.CombinedReasoningText);
+        }
     }
 }

@@ -869,7 +869,14 @@ public class MarketAnalysisOrchestrator(
         
         var taSignal = new TaSignal(sensors.TaResult.score, sensors.TaResult.confidence, sensors.TaResult.rsiVal, sensors.TaResult.hmaVal, sensors.TaResult.volStrengthVal, sensors.MainAtr, sensors.MainAdx);
         var smcSignal = new SmcSignal(sensors.SmcResult.BosDirection ?? "", sensors.SmcResult.SweepDirection ?? "", sensors.SmcResult.OrderBlockType ?? "", sensors.SmcResult.FvgType ?? "", "");
-        var mlSignal = new MlSignal(ml.Direction, ml.Confidence, ml.Prediction?.Accuracy, ml.Prediction?.ModelVersion ?? "offline", ml.Prediction?.HorizonCandles, ml.Prediction?.RawConfidence);
+        var mlSignal = new MlSignal(
+            ml.Direction,
+            ml.Confidence,
+            ml.Prediction?.Accuracy,
+            ml.Prediction?.ModelVersion ?? "offline",
+            ml.Prediction?.HorizonCandles,
+            ml.Prediction?.RawConfidence,
+            ml.Prediction?.MetaCalibrated ?? false);
         var stateSignal = new StateSignal(sensors.State.VelocityRegime, sensors.State.VelocityBpsPerSec, sensors.State.MomentumContribution);
 
 
@@ -1380,11 +1387,15 @@ public class MarketAnalysisOrchestrator(
                     if (mc.Timestamp >= lastCloseBoundary) intraS5Count++;
                 }
             }
-            var subsec = RealtimeTickCollector.ComputeSubsecondTickMetrics(prep.CleanAsset, DateTime.UtcNow);
+            var subsec = sensors.SubsecMetrics;
             var telemetry = new
             {
                 raw_uncapped_prob = ml.Prediction.RawUncappedProb is double r && double.IsFinite(r) ? Math.Round(r, 4) : (double?)null,
                 raw_confidence = Math.Round(S(ml.RawConfidence, 0.5), 4),
+                base_ml_prob = ml.Prediction.BaseMlProb is double bp && double.IsFinite(bp) ? Math.Round(bp, 4) : (double?)null,
+                meta_calibrated = ml.Prediction.MetaCalibrated,
+                expert_std = ml.Prediction.ExpertStd is double es && double.IsFinite(es) ? Math.Round(es, 5) : (double?)null,
+                expert_agreement = ml.Prediction.ExpertAgreement is double ea && double.IsFinite(ea) ? Math.Round(ea, 4) : (double?)null,
                 ml_prob = Math.Round(S(cm.Consensus.MlProb, 0.5), 4),
                 prob = cm.Consensus.Probability,
                 model_version = ml.Prediction.ModelVersion ?? "",
