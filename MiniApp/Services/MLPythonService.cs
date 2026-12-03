@@ -471,7 +471,11 @@ public static class MLPythonService
                     RawConfidence:    result.RawConfidence,
                     HorizonCandles:   result.HorizonCandles,
                     TopFeatures:      result.TopFeatures,
-                    RawUncappedProb:  result.RawUncappedProb
+                    RawUncappedProb:  result.RawUncappedProb,
+                    MetaCalibrated:   result.MetaCalibrated,
+                    BaseMlProb:       result.BaseMlProb,
+                    ExpertStd:        result.ExpertStd,
+                    ExpertAgreement:  result.ExpertAgreement
                 );
             }
             return null;
