@@ -37,6 +37,39 @@ public class ReferralFunnelE2ETests : IClassFixture<ValutaBotTestFactory>
     }
 
     [Fact]
+    public void BuildReferralUrl_UsesSignalCampaignJuf204AndAllSubIdMacros()
+    {
+        string? prevPromo = Environment.GetEnvironmentVariable("REFERRAL_PROMO_CODE");
+        string? prevBase = Environment.GetEnvironmentVariable("REFERRAL_BASE_URL");
+        try
+        {
+            Environment.SetEnvironmentVariable("REFERRAL_PROMO_CODE", null);
+            Environment.SetEnvironmentVariable("REFERRAL_BASE_URL", null);
+
+            string url = TelegramBotService.BuildReferralUrl(777555333L);
+            Assert.StartsWith("https://po-ru4.click/register?", url);
+            Assert.Contains("a=Tlu0RchTyPcFYj", url);
+            Assert.Contains("al=1818999", url);
+            Assert.Contains("ac=signal", url);
+            Assert.Contains("cid=997455", url);
+            Assert.Contains("code=JUF204", url);
+            Assert.Contains("subid=777555333", url);
+            Assert.Contains("subid1=777555333", url);
+            Assert.Contains("sub_id1=777555333", url);
+
+            Environment.SetEnvironmentVariable("REFERRAL_PROMO_CODE", "JLJ367");
+            string customPromoUrl = TelegramBotService.BuildReferralUrl(111222L);
+            Assert.Contains("code=JLJ367", customPromoUrl);
+            Assert.Contains("sub_id1=111222", customPromoUrl);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("REFERRAL_PROMO_CODE", prevPromo);
+            Environment.SetEnvironmentVariable("REFERRAL_BASE_URL", prevBase);
+        }
+    }
+
+    [Fact]
     public async Task PostbackEndpoint_EnforcesSecretValidationAndInputGuards()
     {
         string? prevSecret = Environment.GetEnvironmentVariable("POSTBACK_SECRET");

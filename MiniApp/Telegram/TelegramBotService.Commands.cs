@@ -32,13 +32,34 @@ public partial class TelegramBotService
         }
     }
 
+    internal static string GetReferralPromoCode()
+    {
+        string? envCode = Environment.GetEnvironmentVariable("REFERRAL_PROMO_CODE")?.Trim();
+        return string.IsNullOrWhiteSpace(envCode) ? "JUF204" : envCode;
+    }
+
+    internal static string BuildReferralUrl(long chatId)
+    {
+        string promoCode = Uri.EscapeDataString(GetReferralPromoCode());
+        string? envBase = Environment.GetEnvironmentVariable("REFERRAL_BASE_URL")?.Trim();
+        if (!string.IsNullOrWhiteSpace(envBase))
+        {
+            string sep = envBase.Contains('?') ? "&" : "?";
+            return $"{envBase}{sep}subid={chatId}&subid1={chatId}&sub_id1={chatId}";
+        }
+
+        return $"https://po-ru4.click/register?utm_campaign=852286&utm_source=affiliate&utm_medium=sr&a=Tlu0RchTyPcFYj&al=1818999&ac=signal&cid=997455&code={promoCode}&subid={chatId}&subid1={chatId}&sub_id1={chatId}";
+    }
+
     internal static async Task SendGatedWelcome(string token, long chatId)
     {
+        string promoCode = System.Net.WebUtility.HtmlEncode(GetReferralPromoCode());
         string text = "🤖 <b>TradeAI — AI анализ графиков</b>\n\n" +
                       "Для доступа к анализатору нужно:\n" +
                       "1. Зарегистрироваться на Pocket Option\n" +
                       "2. Нажать «Я зарегистрировался»\n\n" +
-                      "🎁 <b>Вам будет начислен бесплатный тест-драйв на 3 дня</b> для проверки сигналов на демо-счёте без риска!\n\n" +
+                      "🎁 <b>Вам будет начислен бесплатный тест-драйв на 3 дня</b> для проверки сигналов на демо-счёте без риска!\n" +
+                      $"💎 Промокод <code>{promoCode}</code> даёт <b>+60% бонус</b> к депозиту (от $50).\n\n" +
                       "Это занимает 1 минуту.";
 
         var inlineKeyboard = new
@@ -47,7 +68,7 @@ public partial class TelegramBotService
             {
                 new object[]
                 {
-                    new { text = "1️⃣ Зарегистрироваться на Pocket Option", url = $"https://po-ru4.click/cabinet/demo-quick-high-low?utm_campaign=852286&utm_source=affiliate&utm_medium=sr&a=Tlu0RchTyPcFYj&al=1775096&ac=smart-link&cid=963405&code=WELCOME50&subid={chatId}&subid1={chatId}&sub_id1={chatId}" }
+                    new { text = "1️⃣ Зарегистрироваться на Pocket Option", url = BuildReferralUrl(chatId) }
                 },
                 new object[]
                 {
