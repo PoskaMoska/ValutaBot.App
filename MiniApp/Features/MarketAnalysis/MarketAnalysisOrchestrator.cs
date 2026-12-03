@@ -316,9 +316,18 @@ public class MarketAnalysisOrchestrator(
         if (tfLower is "s10" or "s15" or "s30" or "m1" && closedCandles.Length > 0 && intervalSecs > 0)
         {
             DateTime microCutoff = referenceNowUtc.AddMilliseconds(250);
+            DateTime lastClosedEndUtc = closedCandles[^1].Timestamp.AddSeconds(intervalSecs);
+            double closedStaleSec = (referenceNowUtc - lastClosedEndUtc).TotalSeconds;
+            bool tryRollingPhase = preloadedCandles == null
+                                   && PriceFeed.UsePocketOption
+                                   && intervalSecs % 5 == 0
+                                   && closedStaleSec >= 5.0;
+            int microFetchLimit = tryRollingPhase
+                ? Math.Min(limit * (intervalSecs / 5) + 8, 1960)
+                : 96;
             try
             {
-                var rawMicro = await _fetcher.FetchOhlcWithFallbackAsync(symbol, "s5", cleanAsset, 96);
+                var rawMicro = await _fetcher.FetchOhlcWithFallbackAsync(symbol, "s5", cleanAsset, microFetchLimit);
                 if (rawMicro != null && rawMicro.Length > 0)
                 {
                     var filtered = rawMicro.Where(c => c.Timestamp.AddSeconds(5) <= microCutoff).ToArray();
@@ -337,7 +346,35 @@ public class MarketAnalysisOrchestrator(
                             isValidS5Grid = false;
                     }
                     if (isValidS5Grid)
-                        closedMicroCandles = filtered;
+                    {
+                        // Mid-candle manual analysis (e.g. clicking M1 at :37): anchor rolling phase-shifted bars
+                        // to the freshest closed s5 bar (<=5s old) instead of scoring a 5-59s stale calendar candle.
+                        if (tryRollingPhase)
+                        {
+                            DateTime latestS5CloseUtc = filtered[^1].Timestamp.AddSeconds(5);
+                            if ((latestS5CloseUtc - lastClosedEndUtc).TotalSeconds >= 5.0)
+                            {
+                                var rolling = ValutaBot.MiniApp.Services.AutoTradingScannerService.BuildRollingCandlesFromS5(
+                                    filtered, intervalSecs, latestS5CloseUtc, limit);
+                                int minRolling = Math.Min(60, Math.Max(30, closedCandles.Length));
+                                if (rolling.Length >= minRolling)
+                                {
+                                    closedCandles = rolling;
+                                    closedPrices = new double[rolling.Length];
+                                    closedVolumes = new double[rolling.Length];
+                                    for (int i = 0; i < rolling.Length; i++)
+                                    {
+                                        closedPrices[i] = rolling[i].Close;
+                                        closedVolumes[i] = rolling[i].Volume;
+                                    }
+                                    traceLines.Add($"[1b. Rolling Phase] Mid-candle (+{closedStaleSec:F0}s): anchored {rolling.Length} {tfLower} bars to closed s5 ({latestS5CloseUtc:HH:mm:ss} UTC)");
+                                }
+                            }
+                        }
+
+                        // Keep HTTP payload compact: only the newest 96 s5 micro bars are needed by ml_service
+                        closedMicroCandles = filtered.Length > 96 ? filtered[^96..] : filtered;
+                    }
                 }
             }
             catch (Exception ex)
@@ -533,6 +570,7 @@ public class MarketAnalysisOrchestrator(
             TickCountLastCandle = prep.ClosedCandles.Length > 0 ? S(prep.ClosedCandles[^1].Volume) : 0,
             CrowdSentiment = S(PocketOptionWebSocketStream.GetCrowdSentiment(prep.CleanAsset), 50.0),
             Payout = S(PocketOptionWebSocketStream.GetAssetPayout(prep.CleanAsset), 82.0),
+            IsOtc = PriceFeed.UsePocketOption && PocketOptionWebSocketStream.IsCurrentlyOtc(prep.CleanAsset),
             LivePrice = S(prep.CurrentLivePrice),
             LiveDisplacementBps = S(liveDisplacementBps),
             SubsecTicks1_5s = subsecMetrics.Ticks1_5s,

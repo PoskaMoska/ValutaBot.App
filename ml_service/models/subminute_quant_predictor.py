@@ -1788,6 +1788,12 @@ class SubminuteQuantPredictor:
         # Prefer pair-specific shrunk OOF curve for Clean FX when present; fall back cleanly to global.
         raw_dir_strength = max(p_raw_up, 1.0 - p_raw_up)
         is_explicit_otc = "OTC" in str(symbol or "").upper()
+        if not is_explicit_otc and isinstance(macro_context, dict):
+            raw_mc = macro_context.get("MacroContext") or macro_context.get("macro_context") or macro_context
+            if isinstance(raw_mc, dict):
+                mc_otc = raw_mc.get("IsOtc", raw_mc.get("is_otc"))
+                if mc_otc is True or str(mc_otc).strip().lower() == "true":
+                    is_explicit_otc = True
         asset_base = canonical_asset_base(symbol)
         pair_iso_x_key = f"{canon}_{asset_base}_iso_x"
         pair_iso_y_key = f"{canon}_{asset_base}_iso_y"
@@ -1859,10 +1865,16 @@ class SubminuteQuantPredictor:
             if not (weekend_otc or rollover_otc or is_explicit_otc):
                 meta_cal = MetaCalibrator.get_instance()
                 if meta_cal.is_active_for(canon):
-                    m_conf, m_applied, m_info = meta_cal.calibrate(
-                        canon, base_cal_conf, "BUY" if is_buy else "PUT", symbol, macro_context
+                    m_dir, m_conf, m_applied, m_info = meta_cal.calibrate_directional(
+                        canon,
+                        base_cal_conf,
+                        "BUY" if is_buy else "PUT",
+                        symbol,
+                        macro_context,
+                        raw_p_up=raw_uncapped_prob,
                     )
                     if m_applied:
+                        is_buy = m_dir == "BUY"
                         cal_conf = max(0.50, min(0.80, float(m_conf)))
                         meta_calibrated = True
                         meta_info = m_info

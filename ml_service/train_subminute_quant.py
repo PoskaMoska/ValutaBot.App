@@ -147,11 +147,11 @@ def _predict_core_lr(
 def _make_hgb(tf: str, seed: int = 42) -> HistGradientBoostingClassifier:
     if tf == "1min":
         return HistGradientBoostingClassifier(
-            max_iter=240,
-            max_depth=3,
-            min_samples_leaf=450,
-            l2_regularization=20.0,
-            learning_rate=0.03,
+            max_iter=300,
+            max_depth=4,
+            min_samples_leaf=350,
+            l2_regularization=15.0,
+            learning_rate=0.025,
             early_stopping=True,
             validation_fraction=0.12,
             random_state=seed,
@@ -185,11 +185,11 @@ def _make_lgb(tf: str, seed: int = 42) -> Any:
     n_jobs = min(6, os.cpu_count() or 4)
     if tf == "1min":
         return lgb.LGBMClassifier(
-            n_estimators=420,
-            num_leaves=15,
-            max_depth=4,
-            min_child_samples=400,
-            learning_rate=0.025,
+            n_estimators=650,
+            num_leaves=31,
+            max_depth=5,
+            min_child_samples=350,
+            learning_rate=0.02,
             subsample=0.8,
             subsample_freq=1,
             colsample_bytree=0.65,
@@ -276,13 +276,13 @@ def pack_lgb_for_npz(model: Any, prefix: str) -> Dict[str, np.ndarray]:
 def _fit_robust_isotonic(
     dir_strength: np.ndarray,
     won: np.ndarray,
-    prior: float = 30.0,
-    z_se: float = 1.0,
+    prior: float = 25.0,
+    z_se: float = 0.5,
 ) -> Tuple[np.ndarray, np.ndarray]:
     """
-    Fits monotonic OOF non-tie win-rate calibration over equal-count quantile bins
+    Fits monotonic OOF non-tie win-rate calibration over tail-aware quantile bins
     with Empirical Bayes shrinkage toward 0.50 and a z-SE conservative tail guard
-    so small-N or high-bin-count coin-flip streaks cannot inflate tail confidence.
+    so high-conviction top-1%..5% setups preserve honest resolution without small-N noise.
     """
     x = np.asarray(dir_strength, dtype=np.float64)
     y = np.asarray(won, dtype=np.float64)
@@ -297,12 +297,20 @@ def _fit_robust_isotonic(
     xs_s = x[order]
     ys_s = y[order]
 
-    bin_sz = max(min(1500, max(400, n // 60)), min(400, max(80, n // 12)))
-    n_bins = max(2, n // bin_sz)
-    edges = np.linspace(0, n, n_bins + 1, dtype=np.int64)
+    # Tail-aware bin edges: coarse uniform bins up to 80%, finer bins in the high-conviction
+    # top 20% tail (80-88, 88-93, 93-96.5, 96.5-98.5, 98.5-100) whenever enough samples exist.
+    if n >= 16000:
+        q_body = np.linspace(0.0, 0.80, 21)
+        q_tail = np.array([0.85, 0.90, 0.94, 0.97, 0.985, 1.0])
+        q_all = np.concatenate([q_body, q_tail])
+        edges = np.unique(np.round(q_all * n).astype(np.int64))
+    else:
+        bin_sz = max(min(1500, max(400, n // 60)), min(400, max(80, n // 12)))
+        n_bins = max(2, n // bin_sz)
+        edges = np.linspace(0, n, n_bins + 1, dtype=np.int64)
 
     bx, by, bw = [], [], []
-    for i in range(n_bins):
+    for i in range(len(edges) - 1):
         lo, hi = int(edges[i]), int(edges[i + 1])
         cnt = hi - lo
         if cnt <= 0:

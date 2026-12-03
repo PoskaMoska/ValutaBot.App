@@ -140,3 +140,30 @@ def test_predictor_integration_telemetry_and_otc_bypass():
     assert res_otc is not None
     _, _, _, _, _, det_otc = res_otc
     assert det_otc["meta_calibrated"] is False
+
+    # 4. MacroContext IsOtc=True (e.g. 20:45-20:59 UTC broker OTC switch) must NEVER trigger FX MetaCalibrator
+    otc_ctx = dict(_make_macro_ctx())
+    otc_ctx["IsOtc"] = True
+    res_mc_otc = pred.predict("EURUSD", "s5", candles, macro_context=otc_ctx)
+    assert res_mc_otc is not None
+    _, _, _, _, _, det_mc_otc = res_mc_otc
+    assert det_mc_otc["meta_calibrated"] is False
+
+
+def test_directional_meta_calibrator_exact_mirror_invariance():
+    MetaCalibrator.reset_instance()
+    cal = MetaCalibrator.get_instance()
+    for tf in ("s30", "1min"):
+        if cal.intervals.get(tf, {}).get("mode") != "directional":
+            continue
+        ctx_pos = _make_macro_ctx(purity=+0.60, ret15=+0.45, ret5=+0.90, dxy5=+0.30, hour_utc=2, adx=18.0)
+        ctx_pos["SavGolVelocityBps"] = +0.25
+        ctx_neg = _make_macro_ctx(purity=-0.60, ret15=-0.45, ret5=-0.90, dxy5=-0.30, hour_utc=2, adx=18.0)
+        ctx_neg["SavGolVelocityBps"] = -0.25
+
+        d1, c1, ok1, info1 = cal.calibrate_directional(tf, 0.52, "BUY", "EURUSD", ctx_pos, raw_p_up=0.52)
+        d2, c2, ok2, info2 = cal.calibrate_directional(tf, 0.52, "PUT", "EURUSD", ctx_neg, raw_p_up=0.48)
+        assert ok1 and ok2
+        assert d1 != d2, f"Expected exact mirror direction flip on {tf}: {d1} vs {d2}"
+        assert abs(c1 - c2) < 1e-12, f"Expected identical mirror confidence on {tf}: {c1} vs {c2}"
+        assert info1.get("meta_mode") == "directional" and info2.get("meta_mode") == "directional"

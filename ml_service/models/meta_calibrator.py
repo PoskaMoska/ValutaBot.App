@@ -66,6 +66,30 @@ META_CAL_CORE_FEATURES: List[str] = [
     "dxy_5s_aligned",
 ]
 
+# Strictly antisymmetric (odd under price reflection: f(-x) = -f(x)) directional feature sets
+# for horizons where live subsecond microstructure + session regime carry directional edge
+# orthogonal to the closed-candle base ensemble (e.g. 1min, s30).
+META_DIR_SIMPLE_FEATURES: List[str] = [
+    "f_logit_raw",
+    "f_t_r15",
+    "f_t_r5",
+    "f_t_pur",
+    "f_t_dxy5",
+    "f_t_res5",
+]
+
+META_DIR_REGIME_FEATURES: List[str] = META_DIR_SIMPLE_FEATURES + [
+    "f_t_sg",
+    "f_pur_hsin",
+    "f_pur_hcos",
+    "f_r15_hsin",
+    "f_r15_hcos",
+    "f_pur_h2cos",
+    "f_r15_h2cos",
+    "f_pur_adx",
+    "f_r15_adx",
+]
+
 
 def _safe_float(val: Any) -> Optional[float]:
     if val is None:
@@ -191,6 +215,81 @@ def build_live_meta_feature_map(
     return feats
 
 
+def build_live_directional_meta_feature_map(
+    raw_p_up: float,
+    symbol: str,
+    macro_context: Optional[Dict[str, Any]],
+) -> Optional[Dict[str, float]]:
+    """
+    Extracts strictly antisymmetric (f(-x) = -f(x)) directional features from live
+    subsecond tick microstructure, 5s USD basket, SavGol velocity, and smooth UTC session
+    harmonics. Returns None when live subsecond telemetry is missing/stale.
+    """
+    if not macro_context or not isinstance(macro_context, dict):
+        return None
+
+    raw = macro_context.get("MacroContext") or macro_context.get("macro_context") or macro_context
+    if not isinstance(raw, dict):
+        return None
+
+    ticks_5s = _extract_field(raw, "SubsecTicks5s", "subsec_ticks_5s")
+    tick_age_ms = _extract_field(raw, "SubsecLastTickAgeMs", "subsec_last_tick_age_ms")
+    if ticks_5s is None or ticks_5s < 1.0:
+        return None
+    if tick_age_ms is None or tick_age_ms < 0.0 or tick_age_ms > 2000.0:
+        return None
+
+    usd_sign = _usd_sign_from_symbol(symbol)
+    p_c = min(max(float(raw_p_up), 0.05), 0.95)
+    logit_raw = math.log(p_c / (1.0 - p_c))
+
+    r15_v = _extract_field(raw, "SubsecRet1_5sBps", "subsec_ret_1_5s_bps")
+    r5_v = _extract_field(raw, "SubsecRet5sBps", "subsec_ret_5s_bps")
+    pur5_v = _extract_field(raw, "SubsecDirPurity5s", "subsec_purity_5s", "subsec_dir_purity_5s")
+    dxy5_v = _extract_field(raw, "DxyMomentum5sBps", "dxy_5s", "dxy_momentum_5s_bps")
+    sg_v = _extract_field(raw, "SavGolVelocityBps", "sg_vel_bps", "savgol_velocity_bps")
+    adx_v = _extract_field(raw, "Adx", "adx", "adx_at_signal")
+    hr_v = _extract_field(raw, "HourUtc", "hour_utc")
+
+    r15 = min(max(r15_v if r15_v is not None else 0.0, -10.0), 10.0)
+    r5 = min(max(r5_v if r5_v is not None else 0.0, -15.0), 15.0)
+    pur5 = min(max(pur5_v if pur5_v is not None else 0.0, -1.0), 1.0)
+    dxy5 = min(max(dxy5_v if dxy5_v is not None else 0.0, -10.0), 10.0) * usd_sign
+    sg_vel = min(max(sg_v if sg_v is not None else 0.0, -10.0), 10.0)
+
+    t_r15 = math.tanh(r15 / 0.6)
+    t_r5 = math.tanh(r5 / 1.2)
+    t_pur = math.tanh(pur5 / 0.7)
+    t_dxy5 = math.tanh(dxy5 / 0.6)
+    t_res5 = math.tanh((r5 - dxy5) / 1.2)
+    t_sg = math.tanh(sg_vel / 0.5)
+
+    hr_val = float(hr_v) if hr_v is not None else 12.0
+    hr_rad = 2.0 * math.pi * hr_val / 24.0
+    hr_sin = math.sin(hr_rad)
+    hr_cos = math.cos(hr_rad)
+    hr2_cos = math.cos(2.0 * hr_rad)
+    adx_hi = 1.0 if (adx_v is not None and adx_v > 25.0) else 0.0
+
+    return {
+        "f_logit_raw": logit_raw,
+        "f_t_r15": t_r15,
+        "f_t_r5": t_r5,
+        "f_t_pur": t_pur,
+        "f_t_dxy5": t_dxy5,
+        "f_t_res5": t_res5,
+        "f_t_sg": t_sg,
+        "f_pur_hsin": t_pur * hr_sin,
+        "f_pur_hcos": t_pur * hr_cos,
+        "f_r15_hsin": t_r15 * hr_sin,
+        "f_r15_hcos": t_r15 * hr_cos,
+        "f_pur_h2cos": t_pur * hr2_cos,
+        "f_r15_h2cos": t_r15 * hr2_cos,
+        "f_pur_adx": t_pur * adx_hi,
+        "f_r15_adx": t_r15 * adx_hi,
+    }
+
+
 class MetaCalibrator:
     """Thread-safe pure-NumPy second-stage confidence calibrator."""
 
@@ -234,6 +333,7 @@ class MetaCalibrator:
                 if not feats or not (len(feats) == len(coef) == len(meds) == len(mean) == len(scale)):
                     continue
                 self.intervals[iv] = {
+                    "mode": str(spec.get("mode", "confidence")),
                     "features": list(feats),
                     "coef": coef,
                     "intercept": float(spec.get("intercept", 0.0)),
@@ -267,6 +367,12 @@ class MetaCalibrator:
         spec = self.intervals.get(interval)
         if spec is None:
             return (float(base_ml_conf), False, {})
+
+        if spec.get("mode") == "directional":
+            _, p_out, applied, info = self.calibrate_directional(
+                interval, base_ml_conf, direction, symbol, macro_context
+            )
+            return (p_out, applied, info)
 
         feat_map = build_live_meta_feature_map(base_ml_conf, direction, symbol, macro_context)
         if feat_map is None:
@@ -307,3 +413,74 @@ class MetaCalibrator:
             "meta_top_driver": top_shift,
         }
         return (p_out, True, info)
+
+    def calibrate_directional(
+        self,
+        interval: str,
+        base_ml_conf: float,
+        direction: str,
+        symbol: str,
+        macro_context: Optional[Dict[str, Any]],
+        raw_p_up: Optional[float] = None,
+    ) -> Tuple[str, float, bool, Dict[str, Any]]:
+        """
+        Unified runtime entry point supporting both `confidence` mode (direction-preserving)
+        and strictly antisymmetric `directional` mode (joint direction + calibrated confidence
+        using live subsecond microstructure and session-regime interactions).
+        Returns `(out_direction, out_conf, was_applied, telemetry_info)`.
+        """
+        spec = self.intervals.get(interval)
+        if spec is None:
+            return (direction, float(base_ml_conf), False, {})
+
+        if spec.get("mode") != "directional":
+            p_out, applied, info = self.calibrate(interval, base_ml_conf, direction, symbol, macro_context)
+            return (direction, p_out, applied, info)
+
+        if direction not in ("BUY", "PUT"):
+            return (direction, float(base_ml_conf), False, {})
+
+        base_p_up = (
+            float(raw_p_up)
+            if (raw_p_up is not None and math.isfinite(float(raw_p_up)))
+            else (float(base_ml_conf) if direction == "BUY" else (1.0 - float(base_ml_conf)))
+        )
+        feat_map = build_live_directional_meta_feature_map(base_p_up, symbol, macro_context)
+        if feat_map is None:
+            return (direction, float(base_ml_conf), False, {})
+
+        feats: Sequence[str] = spec["features"]
+        x = np.empty(len(feats), dtype=np.float64)
+        for i, name in enumerate(feats):
+            v = feat_map.get(name, 0.0)
+            x[i] = v if math.isfinite(v) else 0.0
+
+        z = np.clip((x - spec["mean"]) / spec["scale"], -5.0, 5.0)
+        logit_val = float(np.dot(z, spec["coef"]) + spec["intercept"])
+        p_up_meta = _sigmoid_scalar(logit_val)
+
+        w = spec["blend_weight"]
+        p_up_out = w * p_up_meta + (1.0 - w) * base_p_up
+        out_dir = "BUY" if p_up_out >= 0.50 else "PUT"
+        raw_conf = p_up_out if out_dir == "BUY" else (1.0 - p_up_out)
+        p_out = float(min(max(raw_conf, spec["min_prob"]), spec["max_prob"]))
+
+        contribs = z * spec["coef"]
+        top_shift = None
+        best_abs = 0.0
+        for i, name in enumerate(feats):
+            if name == "f_logit_raw":
+                continue
+            if abs(contribs[i]) > best_abs:
+                best_abs = abs(contribs[i])
+                top_shift = f"{name}:{contribs[i]:+.2f}"
+
+        info = {
+            "meta_model": spec["model_name"],
+            "meta_mode": "directional",
+            "meta_raw_prob": round(float(p_up_meta), 4),
+            "meta_flipped": bool(out_dir != direction),
+            "meta_delta_pp": round((p_out - float(base_ml_conf)) * 100.0, 2),
+            "meta_top_driver": top_shift,
+        }
+        return (out_dir, p_out, True, info)

@@ -356,6 +356,9 @@ namespace ValutaBot.MiniApp
             InitializeAsync().GetAwaiter().GetResult();
         }
 
+        private static int GetRingBufferCapacity(string bufferKey)
+            => bufferKey.EndsWith(":s5", StringComparison.OrdinalIgnoreCase) ? 2000 : 400;
+
         public static async Task PrewarmRingBuffersAsync()
         {
             try
@@ -363,7 +366,7 @@ namespace ValutaBot.MiniApp
                 await using var conn = await ValutaBot.App.MiniApp.Data.DbConnectionFactory.OpenConnectionAsync();
                 
                 var records = (await Dapper.SqlMapper.QueryAsync(conn, new CommandDefinition(@"
-                    SELECT c.asset, c.interval, c.open_time as ""OpenTime"", c.open_price as ""Open"", c.high_price as ""High"", c.low_price as ""Low"", c.close_price as ""Close"", c.volume as ""Volume"", COALESCE(c.crowd_sentiment, 50.0) as ""CrowdSentiment""
+                    SELECT pairs.asset, pairs.interval, c.open_time as ""OpenTime"", c.open_price as ""Open"", c.high_price as ""High"", c.low_price as ""Low"", c.close_price as ""Close"", c.volume as ""Volume"", COALESCE(c.crowd_sentiment, 50.0) as ""CrowdSentiment""
                     FROM (
                         SELECT DISTINCT asset, interval 
                         FROM subminute_candles 
@@ -376,12 +379,12 @@ namespace ValutaBot.MiniApp
                         ORDER BY open_time DESC
                         LIMIT 250
                     ) c
-                    ORDER BY c.asset, c.interval, c.open_time ASC;", commandTimeout: 10))).ToList();
+                    ORDER BY pairs.asset, pairs.interval, c.open_time ASC;", commandTimeout: 10))).ToList();
 
                 int loaded = 0;
                 foreach (var g in records.GroupBy(r => $"{r.asset}:{r.interval}"))
                 {
-                    var ring = _ringBuffers.GetOrAdd(g.Key, _ => new CandleRingBuffer(400));
+                    var ring = _ringBuffers.GetOrAdd(g.Key, static k => new CandleRingBuffer(GetRingBufferCapacity(k)));
                     var candles = g.Select(r =>
                     {
                         string intervalStr = (string)r.interval;
@@ -949,11 +952,12 @@ namespace ValutaBot.MiniApp
 
                 dbCandles.Sort((a, b) => a.Timestamp.CompareTo(b.Timestamp));
 
-                // Warm up the 400-bar ring buffer with only the newest tail so future short queries stay in-memory
+                // Warm up the ring buffer with only the newest tail so future queries stay in-memory
                 if (dbCandles.Count > 0)
                 {
-                    var ringToWarm = _ringBuffers.GetOrAdd(cacheKey, _ => new CandleRingBuffer(400));
-                    int warmStart = Math.Max(0, dbCandles.Count - 400);
+                    int ringCap = GetRingBufferCapacity(cacheKey);
+                    var ringToWarm = _ringBuffers.GetOrAdd(cacheKey, static k => new CandleRingBuffer(GetRingBufferCapacity(k)));
+                    int warmStart = Math.Max(0, dbCandles.Count - ringCap);
                     ringToWarm.AddRange(dbCandles.Skip(warmStart));
                 }
 
@@ -1437,7 +1441,7 @@ namespace ValutaBot.MiniApp
             if (closedCandle != null && closedDbInterval != null)
             {
                 string bufferKey = $"{asset}:{closedDbInterval}";
-                var ring = _ringBuffers.GetOrAdd(bufferKey, _ => new CandleRingBuffer(400));
+                var ring = _ringBuffers.GetOrAdd(bufferKey, static k => new CandleRingBuffer(GetRingBufferCapacity(k)));
                 ring.Add(closedCandle);
                 _recentCandlesCache.TryRemove(bufferKey, out _);
             }

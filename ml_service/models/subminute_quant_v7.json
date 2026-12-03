@@ -1,6 +1,6 @@
 {
   "model_version": "neural_quant_v10",
-  "trained_at_utc": "2026-12-02T22:32:57.062761+00:00",
+  "trained_at_utc": "2026-12-03T23:10:18.261034+00:00",
   "core_features": [
     "r0",
     "body_signed",
@@ -1378,15 +1378,15 @@
     "1min": {
       "gate_pass": true,
       "w_hgb": 0.2,
-      "w_lgb": 0.3,
-      "w_nn": 0.15,
-      "w_hyb": 0.05,
-      "w_lr": 0.3,
-      "moe_active": false,
+      "w_lgb": 0.15,
+      "w_nn": 0.6,
+      "w_hyb": 0.0,
+      "w_lr": 0.05,
+      "moe_active": true,
       "nn_epochs": 4,
-      "hyb_epochs": 3,
-      "n_train": 537577,
-      "n_total_bars": 129300,
+      "hyb_epochs": 0,
+      "n_train": 539163,
+      "n_total_bars": 94785,
       "n_hgb_features": 113,
       "hgb_feature_indices": [
         0,
@@ -1600,93 +1600,66 @@
         111,
         112
       ],
-      "oof_auc": 0.5331,
-      "oof_accuracy": 0.5249,
-      "oof_buy_pct": 50.2,
-      "oof_top20_wr_nt": 54.71,
-      "oof_top10_wr_nt": 55.57,
-      "max_cal": 0.569,
-      "otc_rollover_n": 66827,
-      "otc_rollover_auc": 0.5007,
-      "otc_rollover_top20_wr_nt": 50.42,
+      "oof_auc": 0.5385,
+      "oof_accuracy": 0.5286,
+      "oof_buy_pct": 49.91,
+      "oof_top20_wr_nt": 55.48,
+      "oof_top10_wr_nt": 56.38,
+      "max_cal": 0.584,
+      "otc_rollover_n": 46374,
+      "otc_rollover_auc": 0.5013,
+      "otc_rollover_top20_wr_nt": 50.25,
       "otc_max_cal": 0.5,
       "tie_dampen_threshold": 0.4,
-      "parity_max_diff": 8.217967722989883e-08,
+      "parity_max_diff": 7.699396087357258e-08,
       "per_asset": {
         "AUDUSD": {
-          "n_oof": 10059,
-          "shrink_w": 0.668,
-          "oof_auc": 0.5253,
-          "oof_top20_wr_nt": 53.63,
-          "oof_top10_wr_nt": 51.99,
-          "max_cal": 0.537
+          "n_oof": 7350,
+          "shrink_w": 0.595,
+          "oof_auc": 0.533,
+          "oof_top20_wr_nt": 53.88,
+          "oof_top10_wr_nt": 53.61,
+          "max_cal": 0.555
         },
         "EURUSD": {
-          "n_oof": 10125,
-          "shrink_w": 0.669,
-          "oof_auc": 0.5427,
-          "oof_top20_wr_nt": 55.36,
-          "oof_top10_wr_nt": 56.47,
-          "max_cal": 0.5453
+          "n_oof": 7391,
+          "shrink_w": 0.596,
+          "oof_auc": 0.5547,
+          "oof_top20_wr_nt": 58.42,
+          "oof_top10_wr_nt": 59.86,
+          "max_cal": 0.5946
         },
         "GBPUSD": {
-          "n_oof": 10242,
-          "shrink_w": 0.672,
-          "oof_auc": 0.5403,
-          "oof_top20_wr_nt": 57.05,
-          "oof_top10_wr_nt": 58.44,
-          "max_cal": 0.561
+          "n_oof": 7563,
+          "shrink_w": 0.602,
+          "oof_auc": 0.5443,
+          "oof_top20_wr_nt": 56.25,
+          "oof_top10_wr_nt": 56.8,
+          "max_cal": 0.577
         },
         "USDCAD": {
-          "n_oof": 10264,
-          "shrink_w": 0.672,
-          "oof_auc": 0.5386,
-          "oof_top20_wr_nt": 54.85,
-          "oof_top10_wr_nt": 55.99,
-          "max_cal": 0.5556
+          "n_oof": 7521,
+          "shrink_w": 0.601,
+          "oof_auc": 0.5356,
+          "oof_top20_wr_nt": 55.15,
+          "oof_top10_wr_nt": 57.1,
+          "max_cal": 0.5726
         },
         "USDCHF": {
-          "n_oof": 10098,
-          "shrink_w": 0.669,
-          "oof_auc": 0.5298,
-          "oof_top20_wr_nt": 55.1,
-          "oof_top10_wr_nt": 56.34,
-          "max_cal": 0.5578
+          "n_oof": 7367,
+          "shrink_w": 0.596,
+          "oof_auc": 0.5398,
+          "oof_top20_wr_nt": 57.26,
+          "oof_top10_wr_nt": 56.58,
+          "max_cal": 0.5697
         },
         "USDJPY": {
-          "n_oof": 10466,
-          "shrink_w": 0.677,
-          "oof_auc": 0.5218,
-          "oof_top20_wr_nt": 52.58,
-          "oof_top10_wr_nt": 55.68,
-          "max_cal": 0.5484
-        }
-      },
-      "nov13_auc": 0.5146,
-      "nov13_candle_top20_wr_nt": 52.64,
-      "nov13_buy_pct": 50.68,
-      "nov13_real_outcomes": {
-        "matched": 8125,
-        "all": {
-          "n": 8125,
-          "w": 3970,
-          "t": 385,
-          "l": 3770,
-          "wr_nt": 51.29
-        },
-        "ge59": {
-          "n": 0,
-          "w": 0,
-          "t": 0,
-          "l": 0,
-          "wr_nt": 0.0
-        },
-        "top20": {
-          "n": 1694,
-          "w": 833,
-          "t": 95,
-          "l": 766,
-          "wr_nt": 52.1
+          "n_oof": 7641,
+          "shrink_w": 0.604,
+          "oof_auc": 0.5252,
+          "oof_top20_wr_nt": 52.98,
+          "oof_top10_wr_nt": 53.07,
+          "max_cal": 0.5492
         }
       }
     }
