@@ -37,6 +37,40 @@ public class ReferralFunnelE2ETests : IClassFixture<ValutaBotTestFactory>
     }
 
     [Fact]
+    public void DepositThreshold_DefaultsTo50UahEquivalentAndSupportsEnvOverride()
+    {
+        string? prevMin = Environment.GetEnvironmentVariable("MIN_DEPOSIT_USD");
+        string? prevDisp = Environment.GetEnvironmentVariable("MIN_DEPOSIT_DISPLAY");
+        try
+        {
+            Environment.SetEnvironmentVariable("MIN_DEPOSIT_USD", null);
+            Environment.SetEnvironmentVariable("MIN_DEPOSIT_DISPLAY", null);
+
+            Assert.Equal(1.20, TelegramBotService.GetMinDepositUsd(), precision: 2);
+            Assert.Equal("50 грн", TelegramBotService.GetMinDepositDisplay());
+
+            var below = new TelegramBotService.PocketRegistration { HasDeposited = true, DepositAmount = 0.50 };
+            var zero = new TelegramBotService.PocketRegistration { HasDeposited = true, DepositAmount = 0.0 };
+            var exact = new TelegramBotService.PocketRegistration { HasDeposited = true, DepositAmount = 1.20 };
+            var above = new TelegramBotService.PocketRegistration { HasDeposited = true, DepositAmount = 10.0 };
+
+            Assert.False(TelegramBotService.HasMetDepositThreshold(zero));
+            Assert.False(TelegramBotService.HasMetDepositThreshold(below));
+            Assert.True(TelegramBotService.HasMetDepositThreshold(exact));
+            Assert.True(TelegramBotService.HasMetDepositThreshold(above));
+
+            Environment.SetEnvironmentVariable("MIN_DEPOSIT_USD", "50");
+            Assert.False(TelegramBotService.HasMetDepositThreshold(above));
+            Assert.True(TelegramBotService.HasMetDepositThreshold(new TelegramBotService.PocketRegistration { HasDeposited = true, DepositAmount = 50.0 }));
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("MIN_DEPOSIT_USD", prevMin);
+            Environment.SetEnvironmentVariable("MIN_DEPOSIT_DISPLAY", prevDisp);
+        }
+    }
+
+    [Fact]
     public void BuildReferralUrl_UsesSignalCampaignJuf204AndAllSubIdMacros()
     {
         string? prevPromo = Environment.GetEnvironmentVariable("REFERRAL_PROMO_CODE");

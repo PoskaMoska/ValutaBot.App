@@ -47,7 +47,7 @@ public partial class TelegramBotService
                     return;
                 }
 
-                hasDeposited = reg.HasDeposited;
+                hasDeposited = HasMetDepositThreshold(reg);
                 reg.ChatId = chatId;
                 await ValutaBot.App.MiniApp.Data.Repositories.RegistrationRepository.SaveRegistrationAsync(reg);
             }
@@ -70,10 +70,11 @@ public partial class TelegramBotService
                         }
                     }
                 };
+                string minDisp = System.Net.WebUtility.HtmlEncode(GetMinDepositDisplay());
                 var payload = new 
                 { 
                     chat_id = chatId, 
-                    text = "❌ <b>Депозит пока не обнаружен.</b>\n\nПожалуйста, убедитесь, что вы пополнили баланс на брокерском счете Pocket Option. Если вы уже внесли депозит, брокеру может потребоваться 1-2 минуты для синхронизации данных. Попробуйте нажать кнопку еще раз.", 
+                    text = $"❌ <b>Депозит от {minDisp} пока не обнаружен.</b>\n\nПожалуйста, убедитесь, что вы пополнили баланс на брокерском счете Pocket Option минимум на <b>{minDisp}</b>. Если вы уже внесли депозит, брокеру может потребоваться 1-2 минуты для синхронизации данных. Попробуйте нажать кнопку еще раз.", 
                     parse_mode = "HTML", 
                     reply_markup = retryKeyboard 
                 };

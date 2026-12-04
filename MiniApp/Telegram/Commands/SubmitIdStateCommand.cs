@@ -37,7 +37,7 @@ namespace ValutaBot.App.MiniApp.Telegram.Commands
                     }
 
                     bool foundReg = reg != null && (reg.HasRegistered || reg.HasDeposited);
-                    bool hasDeposited = reg != null && reg.HasDeposited;
+                    bool hasDeposited = TelegramBotService.HasMetDepositThreshold(reg);
 
                     if (reg != null)
                     {
@@ -79,9 +79,10 @@ namespace ValutaBot.App.MiniApp.Telegram.Commands
                                             }
                                         }
                                     };
+                                    string minDisp = System.Net.WebUtility.HtmlEncode(TelegramBotService.GetMinDepositDisplay());
                                     await TelegramBotService.SendMessageWithKeyboard(token, chatId,
                                         $"🔒 <b>Пробный 3-дневный период для данного аккаунта Pocket Option (ID: {safePocketId}) уже завершён.</b>\n\n" +
-                                        "Чтобы продолжить пользоваться ботом и закрепить бессрочный доступ, пожалуйста, внесите депозит на ваш брокерский счёт и нажмите кнопку проверки ниже.",
+                                        $"Чтобы продолжить пользоваться ботом и закрепить бессрочный доступ, пожалуйста, пополните баланс вашего брокерского счёта минимум на <b>{minDisp}</b> и нажмите кнопку проверки ниже.",
                                         depositKeyboard);
                                 }
                             }

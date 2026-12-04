@@ -184,7 +184,7 @@ public partial class TelegramBotService : BackgroundService
             var reg = await ValutaBot.App.MiniApp.Data.Repositories.RegistrationRepository.GetRegistrationByChatIdAsync(chatId);
             if (reg != null && (reg.HasRegistered || reg.HasDeposited))
             {
-                if (reg.HasDeposited)
+                if (HasMetDepositThreshold(reg))
                 {
                     await ValutaBot.App.MiniApp.Data.Repositories.UserRepository.AddAllowedUserAsync(chatId);
                     isAllowed = true;

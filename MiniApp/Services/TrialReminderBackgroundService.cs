@@ -64,7 +64,7 @@ namespace ValutaBot.MiniApp.Services
             foreach (var reg in activeTrials)
             {
                 if (ct.IsCancellationRequested) break;
-                if (reg.HasDeposited || reg.ChatId <= 0 || !reg.TrialStartedAt.HasValue || !reg.TrialEndsAt.HasValue)
+                if (TelegramBotService.HasMetDepositThreshold(reg) || reg.ChatId <= 0 || !reg.TrialStartedAt.HasValue || !reg.TrialEndsAt.HasValue)
                     continue;
 
                 bool messageAttempted = false;
