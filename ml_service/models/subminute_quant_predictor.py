@@ -1217,28 +1217,42 @@ def _sigmoid_clip(z: np.ndarray | float) -> np.ndarray | float:
     return 1.0 / (1.0 + np.exp(-z_c))
 
 
+_FLAT_TREE_LIST_CACHE: Dict[Tuple[int, str], Tuple[float, List[int], List[int], List[float], List[int], List[int], List[int], List[int], List[float]]] = {}
+
+
 def eval_hgb_flat_single(arrays: Dict[str, np.ndarray], prefix: str, x: np.ndarray) -> float:
     """Evaluates a packed GBDT binary classifier on a single 1D feature vector in ~0.05ms."""
-    raw = float(arrays[f"{prefix}_baseline"][0])
-    roots = arrays[f"{prefix}_roots"]
-    fidx = arrays[f"{prefix}_fidx"]
-    thresh = arrays[f"{prefix}_thresh"]
-    mleft = arrays[f"{prefix}_mleft"]
-    left = arrays[f"{prefix}_left"]
-    right = arrays[f"{prefix}_right"]
-    leaf = arrays[f"{prefix}_leaf"]
-    val = arrays[f"{prefix}_val"]
+    cache_key = (id(arrays), prefix)
+    cached = _FLAT_TREE_LIST_CACHE.get(cache_key)
+    if cached is None or len(_FLAT_TREE_LIST_CACHE) > 256:
+        if len(_FLAT_TREE_LIST_CACHE) > 256:
+            _FLAT_TREE_LIST_CACHE.clear()
+        cached = (
+            float(arrays[f"{prefix}_baseline"][0]),
+            arrays[f"{prefix}_roots"].tolist(),
+            arrays[f"{prefix}_fidx"].tolist(),
+            arrays[f"{prefix}_thresh"].tolist(),
+            arrays[f"{prefix}_mleft"].tolist(),
+            arrays[f"{prefix}_left"].tolist(),
+            arrays[f"{prefix}_right"].tolist(),
+            arrays[f"{prefix}_leaf"].tolist(),
+            arrays[f"{prefix}_val"].tolist(),
+        )
+        _FLAT_TREE_LIST_CACHE[cache_key] = cached
 
-    for ni in roots:
-        cur = int(ni)
+    raw, roots, fidx, thresh, mleft, left, right, leaf, val = cached
+    xl = x.tolist() if hasattr(x, "tolist") else list(x)
+
+    for cur in roots:
         while leaf[cur] == 0:
-            v = float(x[int(fidx[cur])])
-            if math.isnan(v):
-                go_l = mleft[cur] != 0
+            v = xl[fidx[cur]]
+            if v != v:  # NaN check without math.isnan lookup overhead
+                cur = left[cur] if mleft[cur] else right[cur]
+            elif v <= thresh[cur]:
+                cur = left[cur]
             else:
-                go_l = v <= float(thresh[cur])
-            cur = int(left[cur] if go_l else right[cur])
-        raw += float(val[cur])
+                cur = right[cur]
+        raw += val[cur]
     return float(_sigmoid_clip(raw))
 
 
@@ -1872,6 +1886,7 @@ class SubminuteQuantPredictor:
                         symbol,
                         macro_context,
                         raw_p_up=raw_uncapped_prob,
+                        expert_agreement=expert_agreement,
                     )
                     if m_applied:
                         is_buy = m_dir == "BUY"

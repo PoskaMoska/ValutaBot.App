@@ -1,17 +1,19 @@
 """
-Train & Validate Confidence 2.0 Meta-Calibrator (`meta_calibrator_v1.json`)
-===========================================================================
-Trains a compact, smooth, strictly causal L2-regularized piecewise-logit
-meta-calibrator per timeframe on live Pocket Option FX `trade_outcomes`
-(`is_otc = false`, Mon-Fri 00:00-20:59 UTC, `neural_quant_v9`/`v10`+).
+Train & Validate Confidence 3.0 Market-Regime Meta-Calibrator
+=============================================================
+Trains smooth, strictly causal second-stage calibrators per timeframe on live
+Pocket Option FX outcomes (`trade_outcomes`, clean weekday FX only):
+- Confidence mode (`rich22` / `full17` / `core7`, LR or LR+GBDT blend)
+- Strictly antisymmetric Directional mode (`full25` / `hybrid29`, LR, Antisymmetric GBDT,
+  or 50/50 LR+GBDT blend) with calm-regime gating (`ADX >= 32`, US open shock `13-14z`,
+  epistemic `expert_agreement < 1`, JPY microstructure flag, smooth UTC harmonics).
 
 Validation protocol:
 - Strict chronological 5-fold expanding-window walk-forward with 15-minute embargo.
-- Automatic per-TF selection between compact `core7` and `full17` feature sets +
-  L2 strength `C` + shrinkage blend weight strictly by out-of-sample Log-Loss & AUC.
-- Strict Quality Gate per timeframe: only sets `gate_pass = true` when OOS Log-Loss,
-  AUC, and calibration genuinely improve over the base ML confidence.
-- End-to-end runtime parity check against pure-NumPy `MetaCalibrator.calibrate`.
+- Strict Quality Gate per timeframe + automatic model selection purely by OOS Log-Loss,
+  AUC, Top-10% sharpness, and ECE calibration error.
+- Packs winning LightGBM models into pure-NumPy flat trees (`meta_calibrator_v3_trees.npz`)
+  with exact runtime parity check (`max_diff < 1e-6`) against `MetaCalibrator`.
 """
 
 from __future__ import annotations
@@ -25,6 +27,7 @@ import warnings
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
+import lightgbm as lgb
 import numpy as np
 import pandas as pd
 from sklearn.linear_model import LogisticRegression
@@ -37,11 +40,16 @@ if SCRIPT_DIR not in sys.path:
 
 from models.meta_calibrator import (  # noqa: E402
     DEFAULT_META_CAL_PATH,
+    DEFAULT_META_TREES_PATH,
     META_CAL_ALL_FEATURES,
     META_CAL_CORE_FEATURES,
-    META_DIR_REGIME_FEATURES,
-    META_DIR_SIMPLE_FEATURES,
+    META_CAL_RICH_FEATURES,
+    META_DIR_CALM14_SIGNED,
+    META_DIR_FULL25_FEATURES,
+    META_DIR_HYBRID18_SIGNED,
+    META_DIR_HYBRID29_FEATURES,
     MetaCalibrator,
+    eval_meta_tree_single,
 )
 from models.subminute_quant_predictor import normalize_interval  # noqa: E402
 
@@ -73,7 +81,8 @@ SELECT
     (ml_telemetry->>'subsec_ret_1_5s_bps')::float AS subsec_ret_1_5s_bps,
     (ml_telemetry->>'subsec_last_tick_age_ms')::float AS subsec_last_tick_age_ms,
     (ml_telemetry->>'dxy_5s')::float AS dxy_5s,
-    (ml_telemetry->>'sg_vel_bps')::float AS sg_vel_bps
+    (ml_telemetry->>'sg_vel_bps')::float AS sg_vel_bps,
+    (ml_telemetry->>'expert_agreement')::float AS expert_agreement
 FROM trade_outcomes
 WHERE is_otc = false
   AND EXTRACT(DOW FROM created_at AT TIME ZONE 'UTC') BETWEEN 1 AND 5
@@ -85,6 +94,42 @@ WHERE is_otc = false
   AND direction IN ('BUY', 'PUT', 'SHADOW_BUY', 'SHADOW_PUT')
 ORDER BY created_at ASC
 """
+
+
+def pack_lgb_for_meta_npz(model: lgb.LGBMClassifier, prefix: str) -> Dict[str, np.ndarray]:
+    """Packs binary LightGBM trees into exact flat NumPy node arrays evaluated by `eval_meta_tree_single`."""
+    dump = model.booster_.dump_model()
+    roots: List[int] = []
+    nodes_raw: List[List[Any]] = []
+
+    def add_node(node: Dict[str, Any]) -> int:
+        idx = len(nodes_raw)
+        if "leaf_value" in node:
+            nodes_raw.append([0, 0.0, 0, 0, 0, 1, float(node["leaf_value"])])
+            return idx
+        nodes_raw.append([0, 0.0, 0, 0, 0, 0, 0.0])
+        l_idx = add_node(node["left_child"])
+        r_idx = add_node(node["right_child"])
+        mt = node.get("missing_type", "None")
+        thr = float(node["threshold"])
+        ml = (1 if node.get("default_left", True) else 0) if mt == "NaN" else (1 if (0.0 <= thr) else 0)
+        nodes_raw[idx] = [int(node["split_feature"]), thr, ml, l_idx, r_idx, 0, 0.0]
+        return idx
+
+    for ti in dump["tree_info"]:
+        roots.append(add_node(ti["tree_structure"]))
+
+    return {
+        f"{prefix}_base": np.array([0.0], dtype=np.float64),
+        f"{prefix}_roots": np.array(roots, dtype=np.int32),
+        f"{prefix}_f_idx": np.array([r[0] for r in nodes_raw], dtype=np.int16),
+        f"{prefix}_thresh": np.array([r[1] for r in nodes_raw], dtype=np.float64),
+        f"{prefix}_miss_left": np.array([r[2] for r in nodes_raw], dtype=np.uint8),
+        f"{prefix}_left": np.array([r[3] for r in nodes_raw], dtype=np.int32),
+        f"{prefix}_right": np.array([r[4] for r in nodes_raw], dtype=np.int32),
+        f"{prefix}_is_leaf": np.array([r[5] for r in nodes_raw], dtype=np.uint8),
+        f"{prefix}_val": np.array([r[6] for r in nodes_raw], dtype=np.float64),
+    }
 
 
 def compute_ece(y_true: np.ndarray, y_prob: np.ndarray, n_bins: int = 10) -> float:
@@ -102,10 +147,11 @@ def compute_ece(y_true: np.ndarray, y_prob: np.ndarray, n_bins: int = 10) -> flo
 
 
 def build_training_features(df: pd.DataFrame) -> Tuple[pd.DataFrame, np.ndarray, np.ndarray]:
-    """Builds strictly causal feature matrix matching `build_live_meta_feature_map` 1:1."""
+    """Builds strictly causal confidence-mode feature matrix matching `build_live_meta_feature_map` 1:1."""
     clean_dir = df["direction"].str.replace("SHADOW_", "", regex=False)
     dir_sign = np.where(clean_dir == "BUY", 1.0, -1.0)
-    usd_sign = np.where(df["asset"].str.startswith("USD"), 1.0, -1.0)
+    usd_sign = np.where(df["asset"].str.upper().str.startswith("USD"), 1.0, -1.0)
+    is_jpy = df["asset"].str.upper().str.contains("JPY").astype(float).values
 
     mlp = df["ml_prob"].astype(float).values
     mlp = np.where(mlp > 1.5, mlp / 100.0, mlp)
@@ -131,12 +177,16 @@ def build_training_features(df: pd.DataFrame) -> Tuple[pd.DataFrame, np.ndarray,
     hr_rad = 2.0 * np.pi * hr / 24.0
     hr_int = np.round(hr).astype(int) % 24
     is_london = ((hr_int >= 7) & (hr_int < 13)).astype(float)
+    is_us_shock = ((hr_int >= 13) & (hr_int <= 14)).astype(float)
 
     ta = df["ta_score"].astype(float).values
     ta_al = np.clip(np.where(np.isfinite(ta), ta, 0.0), -1.0, 1.0) * dir_sign
 
-    adx = df["adx_at_signal"].astype(float).values
-    adx_flat = np.where(np.isfinite(adx) & (adx < 15.0), 1.0, 0.0)
+    adx_raw = df["adx_at_signal"].astype(float).values
+    adx_flat = np.where(np.isfinite(adx_raw) & (adx_raw < 15.0), 1.0, 0.0)
+    adx_val = np.clip(np.where(np.isfinite(adx_raw), adx_raw, 20.0), 0.0, 80.0)
+    adx_norm = (adx_val - 20.0) / 15.0
+    is_strong_trend = (adx_val >= 32.0).astype(float)
 
     ent = df["price_entropy"].astype(float).values
     ent_clip = np.where(np.isfinite(ent), np.clip(ent, 0.0, 3.0), np.nan)
@@ -148,6 +198,9 @@ def build_training_features(df: pd.DataFrame) -> Tuple[pd.DataFrame, np.ndarray,
     ticks_clip = np.where(np.isfinite(ticks), np.clip(ticks, 0.0, 60.0), np.nan)
 
     pur_abs = np.where(np.isfinite(purity), np.abs(purity), np.nan)
+
+    exp_ag = df["expert_agreement"].astype(float).values if "expert_agreement" in df.columns else np.full(len(df), np.nan)
+    exp_split = np.where(np.isfinite(exp_ag) & (exp_ag < 0.99), 1.0, 0.0)
 
     F = pd.DataFrame(
         {
@@ -163,11 +216,16 @@ def build_training_features(df: pd.DataFrame) -> Tuple[pd.DataFrame, np.ndarray,
             "dxy_5s_aligned": dxy5_al,
             "price_pos_aligned": ppos_al,
             "adx_flat_flag": adx_flat,
+            "adx_norm": adx_norm,
+            "is_strong_trend": is_strong_trend,
             "price_entropy": ent_clip,
             "hr_sin": np.sin(hr_rad),
             "hr_cos": np.cos(hr_rad),
             "is_london_sess": is_london,
+            "is_us_shock": is_us_shock,
+            "is_jpy": is_jpy,
             "ta_aligned": ta_al,
+            "exp_split": exp_split,
         },
         index=df.index,
     )
@@ -176,25 +234,39 @@ def build_training_features(df: pd.DataFrame) -> Tuple[pd.DataFrame, np.ndarray,
 
 
 def build_directional_training_features(df: pd.DataFrame) -> Tuple[pd.DataFrame, np.ndarray, np.ndarray, np.ndarray]:
-    """
-    Builds strictly antisymmetric (f(-x) = -f(x)) directional features matching
-    `build_live_directional_meta_feature_map` 1:1.
-    Returns `(F_dir, raw_p_up, y_up, decided_mask)`.
-    """
+    """Builds directional + regime features matching `build_live_directional_meta_feature_map` 1:1."""
     usd_sign = np.where(df["asset"].str.upper().str.startswith("USD"), 1.0, -1.0)
+    is_jpy = df["asset"].str.upper().str.contains("JPY").astype(float).values
+
     raw_p = df["raw_uncapped_prob"].astype(float).values
     raw_p = np.where(raw_p > 1.5, raw_p / 100.0, raw_p)
-    raw_p = np.where(np.isfinite(raw_p), raw_p, 0.5)
-    raw_p = np.clip(raw_p, 0.05, 0.95)
+    raw_p = np.clip(np.where(np.isfinite(raw_p), raw_p, 0.5), 0.05, 0.95)
     logit_raw = np.log(raw_p / (1.0 - raw_p))
 
-    r15 = np.clip(np.where(np.isfinite(df["subsec_ret_1_5s_bps"].astype(float).values), df["subsec_ret_1_5s_bps"].astype(float).values, 0.0), -10.0, 10.0)
-    r5 = np.clip(np.where(np.isfinite(df["subsec_ret_5s_bps"].astype(float).values), df["subsec_ret_5s_bps"].astype(float).values, 0.0), -15.0, 15.0)
-    pur5 = np.clip(np.where(np.isfinite(df["subsec_purity_5s"].astype(float).values), df["subsec_purity_5s"].astype(float).values, 0.0), -1.0, 1.0)
-    dxy5_raw = df["dxy_5s"].astype(float).values
-    dxy5 = np.clip(np.where(np.isfinite(dxy5_raw), dxy5_raw, 0.0), -10.0, 10.0) * usd_sign
-    sg_raw = df["sg_vel_bps"].astype(float).values if "sg_vel_bps" in df.columns else np.zeros(len(df))
-    sg_vel = np.clip(np.where(np.isfinite(sg_raw), sg_raw, 0.0), -10.0, 10.0)
+    r15_a = df["subsec_ret_1_5s_bps"].astype(float).values
+    r5_a = df["subsec_ret_5s_bps"].astype(float).values
+    pur_a = df["subsec_purity_5s"].astype(float).values
+    dxy_a = df["dxy_5s"].astype(float).values
+    sg_a = df["sg_vel_bps"].astype(float).values if "sg_vel_bps" in df.columns else np.zeros(len(df))
+    ta_a = df["ta_score"].astype(float).values
+    ppos_a = df["price_position_pct"].astype(float).values
+    adx_a = df["adx_at_signal"].astype(float).values
+    ent_a = df["price_entropy"].astype(float).values
+    ticks_a = df["subsec_ticks_5s"].astype(float).values
+    exp_a = df["expert_agreement"].astype(float).values if "expert_agreement" in df.columns else np.full(len(df), np.nan)
+
+    r15 = np.clip(np.where(np.isfinite(r15_a), r15_a, 0.0), -10.0, 10.0)
+    r5 = np.clip(np.where(np.isfinite(r5_a), r5_a, 0.0), -15.0, 15.0)
+    pur5 = np.clip(np.where(np.isfinite(pur_a), pur_a, 0.0), -1.0, 1.0)
+    dxy5 = np.clip(np.where(np.isfinite(dxy_a), dxy_a, 0.0), -10.0, 10.0) * usd_sign
+    sg_vel = np.clip(np.where(np.isfinite(sg_a), sg_a, 0.0), -10.0, 10.0)
+    ta_val = np.clip(np.where(np.isfinite(ta_a), ta_a, 0.0), -1.0, 1.0)
+    ppos_c = np.clip(np.where(np.isfinite(ppos_a), ppos_a, 0.5), 0.0, 1.0) - 0.5
+    adx_val = np.clip(np.where(np.isfinite(adx_a), adx_a, 20.0), 0.0, 80.0)
+    adx_norm = (adx_val - 20.0) / 15.0
+    is_strong_trend = (adx_val >= 32.0).astype(float)
+    ent_val = np.clip(np.where(np.isfinite(ent_a), ent_a, 1.0), 0.0, 3.0)
+    ticks_val = np.clip(np.where(np.isfinite(ticks_a), ticks_a, 9.0), 0.0, 60.0)
 
     t_r15 = np.tanh(r15 / 0.6)
     t_r5 = np.tanh(r5 / 1.2)
@@ -204,31 +276,50 @@ def build_directional_training_features(df: pd.DataFrame) -> Tuple[pd.DataFrame,
     t_sg = np.tanh(sg_vel / 0.5)
 
     hr = df["hour_utc"].fillna(df["created_at"].dt.hour).astype(float).values
+    hr_int = np.round(hr).astype(int) % 24
     hr_rad = 2.0 * np.pi * hr / 24.0
     hr_sin = np.sin(hr_rad)
     hr_cos = np.cos(hr_rad)
     hr2_cos = np.cos(2.0 * hr_rad)
+    is_asia = ((hr_int >= 0) & (hr_int <= 6)).astype(float)
+    is_london = ((hr_int >= 7) & (hr_int <= 12)).astype(float)
+    is_us_shock = ((hr_int >= 13) & (hr_int <= 14)).astype(float)
+    exp_split = np.where(np.isfinite(exp_a) & (exp_a < 0.99), 1.0, 0.0)
 
-    adx = df["adx_at_signal"].astype(float).values
-    adx_hi = np.where(np.isfinite(adx) & (adx > 25.0), 1.0, 0.0)
+    calm_gate = np.clip(1.0 - 0.45 * is_strong_trend - 0.45 * is_us_shock - 0.25 * exp_split, 0.15, 1.0)
 
     F_dir = pd.DataFrame(
         {
-            "f_logit_raw": logit_raw,
-            "f_t_r15": t_r15,
-            "f_t_r5": t_r5,
-            "f_t_pur": t_pur,
-            "f_t_dxy5": t_dxy5,
-            "f_t_res5": t_res5,
-            "f_t_sg": t_sg,
-            "f_pur_hsin": t_pur * hr_sin,
-            "f_pur_hcos": t_pur * hr_cos,
-            "f_r15_hsin": t_r15 * hr_sin,
-            "f_r15_hcos": t_r15 * hr_cos,
-            "f_pur_h2cos": t_pur * hr2_cos,
-            "f_r15_h2cos": t_r15 * hr2_cos,
-            "f_pur_adx": t_pur * adx_hi,
-            "f_r15_adx": t_r15 * adx_hi,
+            "logit_raw": logit_raw,
+            "t_r15": t_r15,
+            "t_r5": t_r5,
+            "t_pur": t_pur,
+            "t_dxy5": t_dxy5,
+            "t_res5": t_res5,
+            "t_sg": t_sg,
+            "ta": ta_val,
+            "ppos_c": ppos_c,
+            "t_r15_hsin": t_r15 * hr_sin * calm_gate,
+            "t_r15_hcos": t_r15 * hr_cos * calm_gate,
+            "t_pur_hsin": t_pur * hr_sin * calm_gate,
+            "t_pur_hcos": t_pur * hr_cos * calm_gate,
+            "t_pur_h2cos": t_pur * hr2_cos * calm_gate,
+            "t_pur_calm": t_pur * calm_gate,
+            "t_r15_calm": t_r15 * calm_gate,
+            "t_pur_asia": t_pur * is_asia * (1.0 - is_strong_trend),
+            "t_pur_us_shock": t_pur * is_us_shock,
+            "t_pur_jpy": t_pur * is_jpy,
+            "adx_norm": adx_norm,
+            "is_strong_trend": is_strong_trend,
+            "ent": ent_val,
+            "hr_sin": hr_sin,
+            "hr_cos": hr_cos,
+            "is_asia": is_asia,
+            "is_london": is_london,
+            "is_us_shock": is_us_shock,
+            "is_jpy": is_jpy,
+            "exp_split": exp_split,
+            "ticks5": ticks_val,
         },
         index=df.index,
     )
@@ -239,85 +330,33 @@ def build_directional_training_features(df: pd.DataFrame) -> Tuple[pd.DataFrame,
     return F_dir, raw_p, y_up, decided
 
 
-def eval_directional_walk_forward(
+def _make_meta_lgb(seed: int = 42, n_estimators: int = 180) -> lgb.LGBMClassifier:
+    return lgb.LGBMClassifier(
+        n_estimators=n_estimators,
+        learning_rate=0.02,
+        num_leaves=11,
+        max_depth=3,
+        min_child_samples=160,
+        subsample=0.8,
+        subsample_freq=1,
+        colsample_bytree=0.70,
+        reg_alpha=4.0,
+        reg_lambda=20.0,
+        random_state=seed,
+        n_jobs=6,
+        verbose=-1,
+    )
+
+
+def eval_conf_walk_forward(
     ts: np.ndarray,
-    X_raw: np.ndarray,
-    raw_p_up: np.ndarray,
-    y_up: np.ndarray,
-    c_reg: float,
-    blend_w: float,
-    min_prob: float = 0.50,
-    max_prob: float = 0.70,
-    n_folds: int = 5,
-    embargo_min: int = 15,
-) -> Tuple[np.ndarray, np.ndarray]:
-    """Chronological 5-fold expanding walk-forward for strictly antisymmetric directional meta-model."""
-    n = len(y_up)
-    start_test = int(n * 0.35)
-    fold_edges = np.linspace(start_test, n, n_folds + 1, dtype=int)
-    embargo_ns = np.timedelta64(embargo_min, "m")
-    oof_p_up = np.full(n, np.nan, dtype=np.float64)
-
-    for f in range(n_folds):
-        te_s, te_e = int(fold_edges[f]), int(fold_edges[f + 1])
-        if te_e <= te_s:
-            continue
-        t_start = ts[te_s]
-        tr_mask = (np.arange(n) < te_s) & (ts <= (t_start - embargo_ns))
-        if int(tr_mask.sum()) < 400:
-            continue
-
-        X_tr = np.where(np.isfinite(X_raw[tr_mask]), X_raw[tr_mask], 0.0)
-        y_tr = y_up[tr_mask]
-        X_te = np.where(np.isfinite(X_raw[te_s:te_e]), X_raw[te_s:te_e], 0.0)
-
-        X_aug = np.vstack([X_tr, -X_tr])
-        y_aug = np.concatenate([y_tr, 1 - y_tr])
-        scaler = StandardScaler(with_mean=False)
-        X_aug_s = np.clip(scaler.fit_transform(X_aug), -5.0, 5.0)
-        X_te_s = np.clip(scaler.transform(X_te), -5.0, 5.0)
-
-        clf = LogisticRegression(C=c_reg, fit_intercept=False, max_iter=500)
-        clf.fit(X_aug_s, y_aug)
-        p_up_m = clf.predict_proba(X_te_s)[:, 1]
-        p_up_b = blend_w * p_up_m + (1.0 - blend_w) * raw_p_up[te_s:te_e]
-        # Respect symmetric confidence cap [min_prob, max_prob] around 0.50
-        p_up_out = np.where(
-            p_up_b >= 0.50,
-            np.clip(p_up_b, min_prob, max_prob),
-            1.0 - np.clip(1.0 - p_up_b, min_prob, max_prob),
-        )
-        oof_p_up[te_s:te_e] = p_up_out
-
-    valid = np.isfinite(oof_p_up)
-    return oof_p_up, valid
-
-
-def fit_final_directional_lr(X_raw: np.ndarray, y_up: np.ndarray, c_reg: float) -> Dict[str, Any]:
-    X_imp = np.where(np.isfinite(X_raw), X_raw, 0.0)
-    X_aug = np.vstack([X_imp, -X_imp])
-    y_aug = np.concatenate([y_up, 1 - y_up])
-    scaler = StandardScaler(with_mean=False)
-    X_s = np.clip(scaler.fit_transform(X_aug), -5.0, 5.0)
-    clf = LogisticRegression(C=c_reg, fit_intercept=False, max_iter=500)
-    clf.fit(X_s, y_aug)
-    n_f = X_raw.shape[1]
-    return {
-        "medians": [0.0] * n_f,
-        "mean": [0.0] * n_f,
-        "scale": [round(float(v), 6) for v in scaler.scale_],
-        "coef": [round(float(v), 6) for v in clf.coef_[0]],
-        "intercept": 0.0,
-    }
-
-
-def eval_walk_forward(
-    ts: np.ndarray,
-    X_raw: np.ndarray,
+    X_lr_raw: np.ndarray,
+    X_tree_raw: Optional[np.ndarray],
     base_conf: np.ndarray,
     y: np.ndarray,
     c_reg: float,
     blend_w: float,
+    tree_w: float = 0.0,
     min_prob: float = 0.50,
     max_prob: float = 0.78,
     n_folds: int = 5,
@@ -338,9 +377,9 @@ def eval_walk_forward(
         if int(tr_mask.sum()) < 400:
             continue
 
-        X_tr_r = X_raw[tr_mask]
+        X_tr_r = X_lr_raw[tr_mask]
         y_tr = y[tr_mask]
-        X_te_r = X_raw[te_s:te_e]
+        X_te_r = X_lr_raw[te_s:te_e]
 
         meds = np.nanmedian(X_tr_r, axis=0)
         meds = np.where(np.isfinite(meds), meds, 0.0)
@@ -350,35 +389,111 @@ def eval_walk_forward(
         scaler = StandardScaler()
         X_tr_s = np.clip(scaler.fit_transform(X_tr), -5.0, 5.0)
         X_te_s = np.clip(scaler.transform(X_te), -5.0, 5.0)
+        clf = LogisticRegression(C=c_reg, max_iter=500).fit(X_tr_s, y_tr)
+        p_meta = clf.predict_proba(X_te_s)[:, 1]
 
-        clf = LogisticRegression(C=c_reg, max_iter=500)
-        clf.fit(X_tr_s, y_tr)
-        p_raw = clf.predict_proba(X_te_s)[:, 1]
-        p_out = np.clip(blend_w * p_raw + (1.0 - blend_w) * base_conf[te_s:te_e], min_prob, max_prob)
-        oof_p[te_s:te_e] = p_out
+        if tree_w > 0.0 and X_tree_raw is not None:
+            t_clf = _make_meta_lgb(seed=42 + f, n_estimators=160)
+            t_clf.fit(X_tree_raw[tr_mask], y_tr)
+            p_tree = t_clf.predict_proba(X_tree_raw[te_s:te_e])[:, 1]
+            p_meta = tree_w * p_tree + (1.0 - tree_w) * p_meta
 
-    valid = np.isfinite(oof_p)
-    return oof_p, valid
+        oof_p[te_s:te_e] = np.clip(blend_w * p_meta + (1.0 - blend_w) * base_conf[te_s:te_e], min_prob, max_prob)
+
+    return oof_p, np.isfinite(oof_p)
 
 
-def fit_final_lr(
-    X_raw: np.ndarray,
-    y: np.ndarray,
+def eval_dir_walk_forward(
+    ts: np.ndarray,
+    X_lr_raw: np.ndarray,
+    X_tree_raw: np.ndarray,
+    signed_mask: np.ndarray,
+    raw_p_up: np.ndarray,
+    y_up: np.ndarray,
     c_reg: float,
-) -> Dict[str, Any]:
+    blend_w: float,
+    tree_w: float,
+    min_prob: float = 0.50,
+    max_prob: float = 0.68,
+    n_folds: int = 5,
+    embargo_min: int = 15,
+) -> Tuple[np.ndarray, np.ndarray]:
+    n = len(y_up)
+    start_test = int(n * 0.35)
+    fold_edges = np.linspace(start_test, n, n_folds + 1, dtype=int)
+    embargo_ns = np.timedelta64(embargo_min, "m")
+    oof_p_up = np.full(n, np.nan, dtype=np.float64)
+
+    X_tree_mir = np.where(signed_mask[None, :], -X_tree_raw, X_tree_raw)
+
+    for f in range(n_folds):
+        te_s, te_e = int(fold_edges[f]), int(fold_edges[f + 1])
+        if te_e <= te_s:
+            continue
+        t_start = ts[te_s]
+        tr_mask = (np.arange(n) < te_s) & (ts <= (t_start - embargo_ns))
+        if int(tr_mask.sum()) < 400:
+            continue
+
+        y_tr = y_up[tr_mask]
+        y_aug = np.concatenate([y_tr, 1 - y_tr])
+
+        p_up_lr = raw_p_up[te_s:te_e]
+        if tree_w < 1.0:
+            X_tr_l = np.where(np.isfinite(X_lr_raw[tr_mask]), X_lr_raw[tr_mask], 0.0)
+            X_te_l = np.where(np.isfinite(X_lr_raw[te_s:te_e]), X_lr_raw[te_s:te_e], 0.0)
+            sc = StandardScaler(with_mean=False)
+            X_aug_s = np.clip(sc.fit_transform(np.vstack([X_tr_l, -X_tr_l])), -5.0, 5.0)
+            lr = LogisticRegression(C=c_reg, fit_intercept=False, max_iter=500).fit(X_aug_s, y_aug)
+            p_up_lr = lr.predict_proba(np.clip(sc.transform(X_te_l), -5.0, 5.0))[:, 1]
+
+        p_up_tree = p_up_lr
+        if tree_w > 0.0:
+            t_clf = _make_meta_lgb(seed=42 + f, n_estimators=200)
+            t_clf.fit(np.vstack([X_tree_raw[tr_mask], X_tree_mir[tr_mask]]), y_aug)
+            p1 = t_clf.predict_proba(X_tree_raw[te_s:te_e])[:, 1]
+            p2 = 1.0 - t_clf.predict_proba(X_tree_mir[te_s:te_e])[:, 1]
+            p_up_tree = 0.5 * (p1 + p2)
+
+        p_up_m = tree_w * p_up_tree + (1.0 - tree_w) * p_up_lr
+        p_up_b = blend_w * p_up_m + (1.0 - blend_w) * raw_p_up[te_s:te_e]
+        oof_p_up[te_s:te_e] = np.where(
+            p_up_b >= 0.50,
+            np.clip(p_up_b, min_prob, max_prob),
+            1.0 - np.clip(1.0 - p_up_b, min_prob, max_prob),
+        )
+
+    return oof_p_up, np.isfinite(oof_p_up)
+
+
+def fit_final_conf_lr(X_raw: np.ndarray, y: np.ndarray, c_reg: float) -> Dict[str, Any]:
     meds = np.nanmedian(X_raw, axis=0)
     meds = np.where(np.isfinite(meds), meds, 0.0)
     X_imp = np.where(np.isfinite(X_raw), X_raw, meds)
     scaler = StandardScaler()
     X_s = np.clip(scaler.fit_transform(X_imp), -5.0, 5.0)
-    clf = LogisticRegression(C=c_reg, max_iter=500)
-    clf.fit(X_s, y)
+    clf = LogisticRegression(C=c_reg, max_iter=500).fit(X_s, y)
     return {
         "medians": [round(float(v), 6) for v in meds],
         "mean": [round(float(v), 6) for v in scaler.mean_],
         "scale": [round(float(v), 6) for v in scaler.scale_],
         "coef": [round(float(v), 6) for v in clf.coef_[0]],
         "intercept": round(float(clf.intercept_[0]), 6),
+    }
+
+
+def fit_final_dir_lr(X_raw: np.ndarray, y_up: np.ndarray, c_reg: float) -> Dict[str, Any]:
+    X_imp = np.where(np.isfinite(X_raw), X_raw, 0.0)
+    sc = StandardScaler(with_mean=False)
+    X_s = np.clip(sc.fit_transform(np.vstack([X_imp, -X_imp])), -5.0, 5.0)
+    clf = LogisticRegression(C=c_reg, fit_intercept=False, max_iter=500).fit(X_s, np.concatenate([y_up, 1 - y_up]))
+    n_f = X_raw.shape[1]
+    return {
+        "medians": [0.0] * n_f,
+        "mean": [0.0] * n_f,
+        "scale": [round(float(v), 6) for v in sc.scale_],
+        "coef": [round(float(v), 6) for v in clf.coef_[0]],
+        "intercept": 0.0,
     }
 
 
@@ -397,7 +512,6 @@ def load_outcomes(dsn: Optional[str], parquet_path: Optional[str]) -> pd.DataFra
         raise RuntimeError("Provide either DATABASE_URL / --dsn or --input-parquet")
 
     df["created_at"] = pd.to_datetime(df["created_at"], utc=True)
-    # Require fresh live subsecond telemetry just like runtime MetaCalibrator
     valid_ss = (
         df["subsec_ticks_5s"].notna()
         & (df["subsec_ticks_5s"] >= 1)
@@ -405,285 +519,286 @@ def load_outcomes(dsn: Optional[str], parquet_path: Optional[str]) -> pd.DataFra
         & (df["subsec_last_tick_age_ms"] >= 0)
         & (df["subsec_last_tick_age_ms"] <= 2000)
     )
-    df = df[valid_ss].sort_values("created_at").reset_index(drop=True)
-    return df
+    return df[valid_ss].sort_values("created_at").reset_index(drop=True)
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Train Confidence 2.0 Meta-Calibrator")
+    parser = argparse.ArgumentParser(description="Train Confidence 3.0 Market-Regime Meta-Calibrator")
     parser.add_argument("--dsn", default=os.environ.get("DATABASE_URL", ""), help="PostgreSQL DSN")
     parser.add_argument("--input-parquet", default="", help="Optional cached outcomes parquet")
     parser.add_argument("--output", default=DEFAULT_META_CAL_PATH, help="Output JSON artifact path")
+    parser.add_argument("--trees-output", default=DEFAULT_META_TREES_PATH, help="Output NPZ flat-trees path")
     args = parser.parse_args()
 
     df = load_outcomes(args.dsn or None, args.input_parquet or None)
-    print(f"[MetaCal] Loaded {len(df)} clean FX outcomes with live subsec telemetry.", flush=True)
+    print(f"[MetaCal v3] Loaded {len(df):,} clean FX outcomes with live subsec telemetry.", flush=True)
 
     df["canon_tf"] = df["timeframe"].map(normalize_interval)
-    F_all, base_conf_all, y_all = build_training_features(df)
-    F_dir_all, raw_p_up_all, y_up_all, decided_all = build_directional_training_features(df)
+    F_conf, base_conf_all, y_win_all = build_training_features(df)
+    F_dir, raw_p_up_all, y_up_all, decided_all = build_directional_training_features(df)
 
     artifact: Dict[str, Any] = {
-        "schema_version": "meta_calibrator_v1",
+        "schema_version": "meta_calibrator_v3",
         "trained_at_utc": datetime.now(timezone.utc).isoformat(),
         "n_total_clean_fx": int(len(df)),
         "intervals": {},
     }
+    packed_trees: Dict[str, np.ndarray] = {}
 
-    candidates = [
-        ("core7", META_CAL_CORE_FEATURES),
-        ("full17", META_CAL_ALL_FEATURES),
+    conf_candidates = [
+        ("core7", META_CAL_CORE_FEATURES, 0.0),
+        ("full17", META_CAL_ALL_FEATURES, 0.0),
+        ("rich22", META_CAL_RICH_FEATURES, 0.0),
+        ("rich22_blend", META_CAL_RICH_FEATURES, 0.50),
     ]
     dir_candidates = [
-        ("dir_simple6", META_DIR_SIMPLE_FEATURES),
-        ("dir_regime15", META_DIR_REGIME_FEATURES),
+        ("dir_full25_blend", META_DIR_CALM14_SIGNED, META_DIR_FULL25_FEATURES, 0.50),
+        ("dir_full25_lgb", META_DIR_CALM14_SIGNED, META_DIR_FULL25_FEATURES, 1.00),
+        ("dir_hybrid29_blend", META_DIR_HYBRID18_SIGNED, META_DIR_HYBRID29_FEATURES, 0.50),
+        ("dir_hybrid29_lgb", META_DIR_HYBRID18_SIGNED, META_DIR_HYBRID29_FEATURES, 1.00),
     ]
-    c_grid = [0.01, 0.03, 0.05, 0.15]
-    dir_c_grid = [0.005, 0.02, 0.05]
-    w_grid = [0.70, 0.85, 1.00]
-    dir_w_grid = [0.85, 1.00]
+
+    max_caps = {"s5": 0.78, "s10": 0.78, "s15": 0.75, "s30": 0.68, "1min": 0.64}
 
     for canon_tf in ["s5", "s10", "s15", "s30", "1min"]:
         mask = (df["canon_tf"] == canon_tf).values
         n_tf = int(mask.sum())
         if n_tf < 1500:
-            print(f"[{canon_tf}] Skipped: only {n_tf} rows (< 1500).", flush=True)
+            print(f"[{canon_tf}] Skipped: only {n_tf} rows.", flush=True)
             continue
 
+        cap = max_caps[canon_tf]
         ts_tf = df["created_at"].values[mask]
         base_tf = base_conf_all[mask]
-        y_tf = y_all[mask]
-        sub_df = df.iloc[np.where(mask)[0]].reset_index(drop=True)
+        y_tf = y_win_all[mask]
 
-        # Evaluate candidate configurations strictly by OOS log_loss & AUC
-        best_cfg: Optional[Dict[str, Any]] = None
-        best_score = float("inf")
-        best_oof: Optional[np.ndarray] = None
-        best_valid: Optional[np.ndarray] = None
-
-        max_prob_cap = 0.78 if canon_tf in ("s5", "s10", "s15") else 0.70
-
-        for feat_tag, feat_list in candidates:
-            X_tf = F_all.loc[mask, feat_list].values
-            for c_reg in c_grid:
-                for blend_w in w_grid:
-                    oof_p, valid = eval_walk_forward(
-                        ts_tf, X_tf, base_tf, y_tf,
-                        c_reg=c_reg, blend_w=blend_w, min_prob=0.50, max_prob=max_prob_cap
+        # 1. Confidence-mode candidates
+        best_conf: Optional[Dict[str, Any]] = None
+        best_conf_obj = float("inf")
+        for tag, flist, tw in conf_candidates:
+            X_tf = F_conf.loc[mask, flist].to_numpy(dtype=np.float64, copy=True)
+            for c_reg in (0.05, 0.15):
+                for bw in (0.85, 1.00):
+                    oof_p, valid = eval_conf_walk_forward(
+                        ts_tf, X_tf, X_tf if tw > 0 else None, base_tf, y_tf,
+                        c_reg=c_reg, blend_w=bw, tree_w=tw, min_prob=0.50, max_prob=cap,
                     )
                     if int(valid.sum()) < 1000:
                         continue
-                    yv = y_tf[valid]
-                    pv = oof_p[valid]
+                    yv, pv, bv = y_tf[valid], oof_p[valid], base_tf[valid]
                     ll = float(log_loss(yv, np.clip(pv, 1e-4, 1.0 - 1e-4)))
                     auc = float(roc_auc_score(yv, pv))
                     ece = compute_ece(yv, pv)
-                    # Composite selection criterion: prioritize OOS log_loss + small ECE safeguard
-                    obj = ll + 0.0005 * ece
-                    if obj < best_score:
-                        best_score = obj
-                        best_oof = oof_p
-                        best_valid = valid
-                        best_cfg = {
-                            "feat_tag": feat_tag,
-                            "features": feat_list,
+                    b_ll = float(log_loss(yv, np.clip(bv, 1e-4, 1.0 - 1e-4)))
+                    b_auc = float(roc_auc_score(yv, bv))
+                    b_ece = compute_ece(yv, bv)
+                    t20 = float(yv[pv >= np.quantile(pv, 0.80)].mean() * 100.0)
+                    t10 = float(yv[pv >= np.quantile(pv, 0.90)].mean() * 100.0)
+                    bt20 = float(yv[bv >= np.quantile(bv, 0.80)].mean() * 100.0)
+                    bt10 = float(yv[bv >= np.quantile(bv, 0.90)].mean() * 100.0)
+                    obj = ll + 0.0007 * ece
+                    if obj < best_conf_obj:
+                        best_conf_obj = obj
+                        best_conf = {
+                            "mode": "confidence",
+                            "tag": tag,
+                            "features": flist,
+                            "tree_features": flist if tw > 0 else [],
+                            "tree_weight": tw,
                             "c_reg": c_reg,
-                            "blend_weight": blend_w,
-                            "oof_logloss": ll,
-                            "oof_auc": auc,
-                            "oof_ece_pp": ece,
-                            "oof_brier": float(brier_score_loss(yv, pv)),
+                            "blend_weight": bw,
+                            "n_train": n_tf,
                             "n_oos": int(valid.sum()),
+                            "base_auc": b_auc,
+                            "oof_auc": auc,
+                            "base_ll": b_ll,
+                            "oof_ll": ll,
+                            "base_brier": float(brier_score_loss(yv, bv)),
+                            "oof_brier": float(brier_score_loss(yv, pv)),
+                            "base_ece": b_ece,
+                            "oof_ece": ece,
+                            "base_t20": bt20,
+                            "oof_t20": t20,
+                            "base_t10": bt10,
+                            "oof_t10": t10,
                         }
 
-        if best_cfg is None or best_oof is None or best_valid is None:
-            continue
+        # 2. Directional-mode candidates (all horizons except s5 where base model already has 0.69 AUC;
+        # evaluated strictly OOS on decided trades with antisymmetric reflection!)
+        best_dir: Optional[Dict[str, Any]] = None
+        best_dir_obj = float("inf")
+        dmask = mask & decided_all
+        if canon_tf in ("1min", "s30", "s15", "s10") and int(dmask.sum()) >= 2000:
+            ts_d = df["created_at"].values[dmask]
+            rp_d = raw_p_up_all[dmask]
+            yu_d = y_up_all[dmask]
+            for tag, lr_feats, tree_feats, tw in dir_candidates:
+                X_lr_d = F_dir.loc[dmask, lr_feats].to_numpy(dtype=np.float64, copy=True)
+                X_tr_d = F_dir.loc[dmask, tree_feats].to_numpy(dtype=np.float64, copy=True)
+                smask = np.array([f in set(lr_feats) for f in tree_feats], dtype=bool)
+                for c_reg in (0.005, 0.02):
+                    oof_up, dvalid = eval_dir_walk_forward(
+                        ts_d, X_lr_d, X_tr_d, smask, rp_d, yu_d,
+                        c_reg=c_reg, blend_w=1.00, tree_w=tw, min_prob=0.50, max_prob=cap,
+                    )
+                    if int(dvalid.sum()) < 1500:
+                        continue
+                    yv_u, pv_u, bv_u = yu_d[dvalid], oof_up[dvalid], rp_d[dvalid]
+                    conf_d = np.clip(np.maximum(pv_u, 1.0 - pv_u), 0.50, cap)
+                    won_d = (((pv_u >= 0.50) & (yv_u == 1)) | ((pv_u < 0.50) & (yv_u == 0))).astype(np.float64)
+                    conf_b = np.maximum(bv_u, 1.0 - bv_u)
+                    won_b = (((bv_u >= 0.50) & (yv_u == 1)) | ((bv_u < 0.50) & (yv_u == 0))).astype(np.float64)
 
-        yv = y_tf[best_valid]
-        bv = base_tf[best_valid]
-        pv = best_oof[best_valid]
+                    ll = float(log_loss(yv_u, np.clip(pv_u, 1e-4, 1.0 - 1e-4)))
+                    b_ll = float(log_loss(yv_u, np.clip(bv_u, 1e-4, 1.0 - 1e-4)))
+                    auc = float(roc_auc_score(yv_u, pv_u))
+                    b_auc = float(roc_auc_score(yv_u, bv_u))
+                    ece = compute_ece(won_d, conf_d)
+                    b_ece = compute_ece(won_b, conf_b)
+                    t20 = float(won_d[conf_d >= np.quantile(conf_d, 0.80)].mean() * 100.0)
+                    t10 = float(won_d[conf_d >= np.quantile(conf_d, 0.90)].mean() * 100.0)
+                    bt20 = float(won_b[conf_b >= np.quantile(conf_b, 0.80)].mean() * 100.0)
+                    bt10 = float(won_b[conf_b >= np.quantile(conf_b, 0.90)].mean() * 100.0)
+                    obj = ll + 0.0008 * ece - 0.00010 * (t10 - 50.0)
+                    if obj < best_dir_obj:
+                        best_dir_obj = obj
+                        best_dir = {
+                            "mode": "directional",
+                            "tag": tag,
+                            "features": lr_feats,
+                            "tree_features": tree_feats,
+                            "signed_mask": smask,
+                            "tree_weight": tw,
+                            "c_reg": c_reg,
+                            "blend_weight": 1.00,
+                            "n_train": int(dmask.sum()),
+                            "n_oos": int(dvalid.sum()),
+                            "base_auc": b_auc,
+                            "oof_auc": auc,
+                            "base_ll": b_ll,
+                            "oof_ll": ll,
+                            "base_brier": float(brier_score_loss(yv_u, bv_u)),
+                            "oof_brier": float(brier_score_loss(yv_u, pv_u)),
+                            "base_ece": b_ece,
+                            "oof_ece": ece,
+                            "base_t20": bt20,
+                            "oof_t20": t20,
+                            "base_t10": bt10,
+                            "oof_t10": t10,
+                        }
 
-        base_ll = float(log_loss(yv, np.clip(bv, 1e-4, 1.0 - 1e-4)))
-        base_auc = float(roc_auc_score(yv, bv))
-        base_ece = compute_ece(yv, bv)
-        base_brier = float(brier_score_loss(yv, bv))
+        # Pick winner strictly by apples-to-apples OOS gain over base model (ll_gain, ECE, Top-10%)
+        assert best_conf is not None
+        use_dir = False
+        if best_dir is not None:
+            conf_ll_gain = best_conf["base_ll"] - best_conf["oof_ll"]
+            dir_ll_gain = best_dir["base_ll"] - best_dir["oof_ll"]
+            conf_passes = (
+                conf_ll_gain >= 0.0010
+                and (best_conf["oof_auc"] - best_conf["base_auc"]) >= 0.0030
+                and best_conf["oof_ece"] <= 2.20
+            )
+            dir_ok = (
+                dir_ll_gain >= 0.0010
+                and (best_dir["oof_auc"] - best_dir["base_auc"]) >= 0.0050
+                and best_dir["oof_ece"] <= 1.80
+                and (
+                    (not conf_passes)
+                    or (dir_ll_gain >= conf_ll_gain and best_dir["oof_t10"] >= best_conf["oof_t10"] - 0.50)
+                    or (dir_ll_gain >= conf_ll_gain * 0.85 and best_dir["oof_t10"] >= best_conf["oof_t10"] + 1.50)
+                )
+            )
+            print(
+                f"  [{canon_tf:4s}] CMP | CONF({best_conf['tag']}) dLL={conf_ll_gain:+.5f} ECE={best_conf['oof_ece']:.2f} T10={best_conf['oof_t10']:.2f}% "
+                f"vs DIR({best_dir['tag']}) dLL={dir_ll_gain:+.5f} ECE={best_dir['oof_ece']:.2f} T10={best_dir['oof_t10']:.2f}% -> {'DIR' if dir_ok else 'CONF'}",
+                flush=True,
+            )
+            use_dir = dir_ok
 
-        top20_base = float(yv[bv >= np.quantile(bv, 0.80)].mean() * 100.0)
-        top20_meta = float(yv[pv >= np.quantile(pv, 0.80)].mean() * 100.0)
-        top10_base = float(yv[bv >= np.quantile(bv, 0.90)].mean() * 100.0)
-        top10_meta = float(yv[pv >= np.quantile(pv, 0.90)].mean() * 100.0)
+        winner = best_dir if use_dir and best_dir is not None else best_conf
+        ll_gain = winner["base_ll"] - winner["oof_ll"]
+        auc_gain = winner["oof_auc"] - winner["base_auc"]
+        gate_pass = bool(
+            ll_gain >= 0.0010
+            and auc_gain >= 0.0030
+            and winner["oof_ece"] <= 2.20
+            and winner["n_oos"] >= 1500
+        )
 
-        # Strict OOS Quality Gate (zero degradation tolerance!)
-        ll_gain = base_ll - best_cfg["oof_logloss"]
-        auc_gain = best_cfg["oof_auc"] - base_auc
-        ece_ok = best_cfg["oof_ece_pp"] <= max(base_ece + 0.50, 2.0)
-        gate_pass = bool(ll_gain >= 0.0010 and auc_gain >= 0.0030 and ece_ok and best_cfg["n_oos"] >= 1500)
-
-        # Fit production model on all clean FX rows for this timeframe
-        X_prod = F_all.loc[mask, best_cfg["features"]].values
-        weights = fit_final_lr(X_prod, y_tf, best_cfg["c_reg"])
+        # Fit final production weights + packed flat trees
+        tree_prefix = ""
+        if winner["mode"] == "directional":
+            X_lr_prod = F_dir.loc[dmask, winner["features"]].to_numpy(dtype=np.float64, copy=True)
+            X_tr_prod = F_dir.loc[dmask, winner["tree_features"]].to_numpy(dtype=np.float64, copy=True)
+            y_prod = y_up_all[dmask]
+            weights = fit_final_dir_lr(X_lr_prod, y_prod, winner["c_reg"])
+            if winner["tree_weight"] > 0.0:
+                smask = winner["signed_mask"]
+                X_tr_mir = np.where(smask[None, :], -X_tr_prod, X_tr_prod)
+                t_clf = _make_meta_lgb(seed=42, n_estimators=200)
+                t_clf.fit(np.vstack([X_tr_prod, X_tr_mir]), np.concatenate([y_prod, 1 - y_prod]))
+                tree_prefix = f"{canon_tf}_meta_lgb"
+                packed_trees.update(pack_lgb_for_meta_npz(t_clf, tree_prefix))
+        else:
+            X_prod = F_conf.loc[mask, winner["features"]].to_numpy(dtype=np.float64, copy=True)
+            weights = fit_final_conf_lr(X_prod, y_tf, winner["c_reg"])
+            if winner["tree_weight"] > 0.0:
+                t_clf = _make_meta_lgb(seed=42, n_estimators=160)
+                t_clf.fit(X_prod, y_tf)
+                tree_prefix = f"{canon_tf}_meta_lgb"
+                packed_trees.update(pack_lgb_for_meta_npz(t_clf, tree_prefix))
 
         spec: Dict[str, Any] = {
             "gate_pass": gate_pass,
-            "mode": "confidence",
-            "model_name": f"meta_lr_{best_cfg['feat_tag']}_v1",
-            "features": best_cfg["features"],
-            "c_reg": best_cfg["c_reg"],
-            "blend_weight": best_cfg["blend_weight"],
+            "mode": winner["mode"],
+            "model_name": f"meta_{winner['tag']}_v3",
+            "features": winner["features"],
+            "tree_prefix": tree_prefix,
+            "tree_features": winner["tree_features"] if tree_prefix else [],
+            "tree_weight": winner["tree_weight"] if tree_prefix else 0.0,
+            "c_reg": winner["c_reg"],
+            "blend_weight": winner["blend_weight"],
             "min_prob": 0.50,
-            "max_prob": max_prob_cap,
-            "n_train": n_tf,
-            "n_oos": best_cfg["n_oos"],
-            "base_oof_auc": round(base_auc, 4),
-            "oof_auc": round(best_cfg["oof_auc"], 4),
+            "max_prob": cap,
+            "n_train": winner["n_train"],
+            "n_oos": winner["n_oos"],
+            "base_oof_auc": round(winner["base_auc"], 4),
+            "oof_auc": round(winner["oof_auc"], 4),
             "auc_gain": round(auc_gain, 4),
-            "base_oof_logloss": round(base_ll, 5),
-            "oof_logloss": round(best_cfg["oof_logloss"], 5),
+            "base_oof_logloss": round(winner["base_ll"], 5),
+            "oof_logloss": round(winner["oof_ll"], 5),
             "logloss_gain": round(ll_gain, 5),
-            "base_oof_brier": round(base_brier, 5),
-            "oof_brier": round(best_cfg["oof_brier"], 5),
-            "base_oof_ece_pp": round(base_ece, 2),
-            "oof_ece_pp": round(best_cfg["oof_ece_pp"], 2),
-            "base_top20_wr": round(top20_base, 2),
-            "oof_top20_wr": round(top20_meta, 2),
-            "base_top10_wr": round(top10_base, 2),
-            "oof_top10_wr": round(top10_meta, 2),
+            "base_oof_brier": round(winner["base_brier"], 5),
+            "oof_brier": round(winner["oof_brier"], 5),
+            "base_oof_ece_pp": round(winner["base_ece"], 2),
+            "oof_ece_pp": round(winner["oof_ece"], 2),
+            "base_top20_wr": round(winner["base_t20"], 2),
+            "oof_top20_wr": round(winner["oof_t20"], 2),
+            "base_top10_wr": round(winner["base_t10"], 2),
+            "oof_top10_wr": round(winner["oof_t10"], 2),
             **weights,
         }
-
-        # For longer subminute/1m horizons (1min, s30), evaluate strictly antisymmetric directional
-        # fusion (subsec microstructure + smooth UTC session harmonics) and promote ONLY when it
-        # beats confidence-only mode strictly out-of-sample on LogLoss + Top-10% WR + ECE.
-        if canon_tf in ("1min", "s30"):
-            dmask = mask & decided_all
-            if int(dmask.sum()) >= 2000:
-                ts_d = df["created_at"].values[dmask]
-                rp_d = raw_p_up_all[dmask]
-                yu_d = y_up_all[dmask]
-                best_dir_cfg: Optional[Dict[str, Any]] = None
-                best_dir_obj = float("inf")
-                for d_tag, d_feats in dir_candidates:
-                    X_d = F_dir_all.loc[dmask, d_feats].values
-                    for c_reg in dir_c_grid:
-                        for blend_w in dir_w_grid:
-                            oof_up, dvalid = eval_directional_walk_forward(
-                                ts_d, X_d, rp_d, yu_d,
-                                c_reg=c_reg, blend_w=blend_w, min_prob=0.50, max_prob=max_prob_cap
-                            )
-                            if int(dvalid.sum()) < 1500:
-                                continue
-                            yv_u = yu_d[dvalid]
-                            pv_u = oof_up[dvalid]
-                            bv_u = rp_d[dvalid]
-                            conf_d = np.maximum(pv_u, 1.0 - pv_u)
-                            won_d = (((pv_u >= 0.50) & (yv_u == 1)) | ((pv_u < 0.50) & (yv_u == 0))).astype(np.float64)
-                            won_b = (((bv_u >= 0.50) & (yv_u == 1)) | ((bv_u < 0.50) & (yv_u == 0))).astype(np.float64)
-                            conf_b = np.maximum(bv_u, 1.0 - bv_u)
-
-                            d_ll = float(log_loss(yv_u, np.clip(pv_u, 1e-4, 1.0 - 1e-4)))
-                            b_ll = float(log_loss(yv_u, np.clip(bv_u, 1e-4, 1.0 - 1e-4)))
-                            d_auc = float(roc_auc_score(yv_u, pv_u))
-                            b_auc = float(roc_auc_score(yv_u, bv_u))
-                            d_ece = compute_ece(won_d, conf_d)
-                            d_brier = float(brier_score_loss(yv_u, pv_u))
-                            b_brier = float(brier_score_loss(yv_u, bv_u))
-                            d_t20 = float(won_d[conf_d >= np.quantile(conf_d, 0.80)].mean() * 100.0)
-                            d_t10 = float(won_d[conf_d >= np.quantile(conf_d, 0.90)].mean() * 100.0)
-                            b_t20 = float(won_b[conf_b >= np.quantile(conf_b, 0.80)].mean() * 100.0)
-                            b_t10 = float(won_b[conf_b >= np.quantile(conf_b, 0.90)].mean() * 100.0)
-                            # Reward OOS log-loss + top-10% sharpness with ECE guard
-                            obj = d_ll + 0.0005 * d_ece - 0.00015 * (d_t10 - 50.0)
-                            if obj < best_dir_obj:
-                                best_dir_obj = obj
-                                best_dir_cfg = {
-                                    "feat_tag": d_tag,
-                                    "features": d_feats,
-                                    "c_reg": c_reg,
-                                    "blend_weight": blend_w,
-                                    "n_train": int(dmask.sum()),
-                                    "n_oos": int(dvalid.sum()),
-                                    "base_auc": b_auc,
-                                    "oof_auc": d_auc,
-                                    "base_ll": b_ll,
-                                    "oof_ll": d_ll,
-                                    "base_brier": b_brier,
-                                    "oof_brier": d_brier,
-                                    "oof_ece": d_ece,
-                                    "base_t20": b_t20,
-                                    "oof_t20": d_t20,
-                                    "base_t10": b_t10,
-                                    "oof_t10": d_t10,
-                                }
-                if best_dir_cfg is not None:
-                    d_ll_gain = best_dir_cfg["base_ll"] - best_dir_cfg["oof_ll"]
-                    d_auc_gain = best_dir_cfg["oof_auc"] - best_dir_cfg["base_auc"]
-                    dir_beats_conf = (
-                        d_ll_gain >= 0.0010
-                        and d_auc_gain >= 0.0080
-                        and best_dir_cfg["oof_ece"] <= 2.0
-                        and best_dir_cfg["oof_ll"] <= best_cfg["oof_logloss"] + 0.0005
-                        and ((not gate_pass) or best_dir_cfg["oof_t10"] >= top10_meta + 1.5)
-                    )
-                    print(
-                        f"  [{canon_tf:4s}] DIR-CAND ({'PROMOTE' if dir_beats_conf else 'KEEP-CONF'}) | "
-                        f"{best_dir_cfg['feat_tag']} C={best_dir_cfg['c_reg']} w={best_dir_cfg['blend_weight']} | "
-                        f"AUC {best_dir_cfg['base_auc']:.4f}->{best_dir_cfg['oof_auc']:.4f} | "
-                        f"LL {best_dir_cfg['base_ll']:.5f}->{best_dir_cfg['oof_ll']:.5f} | "
-                        f"ECE={best_dir_cfg['oof_ece']:.2f} | Top20={best_dir_cfg['oof_t20']:.2f}% Top10={best_dir_cfg['oof_t10']:.2f}%",
-                        flush=True,
-                    )
-                    if dir_beats_conf:
-                        X_dprod = F_dir_all.loc[dmask, best_dir_cfg["features"]].values
-                        d_weights = fit_final_directional_lr(X_dprod, y_up_all[dmask], best_dir_cfg["c_reg"])
-                        spec = {
-                            "gate_pass": True,
-                            "mode": "directional",
-                            "model_name": f"meta_lr_{best_dir_cfg['feat_tag']}_v2",
-                            "features": best_dir_cfg["features"],
-                            "c_reg": best_dir_cfg["c_reg"],
-                            "blend_weight": best_dir_cfg["blend_weight"],
-                            "min_prob": 0.50,
-                            "max_prob": max_prob_cap,
-                            "n_train": best_dir_cfg["n_train"],
-                            "n_oos": best_dir_cfg["n_oos"],
-                            "base_oof_auc": round(best_dir_cfg["base_auc"], 4),
-                            "oof_auc": round(best_dir_cfg["oof_auc"], 4),
-                            "auc_gain": round(d_auc_gain, 4),
-                            "base_oof_logloss": round(best_dir_cfg["base_ll"], 5),
-                            "oof_logloss": round(best_dir_cfg["oof_ll"], 5),
-                            "logloss_gain": round(d_ll_gain, 5),
-                            "base_oof_brier": round(best_dir_cfg["base_brier"], 5),
-                            "oof_brier": round(best_dir_cfg["oof_brier"], 5),
-                            "base_oof_ece_pp": round(base_ece, 2),
-                            "oof_ece_pp": round(best_dir_cfg["oof_ece"], 2),
-                            "base_top20_wr": round(best_dir_cfg["base_t20"], 2),
-                            "oof_top20_wr": round(best_dir_cfg["oof_t20"], 2),
-                            "base_top10_wr": round(best_dir_cfg["base_t10"], 2),
-                            "oof_top10_wr": round(best_dir_cfg["oof_t10"], 2),
-                            **d_weights,
-                        }
-                        gate_pass = True
-
         artifact["intervals"][canon_tf] = spec
-
-        status = "PASS" if gate_pass else "HOLD"
         print(
-            f"  [{canon_tf:4s}] {status} | {spec['model_name']:22s} ({spec['mode']}) C={spec['c_reg']} w={spec['blend_weight']} | "
-            f"AUC {spec['base_oof_auc']:.4f}->{spec['oof_auc']:.4f} ({spec['auc_gain']:+.4f}) | "
-            f"LL {spec['base_oof_logloss']:.5f}->{spec['oof_logloss']:.5f} ({spec['logloss_gain']:+.5f}) | "
-            f"ECE {spec['base_oof_ece_pp']:.2f}->{spec['oof_ece_pp']:.2f} | "
-            f"Top20 {spec['base_top20_wr']:.2f}%->{spec['oof_top20_wr']:.2f}% | Top10 {spec['base_top10_wr']:.2f}%->{spec['oof_top10_wr']:.2f}%",
+            f"  [{canon_tf:4s}] {'PASS' if gate_pass else 'HOLD'} | {spec['model_name']:24s} ({spec['mode']}) "
+            f"tw={spec['tree_weight']} | AUC {spec['base_oof_auc']:.4f}->{spec['oof_auc']:.4f} | "
+            f"LL {spec['base_oof_logloss']:.5f}->{spec['oof_logloss']:.5f} | ECE {spec['oof_ece_pp']:.2f}pp | "
+            f"Top20 {spec['oof_top20_wr']:.2f}% Top10 {spec['oof_top10_wr']:.2f}%",
             flush=True,
         )
 
     os.makedirs(os.path.dirname(os.path.abspath(args.output)), exist_ok=True)
     with open(args.output, "w", encoding="utf-8") as f:
         json.dump(artifact, f, indent=2)
-    print(f"[MetaCal] Saved artifact -> {args.output}", flush=True)
+    if packed_trees:
+        np.savez_compressed(args.trees_output, **packed_trees)
+        sz_kb = os.path.getsize(args.trees_output) / 1024.0
+        print(f"[MetaCal v3] Saved flat trees -> {args.trees_output} ({sz_kb:.1f} KB)", flush=True)
+    print(f"[MetaCal v3] Saved JSON -> {args.output}", flush=True)
 
-    # Strict Runtime Parity Check: verify MetaCalibrator.calibrate matches vectorized numpy formula (< 1e-6)
+    # Strict Runtime Parity Check (< 1e-6 across BOTH LR and packed flat trees!)
     MetaCalibrator.reset_instance()
-    cal = MetaCalibrator(config_path=args.output)
+    cal = MetaCalibrator(config_path=args.output, trees_path=args.trees_output)
     max_diff = 0.0
     checked = 0
     for canon_tf, spec in artifact["intervals"].items():
@@ -696,11 +811,15 @@ def main() -> None:
         mean = np.asarray(spec["mean"], dtype=np.float64)
         scale = np.maximum(np.asarray(spec["scale"], dtype=np.float64), 1e-6)
         w = float(spec["blend_weight"])
+        tw = float(spec.get("tree_weight", 0.0))
+        t_pref = spec.get("tree_prefix", "")
+        t_feats = spec.get("tree_features", [])
 
         for idx in idxs:
             row = df.iloc[idx]
             bconf = float(base_conf_all[idx])
             cdir = str(row["direction"]).replace("SHADOW_", "")
+            exp_ag = float(row["expert_agreement"]) if ("expert_agreement" in row and pd.notna(row["expert_agreement"])) else None
             macro_ctx = {
                 "SubsecTicks5s": float(row["subsec_ticks_5s"]),
                 "SubsecLastTickAgeMs": float(row["subsec_last_tick_age_ms"]),
@@ -716,32 +835,44 @@ def main() -> None:
                 "HourUtc": float(row["hour_utc"]) if pd.notna(row["hour_utc"]) else float(row["created_at"].hour),
                 "Ta": {"Score": float(row["ta_score"]) if pd.notna(row["ta_score"]) else 0.0},
             }
-            if spec.get("mode") == "directional":
+            if spec["mode"] == "directional":
                 raw_up = float(raw_p_up_all[idx])
                 dir_rt, p_rt, applied, _ = cal.calibrate_directional(
-                    canon_tf, bconf, cdir, str(row["asset"]), macro_ctx, raw_p_up=raw_up
+                    canon_tf, bconf, cdir, str(row["asset"]), macro_ctx,
+                    raw_p_up=raw_up, expert_agreement=exp_ag,
                 )
-                assert applied, f"Expected calibrate_directional to apply on {canon_tf} idx={idx}"
-                x_vec = F_dir_all.iloc[idx][feats].values.astype(np.float64)
-                x_vec = np.where(np.isfinite(x_vec), x_vec, 0.0)
-                z = np.clip((x_vec - mean) / scale, -5.0, 5.0)
-                p_up_m = 1.0 / (1.0 + math.exp(-float(np.dot(z, coef) + spec["intercept"])))
+                assert applied
+                x_lr = np.where(np.isfinite(F_dir.iloc[idx][feats].values.astype(np.float64)), F_dir.iloc[idx][feats].values.astype(np.float64), 0.0)
+                p_up_lr = 1.0 / (1.0 + math.exp(-float(np.dot(np.clip((x_lr - mean) / scale, -5.0, 5.0), coef) + spec["intercept"])))
+                p_up_m = p_up_lr
+                if tw > 0.0 and t_pref:
+                    xt = np.where(np.isfinite(F_dir.iloc[idx][t_feats].values.astype(np.float64)), F_dir.iloc[idx][t_feats].values.astype(np.float64), 0.0)
+                    smask = cal.intervals[canon_tf]["tree_signed_mask"]
+                    xt_m = np.where(smask, -xt, xt)
+                    p_t = 0.5 * (eval_meta_tree_single(packed_trees, t_pref, xt) + (1.0 - eval_meta_tree_single(packed_trees, t_pref, xt_m)))
+                    p_up_m = tw * p_t + (1.0 - tw) * p_up_lr
                 p_up_b = w * p_up_m + (1.0 - w) * raw_up
                 dir_exp = "BUY" if p_up_b >= 0.50 else "PUT"
-                assert dir_rt == dir_exp, f"Direction parity mismatch on {canon_tf} idx={idx}: {dir_rt} != {dir_exp}"
+                assert dir_rt == dir_exp, f"Dir mismatch {canon_tf} idx={idx}: {dir_rt} != {dir_exp}"
                 p_exp = min(max(p_up_b if dir_exp == "BUY" else (1.0 - p_up_b), spec["min_prob"]), spec["max_prob"])
             else:
-                p_rt, applied, _ = cal.calibrate(canon_tf, bconf, cdir, str(row["asset"]), macro_ctx)
-                assert applied, f"Expected calibrate to apply on {canon_tf} idx={idx}"
-                x_vec = F_all.iloc[idx][feats].values.astype(np.float64)
-                x_vec = np.where(np.isfinite(x_vec), x_vec, meds)
-                z = np.clip((x_vec - mean) / scale, -5.0, 5.0)
-                p_raw = 1.0 / (1.0 + math.exp(-float(np.dot(z, coef) + spec["intercept"])))
-                p_exp = min(max(w * p_raw + (1.0 - w) * bconf, spec["min_prob"]), spec["max_prob"])
+                p_rt, applied, _ = cal.calibrate(
+                    canon_tf, bconf, cdir, str(row["asset"]), macro_ctx, expert_agreement=exp_ag
+                )
+                assert applied
+                x_lr = F_conf.iloc[idx][feats].values.astype(np.float64)
+                x_lr = np.where(np.isfinite(x_lr), x_lr, meds)
+                p_lr = 1.0 / (1.0 + math.exp(-float(np.dot(np.clip((x_lr - mean) / scale, -5.0, 5.0), coef) + spec["intercept"])))
+                p_m = p_lr
+                if tw > 0.0 and t_pref:
+                    xt = F_conf.iloc[idx][t_feats].values.astype(np.float64)
+                    p_t = eval_meta_tree_single(packed_trees, t_pref, xt)
+                    p_m = tw * p_t + (1.0 - tw) * p_lr
+                p_exp = min(max(w * p_m + (1.0 - w) * bconf, spec["min_prob"]), spec["max_prob"])
             max_diff = max(max_diff, abs(p_rt - p_exp))
             checked += 1
 
-    print(f"[MetaCal] Runtime parity check passed on {checked} samples (max_diff={max_diff:.2e}).", flush=True)
+    print(f"[MetaCal v3] Runtime parity check PASSED on {checked} samples (max_diff={max_diff:.2e}).", flush=True)
     assert max_diff < 1e-6, f"Parity mismatch: {max_diff}"
 
 

@@ -153,17 +153,39 @@ def test_predictor_integration_telemetry_and_otc_bypass():
 def test_directional_meta_calibrator_exact_mirror_invariance():
     MetaCalibrator.reset_instance()
     cal = MetaCalibrator.get_instance()
-    for tf in ("s30", "1min"):
+    for tf in ("s5", "s10", "s15", "s30", "1min"):
         if cal.intervals.get(tf, {}).get("mode") != "directional":
             continue
-        ctx_pos = _make_macro_ctx(purity=+0.60, ret15=+0.45, ret5=+0.90, dxy5=+0.30, hour_utc=2, adx=18.0)
-        ctx_pos["SavGolVelocityBps"] = +0.25
-        ctx_neg = _make_macro_ctx(purity=-0.60, ret15=-0.45, ret5=-0.90, dxy5=-0.30, hour_utc=2, adx=18.0)
-        ctx_neg["SavGolVelocityBps"] = -0.25
+        for sym, hr, adx, agree in [("EURUSD", 2, 18.0, 1.0), ("USDJPY", 14, 42.0, 0.6)]:
+            ctx_pos = _make_macro_ctx(
+                purity=+0.60, ret15=+0.45, ret5=+0.90, dxy5=+0.30,
+                price_pos=0.75, ta_score=+0.35, hour_utc=hr, adx=adx,
+            )
+            ctx_pos["SavGolVelocityBps"] = +0.25
+            ctx_neg = _make_macro_ctx(
+                purity=-0.60, ret15=-0.45, ret5=-0.90, dxy5=-0.30,
+                price_pos=0.25, ta_score=-0.35, hour_utc=hr, adx=adx,
+            )
+            ctx_neg["SavGolVelocityBps"] = -0.25
 
-        d1, c1, ok1, info1 = cal.calibrate_directional(tf, 0.52, "BUY", "EURUSD", ctx_pos, raw_p_up=0.52)
-        d2, c2, ok2, info2 = cal.calibrate_directional(tf, 0.52, "PUT", "EURUSD", ctx_neg, raw_p_up=0.48)
-        assert ok1 and ok2
-        assert d1 != d2, f"Expected exact mirror direction flip on {tf}: {d1} vs {d2}"
-        assert abs(c1 - c2) < 1e-12, f"Expected identical mirror confidence on {tf}: {c1} vs {c2}"
-        assert info1.get("meta_mode") == "directional" and info2.get("meta_mode") == "directional"
+            d1, c1, ok1, info1 = cal.calibrate_directional(
+                tf, 0.56, "BUY", sym, ctx_pos, raw_p_up=0.56, expert_agreement=agree
+            )
+            d2, c2, ok2, info2 = cal.calibrate_directional(
+                tf, 0.56, "PUT", sym, ctx_neg, raw_p_up=0.44, expert_agreement=agree
+            )
+            assert ok1 and ok2
+            assert d1 != d2, f"Expected exact mirror direction flip on {tf}/{sym}: {d1} vs {d2}"
+            assert abs(c1 - c2) < 1e-12, f"Expected identical mirror confidence on {tf}/{sym}: {c1} vs {c2}"
+            assert info1.get("meta_mode") == "directional" and info2.get("meta_mode") == "directional"
+
+
+def test_meta_calibrator_v3_suppresses_asian_strong_trend_blowup_on_1m():
+    MetaCalibrator.reset_instance()
+    cal = MetaCalibrator.get_instance()
+    # Regression guard for Friday Dec 4 weak spot: 02:00 UTC Asian breakout with ADX=43 must NEVER blow up to 68-70%
+    ctx = _make_macro_ctx(purity=+0.75, ret15=+0.60, ret5=+0.80, dxy5=+0.20, hour_utc=2, adx=43.0)
+    ctx["SavGolVelocityBps"] = +0.30
+    _, conf, applied, _ = cal.calibrate_directional("1min", 0.54, "PUT", "EURUSD", ctx, raw_p_up=0.46, expert_agreement=0.8)
+    assert applied
+    assert 0.50 <= conf <= 0.64, f"Expected 1min Asian strong-trend confidence bounded <= 0.64, got {conf:.4f}"
