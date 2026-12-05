@@ -63,6 +63,7 @@ public class PendingTradeVerificationService : BackgroundService
                         : DateTime.UtcNow;
                     await WeekendShadowExperimentService.VerifyPendingWeekendExperimentsAsync(refTime, stoppingToken);
                     await PaperTradingService.VerifyPendingPaperTradesAsync(refTime, stoppingToken);
+                    await UserSignalTrackingService.VerifyPendingUserSignalsAsync(refTime, stoppingToken);
                 }
                 catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { break; }
                 catch (Exception ex) { BotLogger.Warn($"[WeekendExp/PaperVerifier] Sweep error: {ex.Message}"); }

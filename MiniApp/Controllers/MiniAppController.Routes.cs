@@ -283,6 +283,34 @@ public static partial class MiniAppController
                 bool isNeutralSignal = string.IsNullOrEmpty(result.direction)
                     || string.Equals(result.direction, "NEUTRAL", StringComparison.OrdinalIgnoreCase);
                 double effectiveProbPct = result.probability > 0 ? result.probability : result.lgbmConfidence;
+
+                if (userId > 0 && !isNeutralSignal)
+                {
+                    double userEntryPrice = 0.0;
+                    string candleKey = PriceFeed.CandleKey(assetTrimmed);
+                    if (PriceFeed.UsePocketOption && PocketOptionWebSocketStream.TryGetLivePrice(candleKey, out double liveTickPrice, 5.0) && liveTickPrice > 1e-8)
+                    {
+                        userEntryPrice = liveTickPrice;
+                    }
+                    else if (result.chartData is { Length: > 0 } && double.IsFinite(result.chartData[^1]) && result.chartData[^1] > 1e-8)
+                    {
+                        userEntryPrice = result.chartData[^1];
+                    }
+
+                    if (userEntryPrice > 1e-8)
+                    {
+                        string recordedDir = result.direction;
+                        int recordedExpiry = Math.Max(1, result.expiryCandles);
+                        _ = Task.Run(() => ValutaBot.MiniApp.Services.UserSignalTrackingService.TryRecordUserSignalAsync(
+                            userId,
+                            assetTrimmed,
+                            tf,
+                            recordedDir,
+                            effectiveProbPct,
+                            userEntryPrice,
+                            recordedExpiry));
+                    }
+                }
                 double confidence = isNeutralSignal ? 0.5 : Math.Clamp(effectiveProbPct / 100.0, 0.0, 1.0);
                 double variance   = 0.0;
                 double volatility = result.atr > 0 ? result.atr : 1.0;

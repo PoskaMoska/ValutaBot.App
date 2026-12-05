@@ -724,6 +724,7 @@ namespace ValutaBot.App.MiniApp.Data
                 RealtimeTickCollector.Initialize();
                 await ValutaBot.MiniApp.Services.WeekendShadowExperimentService.InitializeAsync();
                 await ValutaBot.MiniApp.Services.PaperTradingService.InitializeAsync();
+                await ValutaBot.MiniApp.Services.UserSignalTrackingService.InitializeAsync();
             }
         }
 

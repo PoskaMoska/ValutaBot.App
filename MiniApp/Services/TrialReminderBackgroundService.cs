@@ -159,41 +159,44 @@ namespace ValutaBot.MiniApp.Services
         public sealed record PairWinRateStat(string Pair, double WinRate, int Count);
         public sealed record RecentMarketStats(bool HasStats, double OverallWinRate, int TotalSignals, PairWinRateStat[] TopPairs);
 
-        internal static string BuildSessionStatsLine(RecentMarketStats stats)
+        internal static string BuildPersonalStatsLine(UserSignalTrackingService.UserTradingStats stats, string periodLabel)
         {
-            if (!stats.HasStats || stats.TotalSignals <= 0)
+            if (!stats.HasStats || stats.DecisiveSignals <= 0)
                 return string.Empty;
 
             var inv = System.Globalization.CultureInfo.InvariantCulture;
             string overall = stats.OverallWinRate.ToString("0.0", inv);
-            string baseLine = $"За последнюю торговую сессию общий винрейт на сильных сигналах (от 60%) составил <b>{overall}%</b>.";
 
-            if (stats.TopPairs.Length >= 2)
+            if (stats.Pairs.Length == 1)
             {
-                string p1 = System.Net.WebUtility.HtmlEncode(stats.TopPairs[0].Pair);
-                string w1 = stats.TopPairs[0].WinRate.ToString("0.0", inv);
-                string p2 = System.Net.WebUtility.HtmlEncode(stats.TopPairs[1].Pair);
-                string w2 = stats.TopPairs[1].WinRate.ToString("0.0", inv);
-                return $"{baseLine} Лучшие пары: <b>{p1} ({w1}%)</b> и <b>{p2} ({w2}%)</b>.";
+                string p1 = System.Net.WebUtility.HtmlEncode(stats.Pairs[0].Pair);
+                return $"{periodLabel} ваш винрейт составил <b>{overall}%</b> на паре <b>{p1}</b>.";
             }
 
-            if (stats.TopPairs.Length == 1)
+            if (stats.Pairs.Length >= 2)
             {
-                string p1 = System.Net.WebUtility.HtmlEncode(stats.TopPairs[0].Pair);
-                string w1 = stats.TopPairs[0].WinRate.ToString("0.0", inv);
-                return $"{baseLine} Лучшая пара: <b>{p1} ({w1}%)</b>.";
+                string p1 = System.Net.WebUtility.HtmlEncode(stats.Pairs[0].Pair);
+                string w1 = stats.Pairs[0].WinRate.ToString("0.0", inv);
+                string p2 = System.Net.WebUtility.HtmlEncode(stats.Pairs[1].Pair);
+                string w2 = stats.Pairs[1].WinRate.ToString("0.0", inv);
+                string pairsHeader = stats.Pairs.Length == 2 ? "Ваши пары" : "Ваши лучшие пары";
+                return $"{periodLabel} ваш винрейт составил <b>{overall}%</b>. {pairsHeader}: <b>{p1} ({w1}%)</b> и <b>{p2} ({w2}%)</b>.";
             }
 
-            return baseLine;
+            return $"{periodLabel} ваш винрейт составил <b>{overall}%</b>.";
         }
 
-        internal static string BuildDailyValueReminderText(int elapsedDays, int remainingHours, RecentMarketStats stats)
+        internal static string BuildDailyValueReminderText(
+            int elapsedDays,
+            int remainingHours,
+            UserSignalTrackingService.UserTradingStats stats,
+            string periodLabel = "За последние 24 часа")
         {
             string header = elapsedDays == 1
                 ? "📊 <b>Прошёл 1 день тест-драйва.</b>"
                 : $"📊 <b>Прошло {elapsedDays} дня тест-драйва.</b>";
 
-            string statsLine = BuildSessionStatsLine(stats);
+            string statsLine = BuildPersonalStatsLine(stats, periodLabel);
             string statsBlock = string.IsNullOrEmpty(statsLine) ? "" : $"\n{statsLine}";
             string hoursText = FormatHoursRu(Math.Max(1, remainingHours));
 
@@ -202,10 +205,13 @@ namespace ValutaBot.MiniApp.Services
                 $"Ваш бесплатный доступ действует ещё <b>{hoursText}</b>. Чтобы сохранить бота навсегда, достаточно пополнить счёт у брокера.";
         }
 
-        internal static string BuildDay3UrgencyReminderText(int remainingHours, RecentMarketStats stats)
+        internal static string BuildDay3UrgencyReminderText(
+            int remainingHours,
+            UserSignalTrackingService.UserTradingStats stats,
+            string periodLabel = "За время тест-драйва")
         {
             string hoursText = FormatHoursRu(Math.Max(1, remainingHours));
-            string statsLine = BuildSessionStatsLine(stats);
+            string statsLine = BuildPersonalStatsLine(stats, periodLabel);
             string statsBlock = string.IsNullOrEmpty(statsLine) ? "" : $"\n{statsLine}";
 
             return
@@ -213,11 +219,26 @@ namespace ValutaBot.MiniApp.Services
                 $"После этого доступ к сигналам будет приостановлен. Чтобы продолжить без пауз, пополните баланс у брокера и нажмите кнопку ниже.";
         }
 
-        internal static string BuildExpiredNoticeText(int signalsObserved)
+        internal static string BuildExpiredNoticeText(UserSignalTrackingService.UserTradingStats stats)
         {
-            string signalsContext = signalsObserved > 0
-                ? $"За время вашего 3-дневного тест-драйва алгоритмы выдали <b>{FormatStrongSignalsRu(signalsObserved)}</b>.\n\n"
-                : "";
+            string signalsContext = "";
+            if (stats.TotalSignals > 0)
+            {
+                var inv = System.Globalization.CultureInfo.InvariantCulture;
+                string countText = FormatSignalsRu(stats.TotalSignals);
+                if (stats.HasStats && stats.DecisiveSignals > 0)
+                {
+                    string overall = stats.OverallWinRate.ToString("0.0", inv);
+                    string pairsSuffix = stats.Pairs.Length > 0
+                        ? $" (пары: <b>{string.Join(", ", stats.Pairs.Take(3).Select(p => System.Net.WebUtility.HtmlEncode(p.Pair)))}</b>)"
+                        : "";
+                    signalsContext = $"За время вашего 3-дневного тест-драйва вы получили <b>{countText}</b>, ваш винрейт — <b>{overall}%</b>{pairsSuffix}.\n\n";
+                }
+                else
+                {
+                    signalsContext = $"За время вашего 3-дневного тест-драйва вы получили <b>{countText}</b>.\n\n";
+                }
+            }
 
             return
                 $"🔒 <b>Пробный период завершён — доступ к сигналам приостановлен.</b>\n\n" +
@@ -239,27 +260,38 @@ namespace ValutaBot.MiniApp.Services
             };
         }
 
-        internal static string FormatStrongSignalsRu(int count)
+        internal static string FormatSignalsRu(int count)
         {
             int abs = Math.Abs(count);
             int mod100 = abs % 100;
             int mod10 = abs % 10;
             string formatted = count.ToString("N0", System.Globalization.CultureInfo.InvariantCulture).Replace(",", " ");
-            if (mod100 is >= 11 and <= 14) return $"{formatted} сильных сигналов";
+            if (mod100 is >= 11 and <= 14) return $"{formatted} сигналов";
             return mod10 switch
             {
-                1 => $"{formatted} сильный сигнал",
-                2 or 3 or 4 => $"{formatted} сильных сигнала",
-                _ => $"{formatted} сильных сигналов"
+                1 => $"{formatted} сигнал",
+                2 or 3 or 4 => $"{formatted} сигнала",
+                _ => $"{formatted} сигналов"
             };
         }
 
         private static async Task<bool> SendDailyValueReminderAsync(string token, TelegramBotService.PocketRegistration reg, DateTime now, int elapsedDays)
         {
-            var stats = await GetRecentMarketStatsAsync();
+            DateTime trialStart = reg.TrialStartedAt ?? now.AddHours(-24 * elapsedDays);
+            DateTime last24hStart = now.AddHours(-24);
+            DateTime primaryStart = last24hStart > trialStart ? last24hStart : trialStart;
+
+            string periodLabel = "За последние 24 часа";
+            var stats = await UserSignalTrackingService.GetUserStatsAsync(reg.ChatId, primaryStart, now);
+            if (!stats.HasStats && primaryStart > trialStart)
+            {
+                stats = await UserSignalTrackingService.GetUserStatsAsync(reg.ChatId, trialStart, now);
+                periodLabel = "За время тест-драйва";
+            }
+
             int fallbackHours = elapsedDays == 1 ? 48 : 24;
             int remainingHours = reg.TrialEndsAt.HasValue ? Math.Max(1, (int)Math.Round((reg.TrialEndsAt.Value - now).TotalHours)) : fallbackHours;
-            string text = BuildDailyValueReminderText(elapsedDays, remainingHours, stats);
+            string text = BuildDailyValueReminderText(elapsedDays, remainingHours, stats, periodLabel);
 
             var keyboard = new
             {
@@ -277,9 +309,10 @@ namespace ValutaBot.MiniApp.Services
 
         private static async Task<bool> SendDay3UrgencyReminderAsync(string token, TelegramBotService.PocketRegistration reg, DateTime now)
         {
-            var stats = await GetRecentMarketStatsAsync();
+            DateTime trialStart = reg.TrialStartedAt ?? now.AddHours(-60);
+            var stats = await UserSignalTrackingService.GetUserStatsAsync(reg.ChatId, trialStart, now);
             int remainingHours = reg.TrialEndsAt.HasValue ? Math.Max(1, (int)Math.Round((reg.TrialEndsAt.Value - now).TotalHours)) : 12;
-            string text = BuildDay3UrgencyReminderText(remainingHours, stats);
+            string text = BuildDay3UrgencyReminderText(remainingHours, stats, "За время тест-драйва");
 
             var keyboard = new
             {
@@ -297,8 +330,10 @@ namespace ValutaBot.MiniApp.Services
 
         private static async Task<bool> SendExpiredNoticeAsync(string token, TelegramBotService.PocketRegistration reg)
         {
-            int signalsObserved = await GetTradeCountBetweenAsync(reg.TrialStartedAt, reg.TrialEndsAt);
-            string text = BuildExpiredNoticeText(signalsObserved);
+            DateTime trialStart = reg.TrialStartedAt ?? DateTime.UtcNow.AddDays(-3);
+            DateTime trialEnd = reg.TrialEndsAt ?? DateTime.UtcNow;
+            var stats = await UserSignalTrackingService.GetUserStatsAsync(reg.ChatId, trialStart, trialEnd);
+            string text = BuildExpiredNoticeText(stats);
 
             var keyboard = new
             {

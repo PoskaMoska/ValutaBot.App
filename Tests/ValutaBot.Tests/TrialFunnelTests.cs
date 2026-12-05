@@ -161,63 +161,83 @@ namespace ValutaBot.Tests
         }
 
         [Fact]
-        public void DailyReminders_RenderTruthfulStatsWithoutPocketIdOrDeadEndQuestion()
+        public void DailyReminders_RenderPersonalUserStatsWithoutPocketIdOrDeadEndQuestion()
         {
-            var stats = new TrialReminderBackgroundService.RecentMarketStats(
+            var stats = new UserSignalTrackingService.UserTradingStats(
                 HasStats: true,
-                OverallWinRate: 69.0,
-                TotalSignals: 5542,
-                TopPairs: new[]
+                OverallWinRate: 72.0,
+                DecisiveSignals: 25,
+                TotalSignals: 25,
+                Pairs: new[]
                 {
-                    new TrialReminderBackgroundService.PairWinRateStat("USD/CHF", 75.6, 603),
-                    new TrialReminderBackgroundService.PairWinRateStat("AUD/USD", 69.9, 762)
+                    new UserSignalTrackingService.UserPairStat("USD/CHF", 75.0, 12, 9),
+                    new UserSignalTrackingService.UserPairStat("AUD/USD", 69.2, 13, 9)
                 });
 
             string day1 = TrialReminderBackgroundService.BuildDailyValueReminderText(1, 48, stats);
             string day2 = TrialReminderBackgroundService.BuildDailyValueReminderText(2, 24, stats);
             string day3 = TrialReminderBackgroundService.BuildDay3UrgencyReminderText(12, stats);
-            string expired = TrialReminderBackgroundService.BuildExpiredNoticeText(5542);
+            string expired = TrialReminderBackgroundService.BuildExpiredNoticeText(stats);
 
             Assert.Contains("Прошёл 1 день тест-драйва.", day1);
             Assert.Contains("48 часов", day1);
-            Assert.Contains("69.0%", day1);
-            Assert.Contains("USD/CHF (75.6%)", day1);
-            Assert.Contains("AUD/USD (69.9%)", day1);
+            Assert.Contains("72.0%", day1);
+            Assert.Contains("Ваши пары: <b>USD/CHF (75.0%)</b> и <b>AUD/USD (69.2%)</b>.", day1);
             Assert.DoesNotContain("Как ваши успехи", day1);
             Assert.DoesNotContain("50 грн", day1);
 
             Assert.Contains("Прошло 2 дня тест-драйва.", day2);
             Assert.Contains("24 часа", day2);
-            Assert.Contains("69.0%", day2);
-            Assert.Contains("USD/CHF (75.6%)", day2);
+            Assert.Contains("72.0%", day2);
 
             Assert.Contains("12 часов", day3);
-            Assert.Contains("69.0%", day3);
-            Assert.Contains("AUD/USD (69.9%)", day3);
+            Assert.Contains("За время тест-драйва ваш винрейт составил <b>72.0%</b>.", day3);
+            Assert.Contains("AUD/USD (69.2%)", day3);
 
-            Assert.Contains("5 542 сильных сигнала", expired);
+            Assert.Contains("25 сигналов", expired);
+            Assert.Contains("72.0%", expired);
+            Assert.Contains("USD/CHF, AUD/USD", expired);
             Assert.DoesNotContain("ID:", expired);
             Assert.DoesNotContain("50 грн", expired);
+
+            var singlePair = new UserSignalTrackingService.UserTradingStats(
+                HasStats: true,
+                OverallWinRate: 80.0,
+                DecisiveSignals: 5,
+                TotalSignals: 5,
+                Pairs: new[] { new UserSignalTrackingService.UserPairStat("EUR/USD", 80.0, 5, 4) });
+            string day1Single = TrialReminderBackgroundService.BuildDailyValueReminderText(1, 48, singlePair);
+            Assert.Contains("ваш винрейт составил <b>80.0%</b> на паре <b>EUR/USD</b>.", day1Single);
         }
 
         [Fact]
-        public void DailyReminders_OmitStatsLineWhenNoRealDataAvailable()
+        public void DailyReminders_OmitStatsLineWhenUserHasNoSignalsAndResolveOutcomesCorrectly()
         {
-            var emptyStats = new TrialReminderBackgroundService.RecentMarketStats(
+            var emptyStats = new UserSignalTrackingService.UserTradingStats(
                 HasStats: false,
                 OverallWinRate: 0.0,
+                DecisiveSignals: 0,
                 TotalSignals: 0,
-                TopPairs: Array.Empty<TrialReminderBackgroundService.PairWinRateStat>());
+                Pairs: Array.Empty<UserSignalTrackingService.UserPairStat>());
 
             string day1 = TrialReminderBackgroundService.BuildDailyValueReminderText(1, 48, emptyStats);
             string day3 = TrialReminderBackgroundService.BuildDay3UrgencyReminderText(12, emptyStats);
+            string expired = TrialReminderBackgroundService.BuildExpiredNoticeText(emptyStats);
 
             Assert.DoesNotContain("%", day1);
             Assert.DoesNotContain("%", day3);
+            Assert.DoesNotContain("%", expired);
             Assert.Equal("1 час", TrialReminderBackgroundService.FormatHoursRu(1));
             Assert.Equal("24 часа", TrialReminderBackgroundService.FormatHoursRu(24));
             Assert.Equal("12 часов", TrialReminderBackgroundService.FormatHoursRu(12));
-            Assert.Equal("114 сильных сигналов", TrialReminderBackgroundService.FormatStrongSignalsRu(114));
+            Assert.Equal("114 сигналов", TrialReminderBackgroundService.FormatSignalsRu(114));
+
+            Assert.Equal("WIN", UserSignalTrackingService.ResolveOutcome("BUY", 1.1000, 1.1005));
+            Assert.Equal("LOSS", UserSignalTrackingService.ResolveOutcome("BUY", 1.1000, 1.0995));
+            Assert.Equal("WIN", UserSignalTrackingService.ResolveOutcome("PUT", 1.1000, 1.0995));
+            Assert.Equal("TIE", UserSignalTrackingService.ResolveOutcome("PUT", 1.1000, 1.1000));
+            Assert.Equal("EUR/USD", UserSignalTrackingService.NormalizeDisplayPair("EURUSD_otc"));
+            Assert.Equal(15, UserSignalTrackingService.TimeframeToSeconds("s15"));
         }
     }
 }
