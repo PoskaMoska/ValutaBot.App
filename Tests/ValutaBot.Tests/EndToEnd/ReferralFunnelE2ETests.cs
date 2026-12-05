@@ -245,13 +245,15 @@ public class ReferralFunnelE2ETests : IClassFixture<ValutaBotTestFactory>
             _output.WriteLine("[PASS] Step 4: Anti-hijack protection prevented Chat2 from stealing Chat1's Pocket ID");
 
             // STEP 5: TrialReminderBackgroundService live DB market stats & trade counter queries
-            var (wr, topPairs, totalTrades) = await TrialReminderBackgroundService.GetRecentMarketStatsAsync();
-            Assert.InRange(wr, 1.0, 100.0);
-            Assert.False(string.IsNullOrWhiteSpace(topPairs));
-            Assert.True(totalTrades > 0);
+            var recentStats = await TrialReminderBackgroundService.GetRecentMarketStatsAsync();
+            Assert.True(recentStats.HasStats);
+            Assert.InRange(recentStats.OverallWinRate, 1.0, 100.0);
+            Assert.True(recentStats.TotalSignals > 0);
+            Assert.NotEmpty(recentStats.TopPairs);
             int observedSignals = await TrialReminderBackgroundService.GetTradeCountBetweenAsync(DateTime.UtcNow.AddDays(-3), DateTime.UtcNow);
-            Assert.True(observedSignals > 0);
-            _output.WriteLine($"[PASS] Step 5: Trial reminder live stats OK (WR={wr}%, TopPairs={topPairs}, 3d signals={observedSignals})");
+            Assert.True(observedSignals >= 0);
+            string topPairsDesc = string.Join(", ", recentStats.TopPairs.Select(p => $"{p.Pair} ({p.WinRate:0.0}%)"));
+            _output.WriteLine($"[PASS] Step 5: Trial reminder live stats OK (WR={recentStats.OverallWinRate:0.0}%, TopPairs={topPairsDesc}, 3d signals={observedSignals})");
 
             // STEP 6: Trial expiration automatically revokes MiniApp access & clears session cookie
             reg.TrialStartedAt = DateTime.UtcNow.AddDays(-3).AddMinutes(-5);

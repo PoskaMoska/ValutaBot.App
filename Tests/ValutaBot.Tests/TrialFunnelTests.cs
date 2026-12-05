@@ -1,6 +1,7 @@
 using System;
 using System.Threading.Tasks;
 using ValutaBot.MiniApp;
+using ValutaBot.MiniApp.Services;
 using Xunit;
 
 namespace ValutaBot.Tests
@@ -157,6 +158,66 @@ namespace ValutaBot.Tests
 
             Assert.True(alreadyUsedTrial);
             Assert.False(isStillActive); // Thus prompting for deposit instead of giving another 3 days
+        }
+
+        [Fact]
+        public void DailyReminders_RenderTruthfulStatsWithoutPocketIdOrDeadEndQuestion()
+        {
+            var stats = new TrialReminderBackgroundService.RecentMarketStats(
+                HasStats: true,
+                OverallWinRate: 69.0,
+                TotalSignals: 5542,
+                TopPairs: new[]
+                {
+                    new TrialReminderBackgroundService.PairWinRateStat("USD/CHF", 75.6, 603),
+                    new TrialReminderBackgroundService.PairWinRateStat("AUD/USD", 69.9, 762)
+                });
+
+            string day1 = TrialReminderBackgroundService.BuildDailyValueReminderText(1, 48, stats);
+            string day2 = TrialReminderBackgroundService.BuildDailyValueReminderText(2, 24, stats);
+            string day3 = TrialReminderBackgroundService.BuildDay3UrgencyReminderText(12, stats);
+            string expired = TrialReminderBackgroundService.BuildExpiredNoticeText(5542);
+
+            Assert.Contains("Прошёл 1 день тест-драйва.", day1);
+            Assert.Contains("48 часов", day1);
+            Assert.Contains("69.0%", day1);
+            Assert.Contains("USD/CHF (75.6%)", day1);
+            Assert.Contains("AUD/USD (69.9%)", day1);
+            Assert.DoesNotContain("Как ваши успехи", day1);
+            Assert.DoesNotContain("50 грн", day1);
+
+            Assert.Contains("Прошло 2 дня тест-драйва.", day2);
+            Assert.Contains("24 часа", day2);
+            Assert.Contains("69.0%", day2);
+            Assert.Contains("USD/CHF (75.6%)", day2);
+
+            Assert.Contains("12 часов", day3);
+            Assert.Contains("69.0%", day3);
+            Assert.Contains("AUD/USD (69.9%)", day3);
+
+            Assert.Contains("5 542 сильных сигнала", expired);
+            Assert.DoesNotContain("ID:", expired);
+            Assert.DoesNotContain("50 грн", expired);
+        }
+
+        [Fact]
+        public void DailyReminders_OmitStatsLineWhenNoRealDataAvailable()
+        {
+            var emptyStats = new TrialReminderBackgroundService.RecentMarketStats(
+                HasStats: false,
+                OverallWinRate: 0.0,
+                TotalSignals: 0,
+                TopPairs: Array.Empty<TrialReminderBackgroundService.PairWinRateStat>());
+
+            string day1 = TrialReminderBackgroundService.BuildDailyValueReminderText(1, 48, emptyStats);
+            string day3 = TrialReminderBackgroundService.BuildDay3UrgencyReminderText(12, emptyStats);
+
+            Assert.DoesNotContain("%", day1);
+            Assert.DoesNotContain("%", day3);
+            Assert.Equal("1 час", TrialReminderBackgroundService.FormatHoursRu(1));
+            Assert.Equal("24 часа", TrialReminderBackgroundService.FormatHoursRu(24));
+            Assert.Equal("12 часов", TrialReminderBackgroundService.FormatHoursRu(12));
+            Assert.Equal("114 сильных сигналов", TrialReminderBackgroundService.FormatStrongSignalsRu(114));
         }
     }
 }

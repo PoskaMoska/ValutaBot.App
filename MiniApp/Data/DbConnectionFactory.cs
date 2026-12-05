@@ -320,6 +320,7 @@ namespace ValutaBot.App.MiniApp.Data
                     trial_started_at TIMESTAMPTZ NULL,
                     trial_ends_at TIMESTAMPTZ NULL,
                     reminder_day2_sent BOOLEAN NOT NULL DEFAULT FALSE,
+                    reminder_day2_48h_sent BOOLEAN NOT NULL DEFAULT FALSE,
                     reminder_day3_sent BOOLEAN NOT NULL DEFAULT FALSE,
                     trial_expired_sent BOOLEAN NOT NULL DEFAULT FALSE
                 );
@@ -679,6 +680,7 @@ namespace ValutaBot.App.MiniApp.Data
                     ALTER TABLE registrations ADD COLUMN IF NOT EXISTS trial_started_at TIMESTAMPTZ NULL;
                     ALTER TABLE registrations ADD COLUMN IF NOT EXISTS trial_ends_at TIMESTAMPTZ NULL;
                     ALTER TABLE registrations ADD COLUMN IF NOT EXISTS reminder_day2_sent BOOLEAN NOT NULL DEFAULT FALSE;
+                    ALTER TABLE registrations ADD COLUMN IF NOT EXISTS reminder_day2_48h_sent BOOLEAN NOT NULL DEFAULT FALSE;
                     ALTER TABLE registrations ADD COLUMN IF NOT EXISTS reminder_day3_sent BOOLEAN NOT NULL DEFAULT FALSE;
                     ALTER TABLE registrations ADD COLUMN IF NOT EXISTS trial_expired_sent BOOLEAN NOT NULL DEFAULT FALSE;
                 END $$;

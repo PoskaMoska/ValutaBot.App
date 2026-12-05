@@ -15,6 +15,7 @@ public partial class TelegramBotService
         public DateTime? TrialStartedAt { get; set; }
         public DateTime? TrialEndsAt { get; set; }
         public bool ReminderDay2Sent { get; set; }
+        public bool ReminderDay248hSent { get; set; }
         public bool ReminderDay3Sent { get; set; }
         public bool TrialExpiredSent { get; set; }
     }
