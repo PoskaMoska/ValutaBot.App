@@ -142,12 +142,12 @@ namespace ValutaBot.MiniApp.Services
         {
             var (winRate, topPairs, totalSignals) = await GetRecentMarketStatsAsync();
             int remainingHours = reg.TrialEndsAt.HasValue ? Math.Max(1, (int)Math.Round((reg.TrialEndsAt.Value - now).TotalHours)) : 48;
-            string safePocketId = System.Net.WebUtility.HtmlEncode(reg.PocketId ?? "");
             string safeTopPairs = System.Net.WebUtility.HtmlEncode(topPairs ?? "EUR/USD и GBP/USD");
 
             string text =
-                $"📊 <b>Прошёл 1 день использования бота.</b> Сегодня наши алгоритмы показали винрейт <b>{winRate:0.#}%</b> по парам <b>{safeTopPairs}</b>. Как ваши успехи?\n\n" +
-                $"Напоминаем: пробный период для вашего аккаунта <code>{safePocketId}</code> действует ещё <b>{remainingHours} часов</b>. Чтобы сохранить доступ навсегда и перейти на реальный счёт, просто пополните баланс у брокера.";
+                $"📊 <b>Прошёл 1 день тест-драйва.</b>\n" +
+                $"За последнюю торговую сессию алгоритмы показали <b>{winRate:0.#}%</b> на парах <b>{safeTopPairs}</b>.\n\n" +
+                $"Ваш бесплатный доступ действует ещё <b>{remainingHours} часов</b>. Чтобы сохранить бота навсегда, достаточно пополнить счёт у брокера.";
 
             var keyboard = new
             {
@@ -166,11 +166,10 @@ namespace ValutaBot.MiniApp.Services
         private static async Task<bool> SendDay3UrgencyReminderAsync(string token, TelegramBotService.PocketRegistration reg, DateTime now)
         {
             int remainingHours = reg.TrialEndsAt.HasValue ? Math.Max(1, (int)Math.Round((reg.TrialEndsAt.Value - now).TotalHours)) : 12;
-            string safePocketId = System.Net.WebUtility.HtmlEncode(reg.PocketId ?? "");
 
             string text =
-                $"⏳ <b>До окончания бесплатного доступа осталось {remainingHours} часов!</b>\n\n" +
-                $"После этого бот прекратит отправку сигналов для вашего аккаунта <code>{safePocketId}</code>. Чтобы не прерывать торговлю, пополните баланс в личном кабинете брокера и нажмите кнопку \"Проверить депозит\".";
+                $"⏳ <b>До окончания пробного периода осталось {remainingHours} часов.</b>\n\n" +
+                $"После этого доступ к сигналам будет приостановлен. Чтобы продолжить без пауз, пополните баланс у брокера и нажмите кнопку ниже.";
 
             var keyboard = new
             {
@@ -189,16 +188,15 @@ namespace ValutaBot.MiniApp.Services
         private static async Task<bool> SendExpiredNoticeAsync(string token, TelegramBotService.PocketRegistration reg)
         {
             int signalsObserved = await GetTradeCountBetweenAsync(reg.TrialStartedAt, reg.TrialEndsAt);
-            string safePocketId = System.Net.WebUtility.HtmlEncode(reg.PocketId ?? "");
 
-            string signalsContext = signalsObserved > 0 
-                ? $"За время вашего 3-дневного тест-драйва алгоритмы выдали <b>{signalsObserved} сигналов</b>.\n\n" 
+            string signalsContext = signalsObserved > 0
+                ? $"За время вашего 3-дневного тест-драйва алгоритмы выдали <b>{signalsObserved} сигналов</b>.\n\n"
                 : "";
 
             string text =
-                $"🔒 <b>Пробный период завершён. Доступ к сигналам приостановлен.</b>\n\n" +
+                $"🔒 <b>Пробный период завершён — доступ к сигналам приостановлен.</b>\n\n" +
                 signalsContext +
-                $"Вы в любой момент можете активировать бота обратно — достаточно внести минимальный депозит на ваш зарегистрированный аккаунт (ID: <code>{safePocketId}</code>) и нажать кнопку ниже:";
+                $"Вернуть постоянный доступ можно в любой момент: пополните счёт у брокера и нажмите кнопку ниже.";
 
             var keyboard = new
             {
@@ -206,7 +204,7 @@ namespace ValutaBot.MiniApp.Services
                 {
                     new object[]
                     {
-                        new { text = "💳 Я внёс депозит — Активировать бота", callback_data = $"check_dep_{reg.PocketId}" }
+                        new { text = "💳 Я пополнил — Активировать бота", callback_data = $"check_dep_{reg.PocketId}" }
                     }
                 }
             };
@@ -225,14 +223,14 @@ namespace ValutaBot.MiniApp.Services
                 string since = DateTime.UtcNow.AddHours(-24).ToString("o");
 
                 var rows = (await conn.QueryAsync<(string Asset, bool? WasWin)>(
-                    "SELECT asset, was_win FROM trade_outcomes WHERE created_at::timestamptz >= @since::timestamptz AND direction IN ('BUY', 'PUT') AND was_win IS NOT NULL",
+                    "SELECT asset, was_win FROM trade_outcomes WHERE created_at::timestamptz >= @since::timestamptz AND direction IN ('BUY', 'PUT') AND was_win IS NOT NULL AND COALESCE(is_otc, false) = false",
                     new { since })).ToList();
 
                 if (rows.Count < 20)
                 {
-                    // Fallback to recent 200 real trades if 24h has few trades (e.g. weekend or quiet period)
+                    // Fallback to recent 200 real FX trades if 24h has few trades (e.g. weekend or quiet period)
                     rows = (await conn.QueryAsync<(string Asset, bool? WasWin)>(
-                        "SELECT asset, was_win FROM trade_outcomes WHERE direction IN ('BUY', 'PUT') AND was_win IS NOT NULL ORDER BY created_at DESC LIMIT 200")).ToList();
+                        "SELECT asset, was_win FROM trade_outcomes WHERE direction IN ('BUY', 'PUT') AND was_win IS NOT NULL AND COALESCE(is_otc, false) = false ORDER BY created_at DESC LIMIT 200")).ToList();
                 }
 
                 if (rows.Count == 0)
