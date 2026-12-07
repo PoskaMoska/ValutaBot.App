@@ -14,7 +14,7 @@ namespace ValutaBot.MiniApp.Services;
 
 public enum StorageZone
 {
-    Green,     // < 3600 MB: Preserve up to 30 days of operational subminute history
+    Green,     // < 3600 MB: Preserve up to 7 days of hot operational subminute history (full archive in Parquet)
     Yellow,    // 3600 - 4000 MB: Gentle 12h/cycle watermark trimming of oldest candles (min 4d floor)
     Red,       // 4000 - 4350 MB: 24h/cycle watermark trimming + 20-min cleanup + 6h shadow pruning
     Emergency  // >= 4350 MB (critical purge >= 4400 MB): Critical purge leaving >= 600 MB WAL/sort buffer on 5 GB volume
@@ -42,9 +42,10 @@ public class DataRetentionService : BackgroundService
     internal const double RedThresholdMb      = 4350.0; // >= 4000 MB: Red (24h/cycle, 20m poll); >= 4350 MB: Emergency
     internal const double EmergencyThresholdMb= 4350.0; // Leaves ~770 MB buffer for 128 MB WAL + vacuum/sort temps on 5 GB volume
     internal const int MinSafeSubminuteDays   = 4;
-    internal const int MaxSubminuteHistoryDays = 30;
+    internal const int MaxSubminuteHistoryDays = 7; // Hot Postgres window (full history archived to local Parquet)
     internal const int MaxHistoricalCandlesDays = 90;
-    internal const int MaxWeekendOtcCandlesDays = 30; // Hot Postgres window (full history archived to Parquet via export_otc_archive.py)
+    internal const int MaxWeekendOtcCandlesDays = 7; // Hot Postgres window (full history archived to Parquet via export_otc_archive.py)
+    internal const int MaxWeekendOtcExperimentsDays = 14;
 
     internal static StorageZone ClassifyStorageZone(double dbSizeMb) => dbSizeMb switch
     {
@@ -234,8 +235,10 @@ public class DataRetentionService : BackgroundService
         DateTime legacySubCutoffUtc = utcNow.Subtract(TimeSpan.FromHours(12));
         DateTime histCutoffUtc = utcNow.Subtract(TimeSpan.FromDays(MaxHistoricalCandlesDays));
         DateTime weekendOtcCandlesCutoffUtc = utcNow.Subtract(TimeSpan.FromDays(MaxWeekendOtcCandlesDays));
-        DateTime weekendArchiveCutoffUtc = utcNow.Subtract(TimeSpan.FromDays(90));
-        string weekendArchiveCutoffIso = weekendArchiveCutoffUtc.ToString("o");
+        DateTime weekendExperimentsCutoffUtc = utcNow.Subtract(TimeSpan.FromDays(MaxWeekendOtcExperimentsDays));
+        string weekendExperimentsCutoffIso = weekendExperimentsCutoffUtc.ToString("o");
+        DateTime paperTradesArchiveCutoffUtc = utcNow.Subtract(TimeSpan.FromDays(90));
+        string paperTradesArchiveCutoffIso = paperTradesArchiveCutoffUtc.ToString("o");
         var shadowCutoff = utcNow.Subtract(shadowRetention);
         var stalePendingCutoff = utcNow.AddHours(-2).ToString("o");
 
@@ -294,7 +297,7 @@ public class DataRetentionService : BackgroundService
                   FOR UPDATE SKIP LOCKED
               )", new { cutoff = weekendOtcCandlesCutoffUtc }, chunkSize: 5000);
 
-        await ExecuteChunkedDeleteSubminuteAsync(conn, "weekend_otc_experiments (>90d)",
+        await ExecuteChunkedDeleteSubminuteAsync(conn, $"weekend_otc_experiments (>{MaxWeekendOtcExperimentsDays}d)",
             @"DELETE FROM weekend_otc_experiments
               WHERE ctid IN (
                   SELECT ctid FROM weekend_otc_experiments
@@ -302,7 +305,7 @@ public class DataRetentionService : BackgroundService
                   ORDER BY created_at ASC
                   LIMIT 5000
                   FOR UPDATE SKIP LOCKED
-              )", new { cutoff = weekendArchiveCutoffIso }, chunkSize: 5000);
+              )", new { cutoff = weekendExperimentsCutoffIso }, chunkSize: 5000);
 
         await ExecuteChunkedDeleteSubminuteAsync(conn, "paper_trades (>90d)",
             @"DELETE FROM paper_trades
@@ -312,7 +315,7 @@ public class DataRetentionService : BackgroundService
                   ORDER BY created_at ASC
                   LIMIT 5000
                   FOR UPDATE SKIP LOCKED
-              )", new { cutoff = weekendArchiveCutoffIso }, chunkSize: 5000);
+              )", new { cutoff = paperTradesArchiveCutoffIso }, chunkSize: 5000);
 
         // 6. Importance Sampling and Pruning for trade_outcomes
         int shadowDeleted = 0;

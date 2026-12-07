@@ -512,6 +512,49 @@ class PatchTSTPredictor:
             cls._instance = cls()
         return cls._instance
 
+    @classmethod
+    def probe_status(cls) -> Dict[str, Any]:
+        """Lightweight health/status probe that avoids importing PyTorch (~400 MB RSS) until needed."""
+        if cls._instance is not None:
+            inst = cls._instance
+            ok = inst.is_available()
+            return {
+                "available": ok,
+                "loaded_in_ram": ok,
+                "version": inst._arch_tag if ok else None,
+                "architecture": inst._model_name if ok else "offline",
+                "metrics": inst.metrics if ok else {},
+                "drift": inst.drift_detector.get_status() if ok else {},
+            }
+
+        for p in _candidate_model_paths():
+            try:
+                if p.exists() and p.is_file() and p.stat().st_size > 1024:
+                    name = p.name.lower()
+                    version_tag = "v4" if "v4" in name else "v3"
+                    is_patch = "patch_tst" in name
+                    arch_tag = f"patch_tst_{version_tag}" if is_patch else f"seq_brain_{version_tag}"
+                    model_name = "dual_stream_patch_brain" if is_patch else "sequence_brain"
+                    return {
+                        "available": True,
+                        "loaded_in_ram": False,
+                        "version": arch_tag,
+                        "architecture": model_name,
+                        "metrics": {},
+                        "drift": {},
+                    }
+            except OSError:
+                continue
+
+        return {
+            "available": False,
+            "loaded_in_ram": False,
+            "version": None,
+            "architecture": "offline",
+            "metrics": {},
+            "drift": {},
+        }
+
     def _load_model(self):
         with self._lock:
             try:

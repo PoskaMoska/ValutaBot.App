@@ -76,8 +76,44 @@ def test_health_endpoint_patch_tst_status():
     data = resp.json()
     assert data["status"] == "ok"
     assert "patch_tst_available" in data
-    assert data["patch_tst_available"] is True, "PatchTST brain weights must be loaded and available in production!"
+    assert data["patch_tst_available"] is True, "PatchTST brain weights must be available on disk!"
     assert data["patch_tst_version"] in ("patch_tst_v3", "patch_tst_v4")
+    assert "quant_intervals" in data
+    assert "s5" in data["quant_intervals"]
+
+
+def test_health_and_subminute_predict_keep_patch_tst_lazy():
+    from models.patch_tst_predictor import PatchTSTPredictor
+    prev = PatchTSTPredictor._instance
+    PatchTSTPredictor._instance = None
+    try:
+        health_resp = client.get("/health")
+        assert health_resp.status_code == 200
+        h = health_resp.json()
+        assert h["patch_tst_available"] is True
+        assert h["patch_tst_loaded_in_ram"] is False
+        assert PatchTSTPredictor._instance is None
+
+        mock_candles = [
+            {
+                "openTime": 1700000000 + (i * 5),
+                "open": 1.1000,
+                "high": 1.1005,
+                "low": 1.0995,
+                "close": 1.1000 + (i * 0.00005),
+                "volume": 10,
+            }
+            for i in range(60)
+        ]
+        pred_resp = client.post(
+            "/predict",
+            json={"symbol": "EURUSD", "interval": "s5", "candles": mock_candles},
+            headers=HEADERS,
+        )
+        assert pred_resp.status_code == 200
+        assert PatchTSTPredictor._instance is None, "s5 inference must stay pure-NumPy without loading PyTorch"
+    finally:
+        PatchTSTPredictor._instance = prev
 
 
 @pytest.mark.skipif(not os.getenv("DATABASE_URL"), reason="Requires DATABASE_URL to run against database")

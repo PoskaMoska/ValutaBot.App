@@ -42,10 +42,12 @@ RUN pip3 install --no-cache-dir pytest httpx python-multipart && cd ml_service &
 # Open the port
 EXPOSE 5000 8765
 
-# SRE / Cloud Resilience: Workstation GC & heap limits for 512MB RAM containers on Railway
+# SRE / Cloud Resilience: Workstation GC + explicit 256MB managed heap cap + aggressive OS return
 ENV DOTNET_gcServer=0 \
     DOTNET_gcConcurrent=1 \
-    DOTNET_GCHeapHardLimitPercent=55
+    DOTNET_GCHeapHardLimit=0x10000000 \
+    DOTNET_GCConserveMemory=9 \
+    MALLOC_ARENA_MAX=2
 
 # Start the bot (the .NET app will automatically launch Python via Process.Start)
 ENTRYPOINT ["dotnet", "ValutaBot.App.dll"]

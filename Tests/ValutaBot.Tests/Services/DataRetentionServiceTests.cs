@@ -20,11 +20,12 @@ public class DataRetentionServiceTests
     }
 
     [Fact]
-    public void ComputeWatermarkSubminuteCutoffUtc_GreenZonePreservesThirtyDays()
+    public void ComputeWatermarkSubminuteCutoffUtc_GreenZonePreservesHotSevenDayWindow()
     {
         var now = new DateTime(2026, 11, 20, 18, 0, 0, DateTimeKind.Utc);
         DateTime? cutoff = DataRetentionService.ComputeWatermarkSubminuteCutoffUtc(StorageZone.Green, now, now.AddDays(-10));
-        Assert.Equal(now.AddDays(-30), cutoff);
+        Assert.Equal(now.AddDays(-DataRetentionService.MaxSubminuteHistoryDays), cutoff);
+        Assert.Equal(now.AddDays(-7), cutoff);
     }
 
     [Fact]

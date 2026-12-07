@@ -60,19 +60,27 @@ def verify_secret(x_internal_secret: str | None = Header(default=None)):
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    # Warm up PatchTST Neural Brain so weights are in memory immediately
-    try:
-        predictor = PatchTSTPredictor.get_instance()
-        active = predictor.is_available()
-        log.info(f"[Startup] PatchTST Neural Brain warmed up (available: {active}, tag: {predictor._arch_tag})")
-    except Exception as e:
-        log.error(f"[Startup] PatchTST warm-up failed: {e}", exc_info=True)
-
     try:
         quant_predictor = SubminuteQuantPredictor.get_instance()
         log.info(f"[Startup] SubminuteQuantPredictor warmed up (intervals: {sorted(quant_predictor.loaded_intervals)})")
     except Exception as e:
         log.error(f"[Startup] SubminuteQuantPredictor warm-up failed: {e}", exc_info=True)
+
+    # Lazy-load PyTorch/PatchTST by default (~400 MB RSS saved when serving s5..1min via pure-NumPy quant).
+    # Set EAGER_PATCH_TST=true to restore eager PyTorch warm-up at startup.
+    if os.getenv("EAGER_PATCH_TST", "").strip().lower() == "true":
+        try:
+            predictor = PatchTSTPredictor.get_instance()
+            active = predictor.is_available()
+            log.info(f"[Startup] PatchTST Neural Brain warmed up eagerly (available: {active}, tag: {predictor._arch_tag})")
+        except Exception as e:
+            log.error(f"[Startup] PatchTST warm-up failed: {e}", exc_info=True)
+    else:
+        status = PatchTSTPredictor.probe_status()
+        log.info(
+            f"[Startup] PatchTST Neural Brain in lazy-load mode "
+            f"(weights_on_disk: {status['available']}, tag: {status['version']}; PyTorch deferred until >=5m inference)"
+        )
 
     yield
 
@@ -139,36 +147,58 @@ class TrainFeedback(BaseModel):
 @app.get("/health")
 async def health(full: bool = False):
     uptime = round(time.time() - START_TIME)
-    patch_pred = PatchTSTPredictor.get_instance()
-    patch_ok = patch_pred.is_available()
-    patch_ver = patch_pred._arch_tag if patch_ok else None
+    patch_status = PatchTSTPredictor.probe_status()
+    patch_ok = bool(patch_status["available"])
+    patch_ver = patch_status["version"]
+    patch_arch = patch_status["architecture"]
+    patch_metrics = patch_status["metrics"]
+    quant_intervals = sorted(SubminuteQuantPredictor.get_instance().loaded_intervals)
 
     result = {
         "status": "ok",
         "uptime_seconds": uptime,
-        "models_loaded": 1 if patch_ok else 0,
+        "models_loaded": (1 if patch_status["loaded_in_ram"] else 0) + (1 if quant_intervals else 0),
+        "quant_intervals": quant_intervals,
         "patch_tst_available": patch_ok,
+        "patch_tst_loaded_in_ram": bool(patch_status["loaded_in_ram"]),
         "patch_tst_version": patch_ver,
-        "architecture": patch_pred._model_name if patch_ok else "offline",
-        "metrics": patch_pred.metrics if patch_ok else {},
-        "models": [{"name": patch_pred._model_name, "version": patch_ver, "accuracy": patch_pred.metrics.get("accuracy")}] if patch_ok else [],
-        "drift": patch_pred.drift_detector.get_status() if patch_ok else {}
+        "architecture": patch_arch,
+        "metrics": patch_metrics,
+        "models": [{"name": patch_arch, "version": patch_ver, "accuracy": patch_metrics.get("accuracy")}] if patch_ok else [],
+        "drift": patch_status["drift"]
     }
     return result
 
 @app.api_route("/reload-models", methods=["GET", "POST"])
 def reload_models():
-    patch_pred = PatchTSTPredictor.get_instance()
-    patch_pred._load_model()
+    SubminuteQuantPredictor._instance = None
+    quant_pred = SubminuteQuantPredictor.get_instance()
+    if PatchTSTPredictor._instance is not None:
+        PatchTSTPredictor._instance._load_model()
+    patch_status = PatchTSTPredictor.probe_status()
     return {
         "status": "ok",
-        "available": patch_pred.is_available(),
-        "architecture": patch_pred._model_name,
-        "metrics": patch_pred.metrics
+        "available": patch_status["available"],
+        "loaded_in_ram": patch_status["loaded_in_ram"],
+        "quant_intervals": sorted(quant_pred.loaded_intervals),
+        "architecture": patch_status["architecture"],
+        "metrics": patch_status["metrics"]
     }
 
 @app.get("/diagnostics/drift")
 def get_drift_diagnostics():
+    if PatchTSTPredictor._instance is None:
+        status = PatchTSTPredictor.probe_status()
+        if not status["available"]:
+            raise HTTPException(status_code=503, detail="Neural Brain model not available")
+        return {
+            "sample_count": 0,
+            "window_size": 100,
+            "mean_entropy": 0.0,
+            "drift_detected": False,
+            "drift_type": "LAZY_UNLOADED",
+            "class_frequencies": {"HOLD": 0.0, "BUY": 0.0, "PUT": 0.0},
+        }
     patch_pred = PatchTSTPredictor.get_instance()
     if not patch_pred.is_available():
         raise HTTPException(status_code=503, detail="Neural Brain model not available")
@@ -176,16 +206,18 @@ def get_drift_diagnostics():
 
 @app.get("/models")
 def list_models():
-    patch_pred = PatchTSTPredictor.get_instance()
-    if patch_pred.is_available():
+    patch_status = PatchTSTPredictor.probe_status()
+    if patch_status["available"]:
+        m = patch_status["metrics"] or {}
         return [{
             "symbol": "ALL",
             "interval": "ALL",
-            "model_name": patch_pred._model_name,
-            "version": patch_pred._arch_tag,
-            "accuracy": patch_pred.metrics.get("accuracy"),
-            "val_loss": patch_pred.metrics.get("val_loss"),
-            "ece": patch_pred.metrics.get("ece")
+            "model_name": patch_status["architecture"],
+            "version": patch_status["version"],
+            "loaded_in_ram": patch_status["loaded_in_ram"],
+            "accuracy": m.get("accuracy"),
+            "val_loss": m.get("val_loss"),
+            "ece": m.get("ece")
         }]
     return []
 
