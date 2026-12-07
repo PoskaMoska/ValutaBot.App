@@ -75,6 +75,15 @@ META_CAL_RICH_FEATURES: List[str] = META_CAL_ALL_FEATURES + [
     "exp_split",
 ]
 
+# v4 Clock-free, broker-payout-aware confidence vocabulary: replaces memorizable UTC hour
+# harmonics with live broker implied-volatility regime (`payout_norm`, `is_high_payout`).
+META_CAL_PURE_V4_FEATURES: List[str] = [
+    f for f in META_CAL_RICH_FEATURES if f not in ("hr_sin", "hr_cos")
+] + [
+    "payout_norm",
+    "is_high_payout",
+]
+
 # Legacy directional vocabularies (preserved for backward compatibility)
 META_DIR_SIMPLE_FEATURES: List[str] = [
     "f_logit_raw",
@@ -154,7 +163,46 @@ META_DIR_REGIME_INV: List[str] = [
 META_DIR_FULL25_FEATURES: List[str] = META_DIR_CALM14_SIGNED + META_DIR_REGIME_INV
 META_DIR_HYBRID29_FEATURES: List[str] = META_DIR_HYBRID18_SIGNED + META_DIR_REGIME_INV
 
-_ALL_SIGNED_DIR_NAMES = set(META_DIR_REGIME_FEATURES) | set(META_DIR_CALM14_SIGNED) | set(META_DIR_HYBRID18_SIGNED)
+# v4 Clock-free, payout-aware antisymmetric directional vocabulary:
+# drops Fourier clock harmonics (prevents memorizing specific night hours across days)
+# and adds live broker implied-volatility regime (`payout_norm`, `is_high_payout`, low-payout interactions).
+META_DIR_PURE15_SIGNED: List[str] = [
+    "logit_raw",
+    "t_r15",
+    "t_r5",
+    "t_pur",
+    "t_dxy5",
+    "t_res5",
+    "t_sg",
+    "ta",
+    "ppos_c",
+    "t_pur_calm",
+    "t_r15_calm",
+    "t_pur_us_shock",
+    "t_pur_jpy",
+    "t_pur_lowpay",
+    "t_r15_lowpay",
+]
+META_DIR_PURE_REGIME_INV: List[str] = [
+    "adx_norm",
+    "is_strong_trend",
+    "ent",
+    "is_london",
+    "is_us_shock",
+    "is_jpy",
+    "exp_split",
+    "ticks5",
+    "payout_norm",
+    "is_high_payout",
+]
+META_DIR_PURE25_FEATURES: List[str] = META_DIR_PURE15_SIGNED + META_DIR_PURE_REGIME_INV
+
+_ALL_SIGNED_DIR_NAMES = (
+    set(META_DIR_REGIME_FEATURES)
+    | set(META_DIR_CALM14_SIGNED)
+    | set(META_DIR_HYBRID18_SIGNED)
+    | set(META_DIR_PURE15_SIGNED)
+)
 
 
 def _safe_float(val: Any) -> Optional[float]:
@@ -292,6 +340,7 @@ def build_live_meta_feature_map(
     adx = _extract_field(raw, "Adx", "adx", "adx_at_signal")
     entropy = _extract_field(raw, "PriceEntropy", "price_entropy")
     hour_utc = _extract_field(raw, "HourUtc", "hour_utc")
+    payout_raw = _extract_field(raw, "Payout", "payout")
     ta_score = _extract_ta_score(raw)
 
     if expert_agreement is None:
@@ -310,6 +359,9 @@ def build_live_meta_feature_map(
     is_london = 1.0 if (7 <= hr_int < 13) else 0.0
     is_us_shock = 1.0 if (13 <= hr_int <= 14) else 0.0
     exp_split = 1.0 if (expert_agreement is not None and math.isfinite(expert_agreement) and expert_agreement < 0.99) else 0.0
+    pay_val = min(max(payout_raw if (payout_raw is not None and payout_raw > 0.0) else 82.0, 30.0), 98.0)
+    payout_norm = (pay_val - 80.0) / 15.0
+    is_high_payout = 1.0 if pay_val >= 80.0 else 0.0
 
     return {
         "logit_ml_conf": _logit_scalar(base_ml_conf),
@@ -334,6 +386,8 @@ def build_live_meta_feature_map(
         "is_jpy": _is_jpy_symbol(symbol),
         "ta_aligned": min(max(ta_score if ta_score is not None else 0.0, -1.0), 1.0) * dir_sign,
         "exp_split": exp_split,
+        "payout_norm": payout_norm,
+        "is_high_payout": is_high_payout,
     }
 
 
@@ -378,6 +432,7 @@ def build_live_directional_meta_feature_map(
     ppos_v = _extract_field(raw, "PricePositionPct", "price_position_pct")
     ta_v = _extract_ta_score(raw)
     hr_v = _extract_field(raw, "HourUtc", "hour_utc")
+    payout_raw = _extract_field(raw, "Payout", "payout")
 
     if expert_agreement is None:
         expert_agreement = _extract_field(raw, "ExpertAgreement", "expert_agreement")
@@ -418,9 +473,13 @@ def build_live_directional_meta_feature_map(
     calm_gate = min(max(1.0 - 0.45 * is_strong_trend - 0.45 * is_us_shock - 0.25 * exp_split, 0.15), 1.0)
     calm_simple = min(max(1.0 - 0.50 * is_strong_trend - 0.50 * is_us_shock, 0.20), 1.0)
     adx_hi_legacy = 1.0 if adx_val > 25.0 else 0.0
+    pay_val = min(max(payout_raw if (payout_raw is not None and payout_raw > 0.0) else 82.0, 30.0), 98.0)
+    payout_norm = (pay_val - 80.0) / 15.0
+    is_high_payout = 1.0 if pay_val >= 80.0 else 0.0
+    is_low_payout = 1.0 - is_high_payout
 
     return {
-        # v3 hybrid/calm directional features
+        # v3/v4 hybrid/calm/pure directional features
         "logit_raw": logit_raw,
         "t_r15": t_r15,
         "t_r5": t_r5,
@@ -440,7 +499,9 @@ def build_live_directional_meta_feature_map(
         "t_pur_asia": t_pur * is_asia * (1.0 - is_strong_trend),
         "t_pur_us_shock": t_pur * is_us_shock,
         "t_pur_jpy": t_pur * is_jpy,
-        # v3 market-regime invariant context
+        "t_pur_lowpay": t_pur * is_low_payout * calm_gate,
+        "t_r15_lowpay": t_r15 * is_low_payout * calm_gate,
+        # v3/v4 market-regime invariant context
         "adx_norm": adx_norm,
         "is_strong_trend": is_strong_trend,
         "ent": ent_val,
@@ -452,6 +513,8 @@ def build_live_directional_meta_feature_map(
         "is_jpy": is_jpy,
         "exp_split": exp_split,
         "ticks5": min(max(ticks_5s, 0.0), 60.0),
+        "payout_norm": payout_norm,
+        "is_high_payout": is_high_payout,
         # Backward-compatible v2 aliases
         "f_logit_raw": logit_raw,
         "f_t_r15": t_r15,

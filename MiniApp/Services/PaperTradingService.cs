@@ -29,6 +29,34 @@ public static class PaperTradingService
     public const double DefaultStakeUsd = 1.0;
     public const int DefaultSimulatedDelayMs = 250;
     public const double MaxAdverseSlippageBps = 1.5;
+    public const int MinWeekdaySimProbabilityPct = 60;
+    public const double MinExpectedValueEdge = 0.025; // Require >= +2.5% positive EV per $1 staked
+
+    internal static bool IsWeekendSimEnabled()
+    {
+        string? raw = Environment.GetEnvironmentVariable("ENABLE_WEEKEND_PAPER_SIM");
+        return string.Equals(raw?.Trim(), "true", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// Computes exact binary-options expected value per $1 staked: EV = p * (payout/100) - (1 - p).
+    /// Returns true only when probability meets the minimum confidence floor AND clears positive EV
+    /// against the live broker payout with a safety margin.
+    /// </summary>
+    internal static (bool Passed, double ExpectedValue) EvaluatePositiveEvGate(
+        int probabilityPct,
+        double payoutPct,
+        int minProbPct = MinWeekdaySimProbabilityPct,
+        double minEv = MinExpectedValueEdge)
+    {
+        if (probabilityPct < minProbPct || !double.IsFinite(payoutPct) || payoutPct <= 0.0)
+            return (false, -1.0);
+
+        double p = Math.Clamp(probabilityPct / 100.0, 0.50, 0.99);
+        double pay = Math.Clamp(payoutPct, 50.0, 99.0) / 100.0;
+        double ev = p * pay - (1.0 - p);
+        return (ev >= minEv, Math.Round(ev, 5));
+    }
 
     private static readonly ConcurrentDictionary<string, long> _cooldownSw =
         new(StringComparer.OrdinalIgnoreCase);
@@ -414,6 +442,17 @@ public static class PaperTradingService
         if (direction is not ("BUY" or "PUT")) return;
         if (entryPrice <= 1e-8 || !double.IsFinite(entryPrice) || intervalSecs <= 0) return;
 
+        double safePayout = double.IsFinite(payoutPct) && payoutPct > 0 ? Math.Clamp(payoutPct, 50.0, 99.0) : 82.0;
+        if (string.Equals(accountMode, AccountWeekday, StringComparison.OrdinalIgnoreCase))
+        {
+            var (evOk, _) = EvaluatePositiveEvGate(probability, safePayout);
+            if (!evOk) return;
+        }
+        else if (string.Equals(accountMode, AccountWeekendSim, StringComparison.OrdinalIgnoreCase) && !IsWeekendSimEnabled())
+        {
+            return;
+        }
+
         string normTf = TimeframeNormalizer.Normalize(timeframe).ToLowerInvariant();
         int horizonBars = Math.Max(1, targetHorizon);
         int tradeDurationSecs = Math.Max(horizonBars * intervalSecs, intervalSecs);
@@ -457,7 +496,6 @@ public static class PaperTradingService
         }
 
         DateTime verifyAtUtc = fillUtc.AddSeconds(tradeDurationSecs);
-        double safePayout = double.IsFinite(payoutPct) && payoutPct > 0 ? Math.Clamp(payoutPct, 50.0, 99.0) : 82.0;
 
         try
         {

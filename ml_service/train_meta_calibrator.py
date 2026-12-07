@@ -43,11 +43,14 @@ from models.meta_calibrator import (  # noqa: E402
     DEFAULT_META_TREES_PATH,
     META_CAL_ALL_FEATURES,
     META_CAL_CORE_FEATURES,
+    META_CAL_PURE_V4_FEATURES,
     META_CAL_RICH_FEATURES,
     META_DIR_CALM14_SIGNED,
     META_DIR_FULL25_FEATURES,
     META_DIR_HYBRID18_SIGNED,
     META_DIR_HYBRID29_FEATURES,
+    META_DIR_PURE15_SIGNED,
+    META_DIR_PURE25_FEATURES,
     MetaCalibrator,
     eval_meta_tree_single,
 )
@@ -65,6 +68,7 @@ SELECT
     exit_price,
     was_win,
     probability,
+    payout,
     COALESCE((ml_telemetry->>'base_ml_prob')::float, ml_prob) AS ml_prob,
     COALESCE((ml_telemetry->>'raw_uncapped_prob')::float, (ml_telemetry->>'base_ml_prob')::float, ml_prob) AS raw_uncapped_prob,
     ml_model_version,
@@ -201,6 +205,10 @@ def build_training_features(df: pd.DataFrame) -> Tuple[pd.DataFrame, np.ndarray,
 
     exp_ag = df["expert_agreement"].astype(float).values if "expert_agreement" in df.columns else np.full(len(df), np.nan)
     exp_split = np.where(np.isfinite(exp_ag) & (exp_ag < 0.99), 1.0, 0.0)
+    pay_raw = df["payout"].astype(float).values if "payout" in df.columns else np.full(len(df), 82.0)
+    pay_val = np.clip(np.where(np.isfinite(pay_raw) & (pay_raw > 0.0), pay_raw, 82.0), 30.0, 98.0)
+    payout_norm = (pay_val - 80.0) / 15.0
+    is_high_payout = (pay_val >= 80.0).astype(float)
 
     F = pd.DataFrame(
         {
@@ -226,6 +234,8 @@ def build_training_features(df: pd.DataFrame) -> Tuple[pd.DataFrame, np.ndarray,
             "is_jpy": is_jpy,
             "ta_aligned": ta_al,
             "exp_split": exp_split,
+            "payout_norm": payout_norm,
+            "is_high_payout": is_high_payout,
         },
         index=df.index,
     )
@@ -287,6 +297,11 @@ def build_directional_training_features(df: pd.DataFrame) -> Tuple[pd.DataFrame,
     exp_split = np.where(np.isfinite(exp_a) & (exp_a < 0.99), 1.0, 0.0)
 
     calm_gate = np.clip(1.0 - 0.45 * is_strong_trend - 0.45 * is_us_shock - 0.25 * exp_split, 0.15, 1.0)
+    pay_raw = df["payout"].astype(float).values if "payout" in df.columns else np.full(len(df), 82.0)
+    pay_val = np.clip(np.where(np.isfinite(pay_raw) & (pay_raw > 0.0), pay_raw, 82.0), 30.0, 98.0)
+    payout_norm = (pay_val - 80.0) / 15.0
+    is_high_payout = (pay_val >= 80.0).astype(float)
+    is_low_payout = 1.0 - is_high_payout
 
     F_dir = pd.DataFrame(
         {
@@ -309,6 +324,8 @@ def build_directional_training_features(df: pd.DataFrame) -> Tuple[pd.DataFrame,
             "t_pur_asia": t_pur * is_asia * (1.0 - is_strong_trend),
             "t_pur_us_shock": t_pur * is_us_shock,
             "t_pur_jpy": t_pur * is_jpy,
+            "t_pur_lowpay": t_pur * is_low_payout * calm_gate,
+            "t_r15_lowpay": t_r15 * is_low_payout * calm_gate,
             "adx_norm": adx_norm,
             "is_strong_trend": is_strong_trend,
             "ent": ent_val,
@@ -320,6 +337,8 @@ def build_directional_training_features(df: pd.DataFrame) -> Tuple[pd.DataFrame,
             "is_jpy": is_jpy,
             "exp_split": exp_split,
             "ticks5": ticks_val,
+            "payout_norm": payout_norm,
+            "is_high_payout": is_high_payout,
         },
         index=df.index,
     )
@@ -550,8 +569,13 @@ def main() -> None:
         ("full17", META_CAL_ALL_FEATURES, 0.0),
         ("rich22", META_CAL_RICH_FEATURES, 0.0),
         ("rich22_blend", META_CAL_RICH_FEATURES, 0.50),
+        ("pure22_v4_lr", META_CAL_PURE_V4_FEATURES, 0.0),
+        ("pure22_v4_blend", META_CAL_PURE_V4_FEATURES, 0.50),
     ]
     dir_candidates = [
+        ("dir_pure25_lr", META_DIR_PURE15_SIGNED, META_DIR_PURE25_FEATURES, 0.00),
+        ("dir_pure25_blend", META_DIR_PURE15_SIGNED, META_DIR_PURE25_FEATURES, 0.50),
+        ("dir_pure25_lgb", META_DIR_PURE15_SIGNED, META_DIR_PURE25_FEATURES, 1.00),
         ("dir_full25_blend", META_DIR_CALM14_SIGNED, META_DIR_FULL25_FEATURES, 0.50),
         ("dir_full25_lgb", META_DIR_CALM14_SIGNED, META_DIR_FULL25_FEATURES, 1.00),
         ("dir_hybrid29_blend", META_DIR_HYBRID18_SIGNED, META_DIR_HYBRID29_FEATURES, 0.50),
@@ -637,55 +661,56 @@ def main() -> None:
                 X_tr_d = F_dir.loc[dmask, tree_feats].to_numpy(dtype=np.float64, copy=True)
                 smask = np.array([f in set(lr_feats) for f in tree_feats], dtype=bool)
                 for c_reg in (0.005, 0.02):
-                    oof_up, dvalid = eval_dir_walk_forward(
-                        ts_d, X_lr_d, X_tr_d, smask, rp_d, yu_d,
-                        c_reg=c_reg, blend_w=1.00, tree_w=tw, min_prob=0.50, max_prob=cap,
-                    )
-                    if int(dvalid.sum()) < 1500:
-                        continue
-                    yv_u, pv_u, bv_u = yu_d[dvalid], oof_up[dvalid], rp_d[dvalid]
-                    conf_d = np.clip(np.maximum(pv_u, 1.0 - pv_u), 0.50, cap)
-                    won_d = (((pv_u >= 0.50) & (yv_u == 1)) | ((pv_u < 0.50) & (yv_u == 0))).astype(np.float64)
-                    conf_b = np.maximum(bv_u, 1.0 - bv_u)
-                    won_b = (((bv_u >= 0.50) & (yv_u == 1)) | ((bv_u < 0.50) & (yv_u == 0))).astype(np.float64)
+                    for bw in (0.35, 0.65, 1.00):
+                        oof_up, dvalid = eval_dir_walk_forward(
+                            ts_d, X_lr_d, X_tr_d, smask, rp_d, yu_d,
+                            c_reg=c_reg, blend_w=bw, tree_w=tw, min_prob=0.50, max_prob=cap,
+                        )
+                        if int(dvalid.sum()) < 1500:
+                            continue
+                        yv_u, pv_u, bv_u = yu_d[dvalid], oof_up[dvalid], rp_d[dvalid]
+                        conf_d = np.clip(np.maximum(pv_u, 1.0 - pv_u), 0.50, cap)
+                        won_d = (((pv_u >= 0.50) & (yv_u == 1)) | ((pv_u < 0.50) & (yv_u == 0))).astype(np.float64)
+                        conf_b = np.maximum(bv_u, 1.0 - bv_u)
+                        won_b = (((bv_u >= 0.50) & (yv_u == 1)) | ((bv_u < 0.50) & (yv_u == 0))).astype(np.float64)
 
-                    ll = float(log_loss(yv_u, np.clip(pv_u, 1e-4, 1.0 - 1e-4)))
-                    b_ll = float(log_loss(yv_u, np.clip(bv_u, 1e-4, 1.0 - 1e-4)))
-                    auc = float(roc_auc_score(yv_u, pv_u))
-                    b_auc = float(roc_auc_score(yv_u, bv_u))
-                    ece = compute_ece(won_d, conf_d)
-                    b_ece = compute_ece(won_b, conf_b)
-                    t20 = float(won_d[conf_d >= np.quantile(conf_d, 0.80)].mean() * 100.0)
-                    t10 = float(won_d[conf_d >= np.quantile(conf_d, 0.90)].mean() * 100.0)
-                    bt20 = float(won_b[conf_b >= np.quantile(conf_b, 0.80)].mean() * 100.0)
-                    bt10 = float(won_b[conf_b >= np.quantile(conf_b, 0.90)].mean() * 100.0)
-                    obj = ll + 0.0008 * ece - 0.00010 * (t10 - 50.0)
-                    if obj < best_dir_obj:
-                        best_dir_obj = obj
-                        best_dir = {
-                            "mode": "directional",
-                            "tag": tag,
-                            "features": lr_feats,
-                            "tree_features": tree_feats,
-                            "signed_mask": smask,
-                            "tree_weight": tw,
-                            "c_reg": c_reg,
-                            "blend_weight": 1.00,
-                            "n_train": int(dmask.sum()),
-                            "n_oos": int(dvalid.sum()),
-                            "base_auc": b_auc,
-                            "oof_auc": auc,
-                            "base_ll": b_ll,
-                            "oof_ll": ll,
-                            "base_brier": float(brier_score_loss(yv_u, bv_u)),
-                            "oof_brier": float(brier_score_loss(yv_u, pv_u)),
-                            "base_ece": b_ece,
-                            "oof_ece": ece,
-                            "base_t20": bt20,
-                            "oof_t20": t20,
-                            "base_t10": bt10,
-                            "oof_t10": t10,
-                        }
+                        ll = float(log_loss(yv_u, np.clip(pv_u, 1e-4, 1.0 - 1e-4)))
+                        b_ll = float(log_loss(yv_u, np.clip(bv_u, 1e-4, 1.0 - 1e-4)))
+                        auc = float(roc_auc_score(yv_u, pv_u))
+                        b_auc = float(roc_auc_score(yv_u, bv_u))
+                        ece = compute_ece(won_d, conf_d)
+                        b_ece = compute_ece(won_b, conf_b)
+                        t20 = float(won_d[conf_d >= np.quantile(conf_d, 0.80)].mean() * 100.0)
+                        t10 = float(won_d[conf_d >= np.quantile(conf_d, 0.90)].mean() * 100.0)
+                        bt20 = float(won_b[conf_b >= np.quantile(conf_b, 0.80)].mean() * 100.0)
+                        bt10 = float(won_b[conf_b >= np.quantile(conf_b, 0.90)].mean() * 100.0)
+                        obj = ll + 0.0008 * ece - 0.00010 * (t10 - 50.0)
+                        if obj < best_dir_obj:
+                            best_dir_obj = obj
+                            best_dir = {
+                                "mode": "directional",
+                                "tag": tag,
+                                "features": lr_feats,
+                                "tree_features": tree_feats,
+                                "signed_mask": smask,
+                                "tree_weight": tw,
+                                "c_reg": c_reg,
+                                "blend_weight": bw,
+                                "n_train": int(dmask.sum()),
+                                "n_oos": int(dvalid.sum()),
+                                "base_auc": b_auc,
+                                "oof_auc": auc,
+                                "base_ll": b_ll,
+                                "oof_ll": ll,
+                                "base_brier": float(brier_score_loss(yv_u, bv_u)),
+                                "oof_brier": float(brier_score_loss(yv_u, pv_u)),
+                                "base_ece": b_ece,
+                                "oof_ece": ece,
+                                "base_t20": bt20,
+                                "oof_t20": t20,
+                                "base_t10": bt10,
+                                "oof_t10": t10,
+                            }
 
         # Pick winner strictly by apples-to-apples OOS gain over base model (ll_gain, ECE, Top-10%)
         assert best_conf is not None

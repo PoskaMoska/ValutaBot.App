@@ -1717,6 +1717,15 @@ public class MarketAnalysisOrchestrator(
             }
         }
 
+        bool hotCacheIsOtc = PriceFeed.UsePocketOption && PocketOptionWebSocketStream.IsCurrentlyOtc(prep.CleanAsset);
+        ValutaBot.MiniApp.Services.HotPairCache.Record(
+            prep.CleanAsset,
+            timeframe,
+            cm.Consensus.FinalDirection,
+            cm.Consensus.Probability,
+            currentPayout,
+            hotCacheIsOtc);
+
         return new ExecutionOutcome(
             currentLivePrice,
             isGoldenSetup,

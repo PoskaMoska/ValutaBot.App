@@ -385,6 +385,24 @@ public static partial class MiniAppController
             }
         }).RequireRateLimiting("Analyze");
 
+        app.MapGet("/api/pairs/hot", async Task<IResult> (HttpContext context, string? timeframe) =>
+        {
+            context.Response.Headers.CacheControl = "no-cache, no-store, must-revalidate";
+            var auth = await AuthService.IsRequestAuthorizedDetailed(context);
+            if (!auth.IsAuthorized)
+                return UnauthorizedAuthResponse(auth);
+
+            AuthService.EnsureSessionCookieIfNeeded(context, auth);
+            string tf = string.IsNullOrWhiteSpace(timeframe) ? "m1" : TimeframeNormalizer.Normalize(timeframe);
+            string[] hot = ValutaBot.MiniApp.Services.HotPairCache.GetHotAssets(tf);
+            return Results.Json(new
+            {
+                timeframe = tf,
+                hot = hot,
+                updatedAt = DateTime.UtcNow.ToString("o")
+            });
+        });
+
         app.MapGet("/api/chart-ohlc", async Task<IResult> (HttpContext context, string? asset, string? timeframe, ValutaBot.MiniApp.MarketDataFetcher fetcher) =>
         {
             var auth = await AuthService.IsRequestAuthorizedDetailed(context);

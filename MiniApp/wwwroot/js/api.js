@@ -1099,3 +1099,26 @@ export async function executeAnalysis() {
         }
     }
 }
+
+export async function fetchHotPairs(tf = currentTf, timeoutMs = 2500) {
+    if (!checkNetworkOnline() || typeof fetch !== 'function') return [];
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timeoutId = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
+    try {
+        const res = await fetch(`/api/pairs/hot?timeframe=${encodeURIComponent(tf || 'm1')}`, {
+            method: 'GET',
+            credentials: 'same-origin',
+            headers: {
+                'X-Telegram-Init-Data': resolveAuthData()
+            },
+            signal: controller ? controller.signal : undefined
+        });
+        if (!res.ok) return [];
+        const data = await res.json();
+        return Array.isArray(data && data.hot) ? data.hot : [];
+    } catch (_) {
+        return [];
+    } finally {
+        if (timeoutId) clearTimeout(timeoutId);
+    }
+}

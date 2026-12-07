@@ -190,20 +190,22 @@ public class DataRetentionService : BackgroundService
         switch (telemetry.ActiveZone)
         {
             case StorageZone.Green:
-                shadowRetention = TimeSpan.FromDays(2);
+                shadowRetention = TimeSpan.FromDays(14);
                 doImportanceSampling = true;
                 doRedZonePruning = false;
                 break;
 
             case StorageZone.Yellow:
-                shadowRetention = TimeSpan.FromHours(24);
+                // Protect directional SHADOW_BUY/SHADOW_PUT outcomes for unbiased MetaCalibrator training;
+                // recover space via features_json compaction + candle watermark trimming instead of deleting ML labels.
+                shadowRetention = TimeSpan.FromDays(14);
                 doImportanceSampling = true;
-                doRedZonePruning = true;
+                doRedZonePruning = false;
                 break;
 
             case StorageZone.Red:
             default:
-                shadowRetention = TimeSpan.FromHours(6);
+                shadowRetention = TimeSpan.FromDays(3);
                 doImportanceSampling = true;
                 doRedZonePruning = true;
                 break;
@@ -332,34 +334,33 @@ public class DataRetentionService : BackgroundService
 
         if (doImportanceSampling)
         {
-            chopStrided = await ExecuteChunkedDeleteSubminuteAsync(conn, "trade_outcomes (Importance Sampling Stride)",
+            chopStrided = await ExecuteChunkedDeleteSubminuteAsync(conn, "trade_outcomes (Noise HOLD/NEUTRAL Pruning)",
                 @"DELETE FROM trade_outcomes
                   WHERE ctid IN (
                       SELECT ctid FROM trade_outcomes
-                      WHERE direction NOT IN ('BUY', 'PUT')
+                      WHERE direction IN ('HOLD', 'NEUTRAL', 'SHADOW_NEUTRAL')
                         AND created_at::timestamptz < NOW() - INTERVAL '24 hours'
-                        AND smc_bos_dir = 'NONE'
-                        AND smc_has_ob = false
-                        AND COALESCE(ABS(pnl_bps), 0) <= 1e-4
-                        AND MOD(ABS(hashtext(id)), 5) != 0
                       LIMIT 3000
                       FOR UPDATE SKIP LOCKED
                   )", new { }, chunkSize: 3000);
 
             var jsonCutoff = DateTime.UtcNow.AddHours(-6).ToString("o");
             var jsonCutoffLegacy = DateTime.UtcNow.AddHours(-6).ToString("yyyy-MM-dd HH:mm:ss+00");
-            jsonCompacted = await ExecuteSafeDeleteAsync(conn, "trade_outcomes (Features JSON Compaction)",
+            // Compact heavy features_json + reasoning_text after 6h while preserving ml_telemetry & all numeric ML columns
+            jsonCompacted = await ExecuteSafeDeleteAsync(conn, "trade_outcomes (Heavy Payload Compaction)",
                 @"WITH targets AS (
                       SELECT ctid FROM trade_outcomes
-                      WHERE features_json IS NOT NULL
-                        AND octet_length(features_json) > 2500
-                        AND (created_at::timestamptz < @cutoff::timestamptz OR created_at::timestamptz < @cutoffLegacy::timestamptz)
-                        AND (features_json LIKE '%""Candles""%' OR features_json LIKE '%""candles""%')
-                      LIMIT 3000
+                      WHERE (created_at::timestamptz < @cutoff::timestamptz OR created_at::timestamptz < @cutoffLegacy::timestamptz)
+                        AND (
+                            (features_json IS NOT NULL AND octet_length(features_json) > 64)
+                            OR (reasoning_text IS NOT NULL AND octet_length(reasoning_text) > 128)
+                        )
+                      LIMIT 5000
                       FOR UPDATE SKIP LOCKED
                   )
                   UPDATE trade_outcomes
-                  SET features_json = (features_json::jsonb - 'Candles' - 'candles' - 'MtfCandles' - 'mtfCandles' - 'mtf_candles')::text
+                  SET features_json = '{}',
+                      reasoning_text = ''
                   WHERE ctid IN (SELECT ctid FROM targets)",
                 new { cutoff = jsonCutoff, cutoffLegacy = jsonCutoffLegacy });
         }

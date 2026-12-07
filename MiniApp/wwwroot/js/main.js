@@ -1,4 +1,4 @@
-import { initPriceWebSocket, closePriceWebSocket, handleWakeupReconnect, resetWebSocketBackoff, syncTime, syncSession, executeAnalysis, cancelAnalysis, resetSignalKey } from './api.js?v=20261122_authfix';
+import { initPriceWebSocket, closePriceWebSocket, handleWakeupReconnect, resetWebSocketBackoff, syncTime, syncSession, executeAnalysis, cancelAnalysis, resetSignalKey, fetchHotPairs } from './api.js?v=20261207_hotdot';
 import { tg, getCustomInitData, currentAsset, currentTf, setCurrentAsset, setCurrentTf, timeOffset, setNetworkOnlineState, clearExpiredAuthParams, getTfSeconds, getTrafficLightThresholds, getSessionMeta, setSessionMeta } from './state.js?v=20261122_authfix';
 export { tg, getCustomInitData, currentAsset, currentTf };
 import { switchResultTab, updateTrafficLight, showNetworkBanner, hideNetworkBanner, renderError, updateCanvasDimensions, hapticImpact, hapticSelection } from './ui.js?v=20261122_authfix';
@@ -122,14 +122,43 @@ function escapeAttr(str) {
         .replace(/'/g, '&#039;');
 }
 
+const hotAssetsSet = new Set();
+
+function normalizeAssetCode(label) {
+    return String(label || '')
+        .toUpperCase()
+        .replace(/OTC|ОТС|\/|\s+/g, '')
+        .trim();
+}
+
+function isAssetHot(label) {
+    return hotAssetsSet.has(normalizeAssetCode(label));
+}
+
+async function refreshHotPairs() {
+    try {
+        const list = await fetchHotPairs(currentTf);
+        hotAssetsSet.clear();
+        if (Array.isArray(list)) {
+            list.forEach(code => {
+                const norm = normalizeAssetCode(code);
+                if (norm) hotAssetsSet.add(norm);
+            });
+        }
+        const searchInput = document.getElementById('assetSearchInput');
+        filterAssets(searchInput ? searchInput.value : '');
+    } catch (_) {}
+}
+
 function renderAssets(arr) {
     const top = getTopAssets();
     const majors = ['EUR/USD OTC', 'GBP/USD OTC', 'USD/JPY OTC', 'AUD/USD OTC', 'USD/CHF OTC', 'USD/CAD OTC'];
     return arr.map(a => {
         const safeA = escapeAttr(a);
         const star = top.indexOf(a) !== -1 ? '<span class="top-star">★</span>' : '';
+        const hotDot = isAssetHot(a) ? '<span class="hot-dot" title="Сильный сигнал"></span>' : '';
         const cls = majors.indexOf(a) !== -1 ? 'asset-item major' : 'asset-item';
-        return `<div class="${cls}" data-asset="${safeA}">${safeA}${star}</div>`;
+        return `<div class="${cls}" data-asset="${safeA}">${hotDot}${safeA}${star}</div>`;
     }).join('');
 }
 
@@ -180,6 +209,7 @@ function toggleMenu(m) {
                 searchInput.value = '';
                 filterAssets('');
             }
+            refreshHotPairs();
         }
     }
 }
@@ -230,6 +260,7 @@ function setAsset(el) {
     
     throttledWsSwitch();
     resetSignalKey();
+    refreshHotPairs();
 }
 
 function setTf(el) {
@@ -257,6 +288,7 @@ function setTf(el) {
     
     throttledWsSwitch();
     resetSignalKey();
+    refreshHotPairs();
 }
 
 function handleGlobalInteraction(e) {

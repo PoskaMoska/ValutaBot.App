@@ -72,13 +72,15 @@ def test_meta_calibrator_artifact_loaded_and_valid():
     assert os.path.exists(DEFAULT_META_CAL_PATH), "meta_calibrator_v1.json must exist"
     MetaCalibrator.reset_instance()
     cal = MetaCalibrator.get_instance()
-    for tf in ("s5", "s10", "s15", "s30", "1min"):
+    for tf in ("s5", "s10", "s15", "s30"):
         assert cal.is_active_for(tf), f"Expected MetaCalibrator active for {tf}"
+    # 1min stale pre-upgrade meta override is intentionally gated off so upgraded subminute_quant_v7 base runs cleanly
+    assert not cal.is_active_for("1min"), "Expected stale 1min meta override gated off pending unbiased v4 retrain"
 
 
 def test_meta_calibrator_exact_buy_put_antisymmetry():
     cal = MetaCalibrator.get_instance()
-    for tf in ("s5", "s10", "s15", "s30", "1min"):
+    for tf in ("s5", "s10", "s15", "s30"):
         ctx_buy = _make_macro_ctx(purity=-0.40, ret15=-0.25, ret5=-0.50, dxy5=-0.45, price_pos=0.30, ta_score=-0.20)
         ctx_put = _make_macro_ctx(purity=+0.40, ret15=+0.25, ret5=+0.50, dxy5=+0.45, price_pos=0.70, ta_score=+0.20)
         p_buy, ok_b, _ = cal.calibrate(tf, 0.65, "BUY", "EURUSD", ctx_buy)
@@ -154,7 +156,7 @@ def test_directional_meta_calibrator_exact_mirror_invariance():
     MetaCalibrator.reset_instance()
     cal = MetaCalibrator.get_instance()
     for tf in ("s5", "s10", "s15", "s30", "1min"):
-        if cal.intervals.get(tf, {}).get("mode") != "directional":
+        if not cal.is_active_for(tf) or cal.intervals.get(tf, {}).get("mode") != "directional":
             continue
         for sym, hr, adx, agree in [("EURUSD", 2, 18.0, 1.0), ("USDJPY", 14, 42.0, 0.6)]:
             ctx_pos = _make_macro_ctx(
@@ -180,12 +182,31 @@ def test_directional_meta_calibrator_exact_mirror_invariance():
             assert info1.get("meta_mode") == "directional" and info2.get("meta_mode") == "directional"
 
 
-def test_meta_calibrator_v3_suppresses_asian_strong_trend_blowup_on_1m():
+def test_meta_calibrator_v4_payout_sensor_and_1m_failsafe():
+    from models.meta_calibrator import build_live_directional_meta_feature_map, build_live_meta_feature_map
+
     MetaCalibrator.reset_instance()
     cal = MetaCalibrator.get_instance()
-    # Regression guard for Friday Dec 4 weak spot: 02:00 UTC Asian breakout with ADX=43 must NEVER blow up to 68-70%
+    # 1. 1min stale meta override must fail-safe cleanly without inflating Asian breakout confidence
     ctx = _make_macro_ctx(purity=+0.75, ret15=+0.60, ret5=+0.80, dxy5=+0.20, hour_utc=2, adx=43.0)
     ctx["SavGolVelocityBps"] = +0.30
+    ctx["Payout"] = 68.0
     _, conf, applied, _ = cal.calibrate_directional("1min", 0.54, "PUT", "EURUSD", ctx, raw_p_up=0.46, expert_agreement=0.8)
-    assert applied
-    assert 0.50 <= conf <= 0.64, f"Expected 1min Asian strong-trend confidence bounded <= 0.64, got {conf:.4f}"
+    assert not applied
+    assert conf == 0.54
+
+    # 2. v4 broker payout implied-volatility sensor populates cleanly with exact odd symmetry
+    fm_conf = build_live_meta_feature_map(0.62, "BUY", "EURUSD", ctx)
+    assert fm_conf is not None
+    assert fm_conf["is_high_payout"] == 0.0
+    assert math.isclose(fm_conf["payout_norm"], (68.0 - 80.0) / 15.0, abs_tol=1e-9)
+
+    ctx_neg = _make_macro_ctx(purity=-0.75, ret15=-0.60, ret5=-0.80, dxy5=-0.20, hour_utc=2, adx=43.0)
+    ctx_neg["SavGolVelocityBps"] = -0.30
+    ctx_neg["Payout"] = 68.0
+    fm_pos = build_live_directional_meta_feature_map(0.58, "EURUSD", ctx)
+    fm_neg = build_live_directional_meta_feature_map(0.42, "EURUSD", ctx_neg)
+    assert fm_pos is not None and fm_neg is not None
+    assert math.isclose(fm_pos["t_pur_lowpay"], -fm_neg["t_pur_lowpay"], abs_tol=1e-12)
+    assert math.isclose(fm_pos["t_r15_lowpay"], -fm_neg["t_r15_lowpay"], abs_tol=1e-12)
+    assert fm_pos["payout_norm"] == fm_neg["payout_norm"]

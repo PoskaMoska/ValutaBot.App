@@ -527,7 +527,7 @@
       ],
       "tree_weight": 1.0,
       "c_reg": 0.005,
-      "blend_weight": 1.0,
+      "blend_weight": 0.3,
       "min_prob": 0.5,
       "max_prob": 0.68,
       "n_train": 8109,
@@ -629,7 +629,7 @@
       "intercept": 0.0
     },
     "1min": {
-      "gate_pass": true,
+      "gate_pass": false,
       "mode": "directional",
       "model_name": "meta_dir_hybrid29_blend_v3",
       "features": [
@@ -785,7 +785,8 @@
         -0.005295,
         0.005551
       ],
-      "intercept": 0.0
+      "intercept": 0.0,
+      "gate_note": "Disabled stale pre-upgrade 1min meta override (Monday OOS: base_ml AUC 0.5343 / LL 0.69124 / Top10 60.3% beat meta_v3 0.5296 / 0.69335 / 56.3%); awaiting 5+ unbiased SHADOW+REAL days of new 1min base model for v4 retrain."
     }
   }
 }
