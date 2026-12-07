@@ -67,4 +67,41 @@ public class SmartBrainAndSimulatorTests
 
         HotPairCache.ClearForTests();
     }
+
+    [Fact]
+    public void PairRegimeMemory_TracksColdStreakResetAndTtl()
+    {
+        PairRegimeMemory.ClearForTests();
+        var t0 = new DateTime(2026, 12, 7, 15, 0, 0, DateTimeKind.Utc);
+
+        // Empty defaults to neutral prior (0 samples, 0.65 WR, not cold)
+        var init = PairRegimeMemory.GetSnapshot("EURUSD", "s5", t0);
+        Assert.Equal(0, init.SampleCount);
+        Assert.False(init.IsColdStreak);
+
+        // 3 consecutive losses -> triggers episodic cold streak
+        PairRegimeMemory.RecordOutcome("EUR/USD", "s5", false, t0.AddSeconds(10));
+        PairRegimeMemory.RecordOutcome("EURUSD", "s5", false, t0.AddSeconds(20));
+        PairRegimeMemory.RecordOutcome("EURUSD_PO", "s5", false, t0.AddSeconds(30));
+        var cold = PairRegimeMemory.GetSnapshot("EURUSD", "s5", t0.AddSeconds(35));
+        Assert.Equal(3, cold.SampleCount);
+        Assert.Equal(3, cold.ConsecutiveLosses);
+        Assert.True(cold.IsColdStreak);
+        Assert.Equal(0.0, cold.RecentWinRate);
+
+        // A win resets consecutive loss streak immediately
+        PairRegimeMemory.RecordOutcome("EURUSD", "s5", true, t0.AddSeconds(40));
+        var recovered = PairRegimeMemory.GetSnapshot("EURUSD", "s5", t0.AddSeconds(45));
+        Assert.Equal(4, recovered.SampleCount);
+        Assert.Equal(0, recovered.ConsecutiveLosses);
+        Assert.False(recovered.IsColdStreak);
+        Assert.Equal(0.25, recovered.RecentWinRate);
+
+        // After 31 minutes, stale entries expire cleanly
+        var expired = PairRegimeMemory.GetSnapshot("EURUSD", "s5", t0.AddMinutes(32));
+        Assert.Equal(0, expired.SampleCount);
+        Assert.False(expired.IsColdStreak);
+
+        PairRegimeMemory.ClearForTests();
+    }
 }

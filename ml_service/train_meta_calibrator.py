@@ -76,6 +76,7 @@ SELECT
     adx_at_signal,
     price_entropy,
     price_position_pct,
+    bb_squeeze,
     session,
     hour_utc,
     (ml_telemetry->>'subsec_ticks_5s')::float AS subsec_ticks_5s,
@@ -209,6 +210,21 @@ def build_training_features(df: pd.DataFrame) -> Tuple[pd.DataFrame, np.ndarray,
     pay_val = np.clip(np.where(np.isfinite(pay_raw) & (pay_raw > 0.0), pay_raw, 82.0), 30.0, 98.0)
     payout_norm = (pay_val - 80.0) / 15.0
     is_high_payout = (pay_val >= 80.0).astype(float)
+    bb_squeeze = df["bb_squeeze"].fillna(False).astype(bool).astype(float).values if "bb_squeeze" in df.columns else np.zeros(len(df))
+    is_tick_flood = (np.where(np.isfinite(ticks), ticks, 0.0) >= 16.0).astype(float)
+    min_int = df["created_at"].dt.minute.astype(int).values
+    sec_int = df["created_at"].dt.second.astype(int).values
+    is_min_end_55 = (sec_int >= 55).astype(float)
+    is_hour_boundary = ((min_int == 0) | (min_int == 59)).astype(float)
+
+    # Strictly causal episodic short-term memory per (asset, timeframe) from prior verified real outcomes
+    w_real = pd.Series(np.where(df["direction"].isin(["BUY", "PUT"]), df["was_win"].astype(float), np.nan), index=df.index)
+    grp_keys = [df["asset"], df["timeframe"].astype(str).str.lower()]
+    r_cnt = w_real.groupby(grp_keys).transform(lambda s: s.shift(1).rolling(5, min_periods=1).count()).fillna(0.0).values
+    r_wr = w_real.groupby(grp_keys).transform(lambda s: s.shift(1).rolling(5, min_periods=1).mean()).fillna(0.65).values
+    r_sum3 = w_real.groupby(grp_keys).transform(lambda s: s.shift(1).rolling(3, min_periods=3).sum()).values
+    is_cold_streak = np.where(np.isfinite(r_sum3) & (r_sum3 == 0.0), 1.0, 0.0)
+    pair_recent_wr_c = np.where(r_cnt >= 1.0, np.clip(r_wr, 0.0, 1.0) - 0.65, 0.0)
 
     F = pd.DataFrame(
         {
@@ -236,6 +252,12 @@ def build_training_features(df: pd.DataFrame) -> Tuple[pd.DataFrame, np.ndarray,
             "exp_split": exp_split,
             "payout_norm": payout_norm,
             "is_high_payout": is_high_payout,
+            "bb_squeeze": bb_squeeze,
+            "is_tick_flood": is_tick_flood,
+            "is_min_end_55": is_min_end_55,
+            "is_hour_boundary": is_hour_boundary,
+            "is_cold_streak": is_cold_streak,
+            "pair_recent_wr_c": pair_recent_wr_c,
         },
         index=df.index,
     )
@@ -302,6 +324,20 @@ def build_directional_training_features(df: pd.DataFrame) -> Tuple[pd.DataFrame,
     payout_norm = (pay_val - 80.0) / 15.0
     is_high_payout = (pay_val >= 80.0).astype(float)
     is_low_payout = 1.0 - is_high_payout
+    bb_squeeze = df["bb_squeeze"].fillna(False).astype(bool).astype(float).values if "bb_squeeze" in df.columns else np.zeros(len(df))
+    is_tick_flood = (ticks_val >= 16.0).astype(float)
+    min_int = df["created_at"].dt.minute.astype(int).values
+    sec_int = df["created_at"].dt.second.astype(int).values
+    is_min_end_55 = (sec_int >= 55).astype(float)
+    is_hour_boundary = ((min_int == 0) | (min_int == 59)).astype(float)
+
+    w_real = pd.Series(np.where(df["direction"].isin(["BUY", "PUT"]), df["was_win"].astype(float), np.nan), index=df.index)
+    grp_keys = [df["asset"], df["timeframe"].astype(str).str.lower()]
+    r_cnt = w_real.groupby(grp_keys).transform(lambda s: s.shift(1).rolling(5, min_periods=1).count()).fillna(0.0).values
+    r_wr = w_real.groupby(grp_keys).transform(lambda s: s.shift(1).rolling(5, min_periods=1).mean()).fillna(0.65).values
+    r_sum3 = w_real.groupby(grp_keys).transform(lambda s: s.shift(1).rolling(3, min_periods=3).sum()).values
+    is_cold_streak = np.where(np.isfinite(r_sum3) & (r_sum3 == 0.0), 1.0, 0.0)
+    pair_recent_wr_c = np.where(r_cnt >= 1.0, np.clip(r_wr, 0.0, 1.0) - 0.65, 0.0)
 
     F_dir = pd.DataFrame(
         {
@@ -339,6 +375,12 @@ def build_directional_training_features(df: pd.DataFrame) -> Tuple[pd.DataFrame,
             "ticks5": ticks_val,
             "payout_norm": payout_norm,
             "is_high_payout": is_high_payout,
+            "bb_squeeze": bb_squeeze,
+            "is_tick_flood": is_tick_flood,
+            "is_min_end_55": is_min_end_55,
+            "is_hour_boundary": is_hour_boundary,
+            "is_cold_streak": is_cold_streak,
+            "pair_recent_wr_c": pair_recent_wr_c,
         },
         index=df.index,
     )

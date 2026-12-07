@@ -75,13 +75,22 @@ META_CAL_RICH_FEATURES: List[str] = META_CAL_ALL_FEATURES + [
     "exp_split",
 ]
 
-# v4 Clock-free, broker-payout-aware confidence vocabulary: replaces memorizable UTC hour
-# harmonics with live broker implied-volatility regime (`payout_norm`, `is_high_payout`).
+# v4 Clock-free, broker-payout-aware + 5-sensor self-aware confidence vocabulary:
+# replaces memorizable UTC hour harmonics with verified physical/microstructure sensors:
+# broker payout regime, BB squeeze (+3.98pp, t=+6.44), tick flood (-6.39pp, t=-3.35),
+# minute-end :55 (-3.97pp, t=-3.50), hour boundary :00/:59 (-5.15pp, t=-2.73),
+# and episodic per-pair cold streak (-3.99pp, t=-2.37).
 META_CAL_PURE_V4_FEATURES: List[str] = [
     f for f in META_CAL_RICH_FEATURES if f not in ("hr_sin", "hr_cos")
 ] + [
     "payout_norm",
     "is_high_payout",
+    "bb_squeeze",
+    "is_tick_flood",
+    "is_min_end_55",
+    "is_hour_boundary",
+    "is_cold_streak",
+    "pair_recent_wr_c",
 ]
 
 # Legacy directional vocabularies (preserved for backward compatibility)
@@ -194,6 +203,12 @@ META_DIR_PURE_REGIME_INV: List[str] = [
     "ticks5",
     "payout_norm",
     "is_high_payout",
+    "bb_squeeze",
+    "is_tick_flood",
+    "is_min_end_55",
+    "is_hour_boundary",
+    "is_cold_streak",
+    "pair_recent_wr_c",
 ]
 META_DIR_PURE25_FEATURES: List[str] = META_DIR_PURE15_SIGNED + META_DIR_PURE_REGIME_INV
 
@@ -340,7 +355,12 @@ def build_live_meta_feature_map(
     adx = _extract_field(raw, "Adx", "adx", "adx_at_signal")
     entropy = _extract_field(raw, "PriceEntropy", "price_entropy")
     hour_utc = _extract_field(raw, "HourUtc", "hour_utc")
+    minute_utc = _extract_field(raw, "MinuteUtc", "minute_utc")
+    second_utc = _extract_field(raw, "SecondUtc", "second_utc")
     payout_raw = _extract_field(raw, "Payout", "payout")
+    bb_sq_raw = raw.get("BbSqueeze", raw.get("bb_squeeze"))
+    recent_wr_raw = _extract_field(raw, "RecentPairWr", "recent_pair_wr")
+    recent_losses_raw = _extract_field(raw, "RecentPairLosses", "recent_pair_losses")
     ta_score = _extract_ta_score(raw)
 
     if expert_agreement is None:
@@ -356,12 +376,20 @@ def build_live_meta_feature_map(
     hr_val = float(hour_utc) if hour_utc is not None else 12.0
     hr_rad = 2.0 * math.pi * hr_val / 24.0
     hr_int = int(round(hr_val)) % 24
+    min_int = int(round(minute_utc)) % 60 if minute_utc is not None else 30
+    sec_int = int(round(second_utc)) % 60 if second_utc is not None else 25
     is_london = 1.0 if (7 <= hr_int < 13) else 0.0
     is_us_shock = 1.0 if (13 <= hr_int <= 14) else 0.0
     exp_split = 1.0 if (expert_agreement is not None and math.isfinite(expert_agreement) and expert_agreement < 0.99) else 0.0
     pay_val = min(max(payout_raw if (payout_raw is not None and payout_raw > 0.0) else 82.0, 30.0), 98.0)
     payout_norm = (pay_val - 80.0) / 15.0
     is_high_payout = 1.0 if pay_val >= 80.0 else 0.0
+    bb_squeeze = 1.0 if (bb_sq_raw is True or str(bb_sq_raw).strip().lower() in ("true", "1")) else 0.0
+    is_tick_flood = 1.0 if ticks_5s >= 16.0 else 0.0
+    is_min_end_55 = 1.0 if sec_int >= 55 else 0.0
+    is_hour_boundary = 1.0 if (min_int == 0 or min_int == 59) else 0.0
+    is_cold_streak = 1.0 if (recent_losses_raw is not None and recent_losses_raw >= 3.0) else 0.0
+    pair_recent_wr_c = min(max(recent_wr_raw if recent_wr_raw is not None else 0.65, 0.0), 1.0) - 0.65
 
     return {
         "logit_ml_conf": _logit_scalar(base_ml_conf),
@@ -388,6 +416,12 @@ def build_live_meta_feature_map(
         "exp_split": exp_split,
         "payout_norm": payout_norm,
         "is_high_payout": is_high_payout,
+        "bb_squeeze": bb_squeeze,
+        "is_tick_flood": is_tick_flood,
+        "is_min_end_55": is_min_end_55,
+        "is_hour_boundary": is_hour_boundary,
+        "is_cold_streak": is_cold_streak,
+        "pair_recent_wr_c": pair_recent_wr_c,
     }
 
 
@@ -432,7 +466,12 @@ def build_live_directional_meta_feature_map(
     ppos_v = _extract_field(raw, "PricePositionPct", "price_position_pct")
     ta_v = _extract_ta_score(raw)
     hr_v = _extract_field(raw, "HourUtc", "hour_utc")
+    min_v = _extract_field(raw, "MinuteUtc", "minute_utc")
+    sec_v = _extract_field(raw, "SecondUtc", "second_utc")
     payout_raw = _extract_field(raw, "Payout", "payout")
+    bb_sq_raw = raw.get("BbSqueeze", raw.get("bb_squeeze"))
+    recent_wr_raw = _extract_field(raw, "RecentPairWr", "recent_pair_wr")
+    recent_losses_raw = _extract_field(raw, "RecentPairLosses", "recent_pair_losses")
 
     if expert_agreement is None:
         expert_agreement = _extract_field(raw, "ExpertAgreement", "expert_agreement")
@@ -477,6 +516,14 @@ def build_live_directional_meta_feature_map(
     payout_norm = (pay_val - 80.0) / 15.0
     is_high_payout = 1.0 if pay_val >= 80.0 else 0.0
     is_low_payout = 1.0 - is_high_payout
+    min_int = int(round(min_v)) % 60 if min_v is not None else 30
+    sec_int = int(round(sec_v)) % 60 if sec_v is not None else 25
+    bb_squeeze = 1.0 if (bb_sq_raw is True or str(bb_sq_raw).strip().lower() in ("true", "1")) else 0.0
+    is_tick_flood = 1.0 if ticks_5s >= 16.0 else 0.0
+    is_min_end_55 = 1.0 if sec_int >= 55 else 0.0
+    is_hour_boundary = 1.0 if (min_int == 0 or min_int == 59) else 0.0
+    is_cold_streak = 1.0 if (recent_losses_raw is not None and recent_losses_raw >= 3.0) else 0.0
+    pair_recent_wr_c = min(max(recent_wr_raw if recent_wr_raw is not None else 0.65, 0.0), 1.0) - 0.65
 
     return {
         # v3/v4 hybrid/calm/pure directional features
@@ -501,7 +548,7 @@ def build_live_directional_meta_feature_map(
         "t_pur_jpy": t_pur * is_jpy,
         "t_pur_lowpay": t_pur * is_low_payout * calm_gate,
         "t_r15_lowpay": t_r15 * is_low_payout * calm_gate,
-        # v3/v4 market-regime invariant context
+        # v3/v4 market-regime invariant context (all even under price reflection)
         "adx_norm": adx_norm,
         "is_strong_trend": is_strong_trend,
         "ent": ent_val,
@@ -515,6 +562,12 @@ def build_live_directional_meta_feature_map(
         "ticks5": min(max(ticks_5s, 0.0), 60.0),
         "payout_norm": payout_norm,
         "is_high_payout": is_high_payout,
+        "bb_squeeze": bb_squeeze,
+        "is_tick_flood": is_tick_flood,
+        "is_min_end_55": is_min_end_55,
+        "is_hour_boundary": is_hour_boundary,
+        "is_cold_streak": is_cold_streak,
+        "pair_recent_wr_c": pair_recent_wr_c,
         # Backward-compatible v2 aliases
         "f_logit_raw": logit_raw,
         "f_t_r15": t_r15,

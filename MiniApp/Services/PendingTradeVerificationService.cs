@@ -386,6 +386,11 @@ public class PendingTradeVerificationService : BackgroundService
             record.PnlBps = Math.Round(effectivePnlDiff * 10000.0, 2);
         }
 
+        if (record.WasCorrect.HasValue && record.Direction is "BUY" or "PUT")
+        {
+            PairRegimeMemory.RecordOutcome(record.Asset, record.Timeframe, record.WasCorrect.Value);
+        }
+
         await TradeOutcomeTracker.OnTradeVerifiedAsync(record);
         // Note: SaveTradeOutcomeAsync already deletes pending trade by ID atomically in the same SQL batch
 

@@ -538,6 +538,7 @@ public class MarketAnalysisOrchestrator(
             ? PocketOptionWebSocketStream.GetBrokerTimeUtc()
             : DateTime.UtcNow;
         var subsecMetrics = RealtimeTickCollector.ComputeSubsecondTickMetrics(prep.CleanAsset, subsecRefUtc);
+        var pairMem = ValutaBot.MiniApp.Services.PairRegimeMemory.GetSnapshot(prep.CleanAsset, timeframe, subsecRefUtc);
 
         var macroPayload = new {
             DayHigh = S(dayAnchors.DayHigh),
@@ -566,10 +567,15 @@ public class MarketAnalysisOrchestrator(
             Adx = S(mainAdx, 20.0),
             Rsi = S(taDetail.RsiVal, 50.0),
             HourUtc = subsecRefUtc.Hour,
+            MinuteUtc = subsecRefUtc.Minute,
+            SecondUtc = subsecRefUtc.Second,
             DayOfWeek = (int)subsecRefUtc.DayOfWeek == 0 ? 7 : (int)subsecRefUtc.DayOfWeek,
             TickCountLastCandle = prep.ClosedCandles.Length > 0 ? S(prep.ClosedCandles[^1].Volume) : 0,
             CrowdSentiment = S(PocketOptionWebSocketStream.GetCrowdSentiment(prep.CleanAsset), 50.0),
             Payout = S(PocketOptionWebSocketStream.GetAssetPayout(prep.CleanAsset), 82.0),
+            RecentPairWr = pairMem.RecentWinRate,
+            RecentPairLosses = pairMem.ConsecutiveLosses,
+            RecentPairSamples = pairMem.SampleCount,
             IsOtc = PriceFeed.UsePocketOption && PocketOptionWebSocketStream.IsCurrentlyOtc(prep.CleanAsset),
             LivePrice = S(prep.CurrentLivePrice),
             LiveDisplacementBps = S(liveDisplacementBps),

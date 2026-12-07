@@ -210,3 +210,23 @@ def test_meta_calibrator_v4_payout_sensor_and_1m_failsafe():
     assert math.isclose(fm_pos["t_pur_lowpay"], -fm_neg["t_pur_lowpay"], abs_tol=1e-12)
     assert math.isclose(fm_pos["t_r15_lowpay"], -fm_neg["t_r15_lowpay"], abs_tol=1e-12)
     assert fm_pos["payout_norm"] == fm_neg["payout_norm"]
+
+    # 3. Verified v4 digital-mind sensors (BB squeeze, tick flood, :55 minute end, :00/:59 hour boundary, episodic cold streak)
+    ctx_sensors = _make_macro_ctx(ticks5=18, purity=+0.50, ret15=+0.40, ret5=+0.50, dxy5=+0.20, hour_utc=10, adx=22.0)
+    ctx_sensors.update({
+        "MinuteUtc": 59,
+        "SecondUtc": 56,
+        "BbSqueeze": True,
+        "RecentPairWr": 0.20,
+        "RecentPairLosses": 3,
+    })
+    sm_conf = build_live_meta_feature_map(0.64, "BUY", "EURUSD", ctx_sensors)
+    sm_dir = build_live_directional_meta_feature_map(0.64, "EURUSD", ctx_sensors)
+    assert sm_conf is not None and sm_dir is not None
+    for sm in (sm_conf, sm_dir):
+        assert sm["bb_squeeze"] == 1.0
+        assert sm["is_tick_flood"] == 1.0
+        assert sm["is_min_end_55"] == 1.0
+        assert sm["is_hour_boundary"] == 1.0
+        assert sm["is_cold_streak"] == 1.0
+        assert math.isclose(sm["pair_recent_wr_c"], 0.20 - 0.65, abs_tol=1e-9)
