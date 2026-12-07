@@ -82,6 +82,78 @@ public class SelfDiagnosticService : BackgroundService
         }
     }
 
+    internal static long ResolveContainerLimitMb(
+        string? cgroupV2Path = "/sys/fs/cgroup/memory.max",
+        string? cgroupV1Path = "/sys/fs/cgroup/memory/memory.limit_in_bytes",
+        string? gcHeapHardLimitEnv = null,
+        long? gcTotalAvailableBytes = null)
+    {
+        // Prefer explicit Linux container cgroup limits (Railway / Docker).
+        // When DOTNET_GCHeapHardLimit is set, GC.GetGCMemoryInfo().TotalAvailableMemoryBytes reflects
+        // only the managed GC heap budget (~256 MB), NOT the physical container memory limit.
+        foreach (var path in new[] { cgroupV2Path, cgroupV1Path })
+        {
+            if (string.IsNullOrWhiteSpace(path)) continue;
+            try
+            {
+                if (!System.IO.File.Exists(path)) continue;
+                string raw = System.IO.File.ReadAllText(path).Trim();
+                if (string.Equals(raw, "max", StringComparison.OrdinalIgnoreCase))
+                {
+                    return 1024;
+                }
+                if (long.TryParse(raw, out long bytes) && bytes > 0)
+                {
+                    long mb = bytes / (1024 * 1024);
+                    return (mb <= 0 || mb > 4096) ? 1024 : Math.Max(512, mb);
+                }
+            }
+            catch { }
+        }
+
+        string? envHardLimit = gcHeapHardLimitEnv ?? Environment.GetEnvironmentVariable("DOTNET_GCHeapHardLimit");
+        if (string.IsNullOrWhiteSpace(envHardLimit))
+        {
+            long availBytes = gcTotalAvailableBytes ?? 0;
+            if (availBytes <= 0)
+            {
+                try { availBytes = GC.GetGCMemoryInfo().TotalAvailableMemoryBytes; } catch { }
+            }
+            long gcMb = availBytes / (1024 * 1024);
+            if (gcMb > 0 && gcMb <= 4096)
+            {
+                return Math.Max(512, gcMb);
+            }
+        }
+
+        return 1024;
+    }
+
+    internal static (long NetProcessBudgetMb, long Tier1Mb, long Tier2Mb, long Tier3Mb, long HealthyLowMb)
+        ComputeRamGuardThresholds(long containerLimitMb, bool hasExternalMlService)
+    {
+        long safeContainerMb = containerLimitMb <= 0 || containerLimitMb > 4096
+            ? 1024
+            : Math.Max(512, containerLimitMb);
+
+        // Deduct Python child headroom only when ML runs inside the same container.
+        long netProcessBudgetMb = (safeContainerMb <= 512 && !hasExternalMlService)
+            ? Math.Max(340, safeContainerMb - 110)
+            : (long)(safeContainerMb * 0.90);
+
+        long tier1ThresholdMb = Math.Min(700, (long)(netProcessBudgetMb * 0.68));
+        long tier2ThresholdMb = Math.Min(850, (long)(netProcessBudgetMb * 0.82));
+        long tier3ThresholdMb = Math.Min(950, (long)(netProcessBudgetMb * 0.92));
+        long tierHealthyLowMb = Math.Min(500, (long)(netProcessBudgetMb * 0.50));
+        return (netProcessBudgetMb, tier1ThresholdMb, tier2ThresholdMb, tier3ThresholdMb, tierHealthyLowMb);
+    }
+
+    private static long ReadProcessMemoryMb(Process process)
+    {
+        long ws = process.WorkingSet64 / (1024 * 1024);
+        return ws > 0 ? ws : process.PrivateMemorySize64 / (1024 * 1024);
+    }
+
     private async Task RunDiagnosticScanAsync(CancellationToken stoppingToken)
     {
         using var scope = _serviceProvider.CreateScope();
@@ -208,33 +280,16 @@ public class SelfDiagnosticService : BackgroundService
         try
         {
             using var process = Process.GetCurrentProcess();
-            long memoryUsedMb = process.PrivateMemorySize64 / (1024 * 1024);
+            // WorkingSet64 reflects physical resident RAM (RSS) billed by Railway/cgroups rather than reserved virtual mappings.
+            long memoryUsedMb = ReadProcessMemoryMb(process);
 
-            // SRE / Cloud Resilience: Dynamic threshold adaptation for memory-constrained containers (e.g. 512MB on Railway)
-            long containerLimitMb = 1024;
-            try
-            {
-                var gcInfo = GC.GetGCMemoryInfo();
-                if (gcInfo.TotalAvailableMemoryBytes > 0)
-                {
-                    containerLimitMb = gcInfo.TotalAvailableMemoryBytes / (1024 * 1024);
-                }
-            }
-            catch { }
+            // SRE / Cloud Resilience: Resolve true container cgroup RAM limit (immune to DOTNET_GCHeapHardLimit narrowing TotalAvailableMemoryBytes)
+            long containerLimitMb = ResolveContainerLimitMb();
+            string mlUrlEnv = Environment.GetEnvironmentVariable("ML_SERVICE_URL") ?? _configuration["MLService:BaseUrl"] ?? "";
+            bool hasExternalMlService = Uri.TryCreate(mlUrlEnv, UriKind.Absolute, out var mlUri) && !mlUri.IsLoopback;
 
-            if (containerLimitMb <= 0 || containerLimitMb > 4096)
-                containerLimitMb = 1024;
-
-            // In dual-process containers (Kestrel .NET + child Python ML worker), Python consumes ~100-120MB.
-            // .NET threshold budget must deduct the child process headroom so that total container memory never breaches cgroups.
-            long netProcessBudgetMb = containerLimitMb <= 512
-                ? Math.Max(260, containerLimitMb - 110)
-                : (long)(containerLimitMb * 0.90);
-
-            long tier1ThresholdMb = Math.Min(700, (long)(netProcessBudgetMb * 0.68));
-            long tier2ThresholdMb = Math.Min(850, (long)(netProcessBudgetMb * 0.82));
-            long tier3ThresholdMb = Math.Min(950, (long)(netProcessBudgetMb * 0.92));
-            long tierHealthyLowMb = Math.Min(500, (long)(netProcessBudgetMb * 0.50));
+            var (_, tier1ThresholdMb, tier2ThresholdMb, tier3ThresholdMb, tierHealthyLowMb) =
+                ComputeRamGuardThresholds(containerLimitMb, hasExternalMlService);
 
             if (memoryUsedMb >= tier1ThresholdMb && memoryUsedMb < tier2ThresholdMb)
             {
@@ -258,7 +313,7 @@ public class SelfDiagnosticService : BackgroundService
                 GC.Collect(2, GCCollectionMode.Aggressive, blocking: true, compacting: true);
 
                 process.Refresh();
-                long memAfter = process.PrivateMemorySize64 / (1024 * 1024);
+                long memAfter = ReadProcessMemoryMb(process);
                 long freedMb = memoryUsedMb - memAfter;
 
                 if (freedMb > 30)
