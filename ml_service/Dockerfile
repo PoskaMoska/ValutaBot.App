@@ -17,4 +17,6 @@ ENV MALLOC_ARENA_MAX=2 \
 
 EXPOSE 5000
 
-CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "5000", "--limit-max-requests", "50000", "--timeout-keep-alive", "30"]
+# Do NOT use --limit-max-requests on single-process uvicorn: hitting the limit exits with code 0,
+# which Railway's ON_FAILURE restart policy treats as a completed container and does not restart.
+CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "5000", "--timeout-keep-alive", "30"]
