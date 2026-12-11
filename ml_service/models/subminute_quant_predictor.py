@@ -22,6 +22,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
 
+from .candle_cnn_eye import CandleCnnEye
 from .meta_calibrator import MetaCalibrator
 
 MODEL_VERSION = "neural_quant_v10"
@@ -1720,6 +1721,15 @@ class SubminuteQuantPredictor:
                 w_hgb, w_lgb, w_nn, w_hyb, w_lr = 1.0, 0.0, 0.0, 0.0, 0.0
             p_raw_up = w_hgb * p_hgb + w_lgb * p_lgb + w_nn * p_nn + w_hyb * p_hyb + w_lr * p_lr
 
+        # Pure-NumPy 1D-CNN "Eye" layer (strictly antisymmetric raw OHLC geometry, 0 MB PyTorch)
+        cnn_eye = CandleCnnEye.get_instance()
+        w_cnn = cnn_eye.blend_weight_for(canon)
+        p_cnn: Optional[float] = None
+        if w_cnn > 0.0:
+            p_cnn = cnn_eye.predict_candles(canon, candles)
+            if p_cnn is not None:
+                p_raw_up = (1.0 - w_cnn) * p_raw_up + w_cnn * p_cnn
+
         # Epistemic ensemble disagreement across active experts
         active_experts = [
             (w_hgb, p_hgb),
@@ -1728,6 +1738,8 @@ class SubminuteQuantPredictor:
             (w_hyb, p_hyb),
             (w_lr, p_lr),
         ]
+        if p_cnn is not None and w_cnn > 0.0:
+            active_experts.append((w_cnn, p_cnn))
         active_probs = [p for w, p in active_experts if w > 1e-6]
         if len(active_probs) >= 2:
             expert_std = float(np.std(active_probs))
@@ -1948,6 +1960,8 @@ class SubminuteQuantPredictor:
             "basket_active": basket_active,
             "nn_active": has_nn,
             "hyb_active": has_hyb,
+            "cnn_eye_active": bool(p_cnn is not None and w_cnn > 0.0),
+            "cnn_eye_prob": round(float(p_cnn), 4) if p_cnn is not None else None,
             "moe_active": has_moe,
             "moe_gamma": round(float(moe_gamma), 4),
             "expert_std": round(float(expert_std), 5),

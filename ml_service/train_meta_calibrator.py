@@ -887,6 +887,7 @@ def main() -> None:
             bconf = float(base_conf_all[idx])
             cdir = str(row["direction"]).replace("SHADOW_", "")
             exp_ag = float(row["expert_agreement"]) if ("expert_agreement" in row and pd.notna(row["expert_agreement"])) else None
+            f_conf_row = F_conf.iloc[idx]
             macro_ctx = {
                 "SubsecTicks5s": float(row["subsec_ticks_5s"]),
                 "SubsecLastTickAgeMs": float(row["subsec_last_tick_age_ms"]),
@@ -899,7 +900,14 @@ def main() -> None:
                 "PricePositionPct": float(row["price_position_pct"]) if pd.notna(row["price_position_pct"]) else None,
                 "Adx": float(row["adx_at_signal"]) if pd.notna(row["adx_at_signal"]) else None,
                 "PriceEntropy": float(row["price_entropy"]) if pd.notna(row["price_entropy"]) else None,
+                "BbSqueeze": bool(row["bb_squeeze"]) if ("bb_squeeze" in row and pd.notna(row["bb_squeeze"])) else False,
+                "Payout": float(row["payout"]) if ("payout" in row and pd.notna(row["payout"]) and float(row["payout"]) > 0) else 82.0,
                 "HourUtc": float(row["hour_utc"]) if pd.notna(row["hour_utc"]) else float(row["created_at"].hour),
+                "MinuteUtc": int(row["created_at"].minute),
+                "SecondUtc": int(row["created_at"].second),
+                "RecentPairLosses": 3 if float(f_conf_row["is_cold_streak"]) >= 0.5 else 0,
+                "RecentPairWr": float(f_conf_row["pair_recent_wr_c"]) + 0.65,
+                "RecentPairSamples": 3 if (float(f_conf_row["is_cold_streak"]) >= 0.5 or abs(float(f_conf_row["pair_recent_wr_c"])) > 1e-9) else 0,
                 "Ta": {"Score": float(row["ta_score"]) if pd.notna(row["ta_score"]) else 0.0},
             }
             if spec["mode"] == "directional":
