@@ -73,36 +73,30 @@ export function setNetworkOnlineState(isOnline) {
     if (typeof window !== 'undefined') window.isNetworkOnline = isNetworkOnline;
 }
 
-// Market-aware asset list: clean live FX on weekdays (Mon-Fri 00:00..20:44 UTC), OTC on weekends & daily rollover (21:00..23:59 UTC)
+// Consistent OTC-labeled asset list in UI (backend routes live weekday FX / weekend OTC automatically)
 export const BASE_ASSETS = ['EUR/USD', 'GBP/USD', 'USD/JPY', 'AUD/USD', 'USD/CHF', 'USD/CAD'];
 
 export function isOtcMarketWindowUtc(nowMs = Date.now()) {
-    const d = new Date(Number.isFinite(nowMs) ? nowMs : Date.now());
-    const dow = d.getUTCDay(); // 0=Sun, 1=Mon..5=Fri, 6=Sat
-    const mins = d.getUTCHours() * 60 + d.getUTCMinutes();
-    const isWeekendOtc = (dow === 5 && mins >= 20 * 60 + 44) || dow === 6 || (dow === 0 && mins < 21 * 60);
-    const isRolloverOtc = !isWeekendOtc && mins >= 21 * 60;
-    return isWeekendOtc || isRolloverOtc;
+    return true;
 }
 
 export function stripOtcSuffix(assetLabel) {
     return String(assetLabel || 'EUR/USD').replace(/\s*(OTC|ОТС)\s*$/i, '').trim() || 'EUR/USD';
 }
 
-export function formatAssetForMarket(assetLabel, isOtc = isOtcMarketWindowUtc()) {
+export function formatAssetForMarket(assetLabel) {
     const base = stripOtcSuffix(assetLabel);
-    return isOtc ? `${base} OTC` : base;
+    return `${base} OTC`;
 }
 
-export function getMarketAssetsList(nowMs = Date.now()) {
-    const isOtc = isOtcMarketWindowUtc(nowMs);
-    return BASE_ASSETS.map(a => (isOtc ? `${a} OTC` : a));
+export function getMarketAssetsList() {
+    return BASE_ASSETS.map(a => `${a} OTC`);
 }
 
 // Active Asset & Timeframe selection
 export let currentAsset = (typeof window !== 'undefined' && window.currentAsset)
     ? window.currentAsset
-    : formatAssetForMarket('EUR/USD');
+    : 'EUR/USD OTC';
 export let currentTf = (typeof window !== 'undefined' && window.currentTf) ? window.currentTf : 'm1';
 
 export const TF_SECONDS_MAP = {
