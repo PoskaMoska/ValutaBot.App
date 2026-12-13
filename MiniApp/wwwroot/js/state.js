@@ -73,24 +73,52 @@ export function setNetworkOnlineState(isOnline) {
     if (typeof window !== 'undefined') window.isNetworkOnline = isNetworkOnline;
 }
 
-// Consistent OTC-labeled asset list in UI (backend routes live weekday FX / weekend OTC automatically)
+// Asset list & OTC | FX market mode (defaults to OTC; FX available during live Forex hours)
 export const BASE_ASSETS = ['EUR/USD', 'GBP/USD', 'USD/JPY', 'AUD/USD', 'USD/CHF', 'USD/CAD'];
 
+// Mirrors backend WeekendShadowExperimentService.IsWeekendOtcWindowUtc:
+// Live FX is closed Friday >= 20:44 UTC, all Saturday, and Sunday < 21:00 UTC.
 export function isOtcMarketWindowUtc(nowMs = Date.now()) {
-    return true;
+    const d = new Date(Number.isFinite(nowMs) ? nowMs : Date.now());
+    const day = d.getUTCDay(); // 0=Sun, 5=Fri, 6=Sat
+    const mins = d.getUTCHours() * 60 + d.getUTCMinutes();
+    if (day === 6) return true;
+    if (day === 0) return mins < 21 * 60;
+    if (day === 5) return mins >= (20 * 60 + 44);
+    return false;
+}
+
+export function isFxMarketOpenUtc(nowMs = Date.now()) {
+    return !isOtcMarketWindowUtc(nowMs);
+}
+
+export let currentMarketMode = (typeof window !== 'undefined' && window.currentMarketMode === 'fx')
+    ? 'fx'
+    : 'otc';
+
+export function setCurrentMarketMode(mode) {
+    const norm = String(mode || 'otc').toLowerCase() === 'fx' ? 'fx' : 'otc';
+    currentMarketMode = norm;
+    if (typeof window !== 'undefined') window.currentMarketMode = norm;
+}
+
+export function getEffectiveMarketMode(nowMs = Date.now()) {
+    if (currentMarketMode === 'fx' && isFxMarketOpenUtc(nowMs)) return 'fx';
+    return 'otc';
 }
 
 export function stripOtcSuffix(assetLabel) {
     return String(assetLabel || 'EUR/USD').replace(/\s*(OTC|ОТС)\s*$/i, '').trim() || 'EUR/USD';
 }
 
-export function formatAssetForMarket(assetLabel) {
+export function formatAssetForMarket(assetLabel, mode = currentMarketMode) {
     const base = stripOtcSuffix(assetLabel);
-    return `${base} OTC`;
+    const useFx = (typeof mode === 'boolean') ? !mode : String(mode || 'otc').toLowerCase() === 'fx';
+    return useFx ? base : `${base} OTC`;
 }
 
-export function getMarketAssetsList() {
-    return BASE_ASSETS.map(a => `${a} OTC`);
+export function getMarketAssetsList(mode = currentMarketMode) {
+    return BASE_ASSETS.map(a => formatAssetForMarket(a, mode));
 }
 
 // Active Asset & Timeframe selection

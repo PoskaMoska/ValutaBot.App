@@ -62,8 +62,11 @@ public static class UserSignalTrackingService
                         result TEXT NULL,
                         created_at TIMESTAMPTZ NOT NULL,
                         verify_at TIMESTAMPTZ NOT NULL,
-                        verified_at TIMESTAMPTZ NULL
+                        verified_at TIMESTAMPTZ NULL,
+                        market_mode TEXT NOT NULL DEFAULT 'OTC'
                     );
+                    ALTER TABLE user_signal_history
+                        ADD COLUMN IF NOT EXISTS market_mode TEXT NOT NULL DEFAULT 'OTC';
                     CREATE INDEX IF NOT EXISTS idx_user_signal_history_pending
                         ON user_signal_history (verify_at) WHERE result IS NULL;
                     CREATE INDEX IF NOT EXISTS idx_user_signal_history_user_time
@@ -113,6 +116,15 @@ public static class UserSignalTrackingService
         return isWin ? "WIN" : "LOSS";
     }
 
+    internal static string ResolveMarketMode(string? asset)
+    {
+        if (string.IsNullOrWhiteSpace(asset)) return "OTC";
+        return (asset.Contains("OTC", StringComparison.OrdinalIgnoreCase)
+             || asset.Contains("ОТС", StringComparison.OrdinalIgnoreCase))
+            ? "OTC"
+            : "FX";
+    }
+
     internal static string NormalizeDisplayPair(string asset)
     {
         string baseAsset = PriceFeed.BaseAsset(asset ?? "");
@@ -150,7 +162,8 @@ public static class UserSignalTrackingService
             return;
 
         string tfNorm = (timeframe ?? "m1").Trim().ToLowerInvariant();
-        string dedupKey = $"{chatId}:{baseAsset}:{tfNorm}";
+        string marketMode = ResolveMarketMode(asset);
+        string dedupKey = $"{chatId}:{baseAsset}:{tfNorm}:{marketMode}";
         long nowSw = System.Diagnostics.Stopwatch.GetTimestamp();
         long minIntervalTicks = (long)(3.0 * System.Diagnostics.Stopwatch.Frequency);
 
@@ -176,9 +189,9 @@ public static class UserSignalTrackingService
             {
                 await conn.ExecuteAsync(@"
                     INSERT INTO user_signal_history
-                        (chat_id, asset, timeframe, direction, probability, entry_price, created_at, verify_at)
+                        (chat_id, asset, timeframe, direction, probability, entry_price, created_at, verify_at, market_mode)
                     VALUES
-                        (@ChatId, @Asset, @Timeframe, @Direction, @Probability, @EntryPrice, @CreatedAt, @VerifyAt);",
+                        (@ChatId, @Asset, @Timeframe, @Direction, @Probability, @EntryPrice, @CreatedAt, @VerifyAt, @MarketMode);",
                     new
                     {
                         ChatId = chatId,
@@ -188,7 +201,8 @@ public static class UserSignalTrackingService
                         Probability = Math.Round(Math.Clamp(probabilityPct, 50.0, 99.0), 2),
                         EntryPrice = entryPrice,
                         CreatedAt = createdUtc,
-                        VerifyAt = verifyUtc
+                        VerifyAt = verifyUtc,
+                        MarketMode = marketMode
                     }, commandTimeout: 6);
             });
         }

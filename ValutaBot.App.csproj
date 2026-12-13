@@ -22,6 +22,7 @@
     <InternalsVisibleTo Include="ValutaBot.Tests" />
   </ItemGroup>
   <ItemGroup>
+    <Content Remove="MiniApp/wwwroot/**" />
     <Content Include="MiniApp/wwwroot/**">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>

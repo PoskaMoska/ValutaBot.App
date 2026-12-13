@@ -26,7 +26,7 @@
             });
         }
     </script>
-    <link rel="stylesheet" href="/css/style.css?v=20261213_ux4">
+    <link rel="stylesheet" href="/css/style.css?v=20261213_ux5">
 </head>
 <body>
 
@@ -104,6 +104,10 @@
             </div>
 
             <div class='asset-menu' id='assetMenu'>
+                <div class='market-mode-bar' id='marketModeBar' role='tablist' aria-label='Режим рынка'>
+                    <button type='button' class='market-mode-btn active' data-mode='otc' id='modeBtnOtc'>OTC</button>
+                    <button type='button' class='market-mode-btn' data-mode='fx' id='modeBtnFx'>FX (Биржа)</button>
+                </div>
                 <div class='asset-search-wrap'>
                     <input type='text' id='assetSearchInput' class='asset-search-input' placeholder='Поиск актива...' autocomplete='off' spellcheck='false'>
                 </div>
@@ -257,6 +261,6 @@
         </div>
     </div>
     
-    <script type="module" src="/js/main.js?v=20261213_ux4"></script>
+    <script type="module" src="/js/main.js?v=20261213_ux5"></script>
 </body>
 </html>

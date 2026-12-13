@@ -1,5 +1,5 @@
-import { initPriceWebSocket, closePriceWebSocket, handleWakeupReconnect, resetWebSocketBackoff, syncTime, syncSession, executeAnalysis, cancelAnalysis, resetSignalKey, fetchHotPairs } from './api.js?v=20261213_ux4';
-import { tg, getCustomInitData, currentAsset, currentTf, setCurrentAsset, setCurrentTf, timeOffset, setNetworkOnlineState, clearExpiredAuthParams, getTfSeconds, getTrafficLightThresholds, getSessionMeta, setSessionMeta, isOtcMarketWindowUtc, stripOtcSuffix, formatAssetForMarket, getMarketAssetsList } from './state.js?v=20261213_ux4';
+import { initPriceWebSocket, closePriceWebSocket, handleWakeupReconnect, resetWebSocketBackoff, syncTime, syncSession, executeAnalysis, cancelAnalysis, resetSignalKey, fetchHotPairs } from './api.js?v=20261213_ux5';
+import { tg, getCustomInitData, currentAsset, currentTf, setCurrentAsset, setCurrentTf, timeOffset, setNetworkOnlineState, clearExpiredAuthParams, getTfSeconds, getTrafficLightThresholds, getSessionMeta, setSessionMeta, isFxMarketOpenUtc, currentMarketMode, setCurrentMarketMode, getEffectiveMarketMode, stripOtcSuffix, formatAssetForMarket, getMarketAssetsList } from './state.js?v=20261213_ux5';
 export { tg, getCustomInitData, currentAsset, currentTf };
 import { switchResultTab, updateTrafficLight, showNetworkBanner, hideNetworkBanner, renderError, updateCanvasDimensions, hapticImpact, hapticSelection } from './ui.js?v=20261122_authfix';
 
@@ -100,7 +100,8 @@ if (tg) {
 }
 
 function getActiveAssetsList() {
-    return getMarketAssetsList(Date.now() + (Number(timeOffset) || 0));
+    const mode = getEffectiveMarketMode(Date.now() + (Number(timeOffset) || 0));
+    return getMarketAssetsList(mode);
 }
 
 function getUserPrefsStorageKey() {
@@ -112,10 +113,11 @@ function getUserPrefsStorageKey() {
     }
 }
 
-function saveUserPrefs(assetLabel, tf) {
+function saveUserPrefs(assetLabel, tf, mode = currentMarketMode) {
     const payload = JSON.stringify({
         baseAsset: stripOtcSuffix(assetLabel || currentAsset),
         tf: String(tf || currentTf || 'm1').toLowerCase(),
+        marketMode: String(mode || currentMarketMode || 'otc').toLowerCase() === 'fx' ? 'fx' : 'otc',
         updatedAt: Date.now()
     });
     try {
@@ -128,12 +130,71 @@ function saveUserPrefs(assetLabel, tf) {
     } catch (_) {}
 }
 
+function syncMarketModeUi() {
+    const nowMs = Date.now() + (Number(timeOffset) || 0);
+    const fxOpen = isFxMarketOpenUtc(nowMs);
+    const effectiveMode = getEffectiveMarketMode(nowMs);
+
+    const btnOtc = document.getElementById('modeBtnOtc');
+    const btnFx = document.getElementById('modeBtnFx');
+    if (btnOtc) {
+        btnOtc.classList.toggle('active', effectiveMode === 'otc');
+    }
+    if (btnFx) {
+        btnFx.classList.toggle('active', effectiveMode === 'fx');
+        btnFx.classList.toggle('disabled', !fxOpen);
+        btnFx.disabled = !fxOpen;
+        btnFx.textContent = fxOpen ? 'FX (Биржа)' : 'FX (Выходной)';
+    }
+
+    const desired = formatAssetForMarket(currentAsset, effectiveMode);
+    if (desired !== currentAsset) {
+        setCurrentAsset(desired);
+        const selEl = document.getElementById('selectedAsset');
+        if (selEl) selEl.innerText = desired;
+        const searchInput = document.getElementById('assetSearchInput');
+        filterAssets(searchInput ? searchInput.value : '');
+    }
+}
+
+function setMarketMode(mode) {
+    const norm = String(mode || 'otc').toLowerCase() === 'fx' ? 'fx' : 'otc';
+    const nowMs = Date.now() + (Number(timeOffset) || 0);
+    if (norm === 'fx' && !isFxMarketOpenUtc(nowMs)) {
+        syncMarketModeUi();
+        return;
+    }
+    hapticSelection();
+    if (norm === currentMarketMode) {
+        syncMarketModeUi();
+        return;
+    }
+    setCurrentMarketMode(norm);
+    const desired = formatAssetForMarket(currentAsset, norm);
+    setCurrentAsset(desired);
+    const selEl = document.getElementById('selectedAsset');
+    if (selEl) selEl.innerText = desired;
+    syncMarketModeUi();
+    const searchInput = document.getElementById('assetSearchInput');
+    filterAssets(searchInput ? searchInput.value : '');
+    const sphere = document.getElementById('mainSphere');
+    if (sphere) sphere.classList.remove('buy-signal', 'put-signal', 'neutral-signal');
+    saveUserPrefs(desired, currentTf, norm);
+    throttledWsSwitch();
+    resetSignalKey();
+    refreshHotPairs();
+}
+
 function applyRestoredPrefs(parsed, shouldReconnect = false) {
     if (!parsed || typeof parsed !== 'object') return;
     let changed = false;
-    const isOtcNow = isOtcMarketWindowUtc(Date.now() + (Number(timeOffset) || 0));
+    const nowMs = Date.now() + (Number(timeOffset) || 0);
+    if (parsed.marketMode === 'fx' || parsed.marketMode === 'otc') {
+        setCurrentMarketMode(parsed.marketMode);
+    }
+    const effectiveMode = getEffectiveMarketMode(nowMs);
     if (parsed.baseAsset) {
-        const formatted = formatAssetForMarket(parsed.baseAsset, isOtcNow);
+        const formatted = formatAssetForMarket(parsed.baseAsset, effectiveMode);
         const validList = getActiveAssetsList();
         if (validList.includes(formatted) && formatted !== currentAsset) {
             setCurrentAsset(formatted);
@@ -156,6 +217,7 @@ function applyRestoredPrefs(parsed, shouldReconnect = false) {
         const btf = String(btn.getAttribute('data-tf') || '').toLowerCase();
         btn.classList.toggle('active', btf === String(currentTf || 'm1').toLowerCase());
     });
+    syncMarketModeUi();
     filterAssets('');
     if (changed && shouldReconnect) {
         throttledWsSwitch();
@@ -173,7 +235,7 @@ function restoreUserPrefs() {
             localTs = Number(parsed?.updatedAt) || 0;
             applyRestoredPrefs(parsed, false);
         } else {
-            applyRestoredPrefs({ baseAsset: stripOtcSuffix(currentAsset), tf: currentTf }, false);
+            applyRestoredPrefs({ baseAsset: stripOtcSuffix(currentAsset), tf: currentTf, marketMode: 'otc' }, false);
         }
     } catch (_) {}
 
@@ -195,14 +257,7 @@ function restoreUserPrefs() {
 }
 
 function syncMarketAssetLabels() {
-    const isOtcNow = isOtcMarketWindowUtc(Date.now() + (Number(timeOffset) || 0));
-    const desired = formatAssetForMarket(currentAsset, isOtcNow);
-    if (desired !== currentAsset) {
-        setCurrentAsset(desired);
-        const selEl = document.getElementById('selectedAsset');
-        if (selEl) selEl.innerText = desired;
-        filterAssets('');
-    }
+    syncMarketModeUi();
 }
 
 let deferredInstallPrompt = null;
@@ -368,6 +423,7 @@ function toggleMenu(m) {
     if (menuEl) {
         menuEl.classList.toggle('show');
         if (m === 'assetMenu' && menuEl.classList.contains('show')) {
+            syncMarketModeUi();
             const searchInput = document.getElementById('assetSearchInput');
             if (searchInput) {
                 searchInput.value = '';
@@ -477,6 +533,13 @@ function handleGlobalInteraction(e) {
     const tfTrigger = target.closest('#tfBtn');
     if (tfTrigger) {
         toggleMenu('tfMenu');
+        return;
+    }
+
+    const modeBtn = target.closest('.market-mode-btn');
+    if (modeBtn) {
+        const mode = modeBtn.getAttribute('data-mode');
+        if (mode) setMarketMode(mode);
         return;
     }
 
