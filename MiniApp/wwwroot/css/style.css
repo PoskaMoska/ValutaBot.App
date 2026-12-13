@@ -123,8 +123,8 @@
             align-items: center;
             margin: 0 0 16px;
             background: rgba(255, 255, 255, 0.03);
-            backdrop-filter: blur(16px);
-            -webkit-backdrop-filter: blur(16px);
+            backdrop-filter: blur(10px);
+            -webkit-backdrop-filter: blur(10px);
             border-radius: var(--radius);
             padding: 16px 20px;
             border: 1px solid rgba(255, 255, 255, 0.08);
@@ -425,8 +425,8 @@
         .top-categories {
             display: flex;
             background: rgba(255, 255, 255, 0.02);
-            backdrop-filter: blur(24px);
-            -webkit-backdrop-filter: blur(24px);
+            backdrop-filter: blur(10px);
+            -webkit-backdrop-filter: blur(10px);
             border: 1px solid rgba(255, 255, 255, 0.08);
             border-radius: var(--radius);
             padding: 8px;
@@ -483,8 +483,8 @@
         /* в”Ђв”Ђв”Ђ Selector Section в”Ђв”Ђв”Ђ */
         .selector-section {
             background: rgba(255, 255, 255, 0.02);
-            backdrop-filter: blur(24px);
-            -webkit-backdrop-filter: blur(24px);
+            backdrop-filter: blur(10px);
+            -webkit-backdrop-filter: blur(10px);
             border: 1px solid rgba(255, 255, 255, 0.08);
             border-radius: var(--radius);
             padding: 16px;
@@ -538,8 +538,8 @@
             left: 0;
             width: 100%;
             background: #080618;
-            backdrop-filter: blur(30px);
-            -webkit-backdrop-filter: blur(30px);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
             border: 1px solid var(--panel-border);
             border-radius: 20px;
             padding: 18px;
@@ -661,8 +661,8 @@
         .results-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-top: 16px; }
         .res-card {
             background: rgba(255, 255, 255, 0.02);
-            backdrop-filter: blur(24px);
-            -webkit-backdrop-filter: blur(24px);
+            backdrop-filter: blur(10px);
+            -webkit-backdrop-filter: blur(10px);
             border: 1px solid rgba(255, 255, 255, 0.08);
             border-radius: var(--radius);
             padding: 14px 8px 10px;
@@ -717,7 +717,7 @@
         .levels-bar {
             display: none;
             background: linear-gradient(135deg, rgba(124,77,255,0.06), rgba(0,188,212,0.03));
-            backdrop-filter: blur(20px);
+            backdrop-filter: blur(10px);
             border: 1px solid var(--panel-border);
             border-radius: 18px;
             padding: 10px 14px;
@@ -871,8 +871,8 @@
         .status-bar {
             display: none;
             background: linear-gradient(135deg, rgba(124,77,255,0.06), rgba(0,188,212,0.03));
-            backdrop-filter: blur(16px);
-            -webkit-backdrop-filter: blur(16px);
+            backdrop-filter: blur(10px);
+            -webkit-backdrop-filter: blur(10px);
             border: 1px solid var(--panel-border);
             border-radius: 14px;
             padding: 10px 14px;
@@ -1412,4 +1412,17 @@ body.keyboard-visible .asset-menu {
 .home-screen-btn:active {
     transform: scale(0.95);
     background: rgba(16, 185, 129, 0.28);
+}
+
+/* Android WebView background GPU/RAM crash prevention (onRenderProcessGone) */
+body.app-paused *,
+body.app-paused *::before,
+body.app-paused *::after {
+    animation-play-state: paused !important;
+    transition: none !important;
+}
+body.app-paused .particle-field,
+body.app-paused .sphere-particles,
+body.app-paused .orbits {
+    display: none !important;
 }

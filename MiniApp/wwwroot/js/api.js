@@ -17,7 +17,7 @@ import {
     getTfSeconds,
     setSessionMeta,
     getSessionMeta
-} from './state.js?v=20261213_ux7';
+} from './state.js?v=20261213_ux8';
 
 function updateSessionMetaSafe(patch) {
     try {
@@ -132,7 +132,7 @@ import {
     hapticImpact,
     hapticNotification,
     hapticSelection
-} from './ui.js?v=20261122_authfix';
+} from './ui.js?v=20261213_ux8';
 
 // Tracks the last signal to detect unchanged results
 let lastSignalKey = null; // format: "ASSET_TF_DIRECTION_PROB"

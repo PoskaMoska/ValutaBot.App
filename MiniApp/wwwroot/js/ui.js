@@ -680,8 +680,8 @@ export function updateCanvasDimensions() {
     const canvas = document.getElementById('aiChartCanvas');
     if (!canvas || !canvas.parentElement) return;
     const rect = canvas.parentElement.getBoundingClientRect();
-    // Поддержка 3x дисплеев (iPhone Retina / Samsung Ultra) с ограничением до 3
-    const dpr = Math.min(window.devicePixelRatio || 1, 3);
+    // Ограничение DPR до 2: визуально идентично на телефоне, но снижает расход GPU-памяти WebView в 2.25x
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
     const displayW = Math.round(rect.width);
     const displayH = Math.round(rect.height);
     cachedCanvasW = displayW;
@@ -784,17 +784,40 @@ export function hideAiChart() {
     if (hideChartTimer) clearTimeout(hideChartTimer);
     hideChartTimer = setTimeout(() => {
         container.style.display = 'none';
+        const c = document.getElementById('aiChartCanvas');
+        if (c) {
+            c.width = 0;
+            c.height = 0;
+        }
+        cachedCanvasW = 0;
+        cachedCanvasH = 0;
         hideChartTimer = null;
     }, 350);
+}
+
+function _releaseCanvasGpuMemory() {
+    if (aiChartAnimationId) {
+        cancelAnimationFrame(aiChartAnimationId);
+        aiChartAnimationId = null;
+    }
+    if (resizeRafId) {
+        cancelAnimationFrame(resizeRafId);
+        resizeRafId = null;
+    }
+    cachedFloorGrad = null;
+    const canvas = document.getElementById('aiChartCanvas');
+    if (canvas && (canvas.width > 0 || canvas.height > 0)) {
+        canvas.width = 0;
+        canvas.height = 0;
+        cachedCanvasW = 0;
+        cachedCanvasH = 0;
+    }
 }
 
 function _onChartVisibilityChange() {
     const c = document.getElementById('aiChartContainer');
     if (document.hidden) {
-        if (aiChartAnimationId) {
-            cancelAnimationFrame(aiChartAnimationId);
-            aiChartAnimationId = null;
-        }
+        _releaseCanvasGpuMemory();
     } else {
         if (!aiChartAnimationId && c && c.classList.contains('active')) {
             updateCanvasDimensions();
@@ -811,13 +834,9 @@ function _onChartVisibilityChange() {
 if (typeof document !== 'undefined') {
     document.addEventListener('visibilitychange', _onChartVisibilityChange);
     document.addEventListener('resume', _onChartVisibilityChange);
-    document.addEventListener('freeze', () => {
-        if (aiChartAnimationId) {
-            cancelAnimationFrame(aiChartAnimationId);
-            aiChartAnimationId = null;
-        }
-    });
+    document.addEventListener('freeze', _releaseCanvasGpuMemory);
     if (typeof window !== 'undefined') {
+        window.addEventListener('pagehide', _releaseCanvasGpuMemory);
         window.addEventListener('pageshow', (e) => {
             if (e.persisted) _onChartVisibilityChange();
         });
@@ -833,7 +852,7 @@ function renderAiChartStatic() {
     }
     const ctx = canvas.getContext ? canvas.getContext('2d') : null;
     if (!ctx || (ctx.isContextLost && ctx.isContextLost())) return;
-    const dpr = Math.min(window.devicePixelRatio || 1, 3);
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
     ctx.clearRect(0, 0, canvas.width, canvas.height);
     ctx.save();
     ctx.scale(dpr, dpr);
@@ -896,7 +915,7 @@ function renderAiChartLoop(timestamp = 0) {
         aiChartAnimationId = null;
         return;
     }
-    const dpr = Math.min(window.devicePixelRatio || 1, 3);
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
     
     // Hardware frame buffer reset
     ctx.clearRect(0, 0, canvas.width, canvas.height);

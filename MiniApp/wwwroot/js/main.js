@@ -1,7 +1,15 @@
-import { initPriceWebSocket, closePriceWebSocket, handleWakeupReconnect, resetWebSocketBackoff, syncTime, syncSession, executeAnalysis, cancelAnalysis, resetSignalKey, fetchHotPairs } from './api.js?v=20261213_ux7';
-import { tg, getCustomInitData, currentAsset, currentTf, setCurrentAsset, setCurrentTf, timeOffset, setNetworkOnlineState, clearExpiredAuthParams, getTfSeconds, getTrafficLightThresholds, getSessionMeta, setSessionMeta, stripOtcSuffix, formatAssetForMarket, getMarketAssetsList } from './state.js?v=20261213_ux7';
+import { initPriceWebSocket, closePriceWebSocket, handleWakeupReconnect, resetWebSocketBackoff, syncTime, syncSession, executeAnalysis, cancelAnalysis, resetSignalKey, fetchHotPairs } from './api.js?v=20261213_ux8';
+import { tg, getCustomInitData, currentAsset, currentTf, setCurrentAsset, setCurrentTf, timeOffset, setNetworkOnlineState, clearExpiredAuthParams, getTfSeconds, getTrafficLightThresholds, getSessionMeta, setSessionMeta, stripOtcSuffix, formatAssetForMarket, getMarketAssetsList } from './state.js?v=20261213_ux8';
 export { tg, getCustomInitData, currentAsset, currentTf };
-import { switchResultTab, updateTrafficLight, showNetworkBanner, hideNetworkBanner, renderError, updateCanvasDimensions, hapticImpact, hapticSelection } from './ui.js?v=20261122_authfix';
+import { switchResultTab, updateTrafficLight, showNetworkBanner, hideNetworkBanner, renderError, updateCanvasDimensions, hapticImpact, hapticSelection } from './ui.js?v=20261213_ux8';
+
+function setAppPaused(paused) {
+    try {
+        if (typeof document !== 'undefined' && document.body) {
+            document.body.classList.toggle('app-paused', Boolean(paused));
+        }
+    } catch (_) {}
+}
 
 // 1. Telegram WebApp Lifecycle, Viewport & Theme Synchronization
 const syncViewport = () => {
@@ -76,6 +84,21 @@ if (tg) {
 
         if (typeof tg.onEvent === 'function') {
             tg.onEvent('themeChanged', syncTgTheme);
+            tg.onEvent('deactivated', () => {
+                setAppPaused(true);
+                cancelAnalysis();
+                closePriceWebSocket();
+                if (countdownTimerId) {
+                    clearTimeout(countdownTimerId);
+                    countdownTimerId = null;
+                }
+            });
+            tg.onEvent('activated', () => {
+                setAppPaused(false);
+                syncViewport();
+                if (!countdownTimerId) tickCountdown();
+                if (typeof navigator === 'undefined' || navigator.onLine) resumeLive();
+            });
             
             // Обработка открытия/закрытия виртуальной клавиатуры и изменения вьюпорта
             tg.onEvent('viewportChanged', (eventData) => {
@@ -648,9 +671,10 @@ function tickCountdown() {
 }
 tickCountdown();
 
-// Page Visibility API - Battery and Railway Resource Protection
+// Page Visibility API - Battery, Android WebView GPU & Railway Resource Protection
 document.addEventListener('visibilitychange', () => {
     if (document.hidden) {
+        setAppPaused(true);
         cancelAnalysis();
         closePriceWebSocket();
         if (countdownTimerId) {
@@ -658,6 +682,7 @@ document.addEventListener('visibilitychange', () => {
             countdownTimerId = null;
         }
     } else {
+        setAppPaused(false);
         syncViewport();
         if (typeof updateCanvasDimensions === 'function') {
             updateCanvasDimensions();
@@ -674,16 +699,22 @@ document.addEventListener('visibilitychange', () => {
     }
 });
 
+window.addEventListener('blur', () => {
+    setAppPaused(true);
+});
 window.addEventListener('focus', () => {
+    setAppPaused(false);
     syncViewport();
     if (typeof updateCanvasDimensions === 'function') updateCanvasDimensions();
 });
 window.addEventListener('pageshow', () => {
+    setAppPaused(false);
     syncViewport();
     if (typeof updateCanvasDimensions === 'function') updateCanvasDimensions();
     resumeLive();
 });
 window.addEventListener('pagehide', () => {
+    setAppPaused(true);
     cancelAnalysis();
     closePriceWebSocket();
     if (countdownTimerId) {
@@ -694,6 +725,7 @@ window.addEventListener('pagehide', () => {
 
 if (typeof document !== 'undefined') {
     document.addEventListener('freeze', () => {
+        setAppPaused(true);
         cancelAnalysis();
         closePriceWebSocket();
         if (countdownTimerId) {
@@ -702,6 +734,7 @@ if (typeof document !== 'undefined') {
         }
     });
     document.addEventListener('resume', () => {
+        setAppPaused(false);
         syncViewport();
         if (typeof updateCanvasDimensions === 'function') updateCanvasDimensions();
         updateCountdown();
