@@ -23,8 +23,10 @@
         }
         * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
         html {
-            height: 100%;
-            overscroll-behavior: contain;
+            min-height: 100%;
+            height: auto;
+            overflow-x: clip;
+            overflow-y: auto;
             overscroll-behavior-y: contain;
             touch-action: manipulation;
         }
@@ -40,11 +42,10 @@
             user-select: none;
             font-size: 14.5px;
             line-height: 1.45;
-            /* Устранение резинового отскока Telegram WebApp и скачков 100vh на iOS Safari */
+            /* Единый скролл-контейнер на html: устраняет баг с колёсиком мыши в Telegram Desktop / Chromium */
             min-height: var(--tg-viewport-height, 100dvh);
-            overflow-x: hidden;
-            overscroll-behavior: contain;
-            overscroll-behavior-y: contain;
+            overflow-x: clip;
+            overflow-y: visible;
             touch-action: manipulation;
             -webkit-font-smoothing: antialiased;
             -moz-osx-font-smoothing: grayscale;
