@@ -1,5 +1,5 @@
-import { initPriceWebSocket, closePriceWebSocket, handleWakeupReconnect, resetWebSocketBackoff, syncTime, syncSession, executeAnalysis, cancelAnalysis, resetSignalKey, fetchHotPairs } from './api.js?v=20261207_hotdot';
-import { tg, getCustomInitData, currentAsset, currentTf, setCurrentAsset, setCurrentTf, timeOffset, setNetworkOnlineState, clearExpiredAuthParams, getTfSeconds, getTrafficLightThresholds, getSessionMeta, setSessionMeta } from './state.js?v=20261122_authfix';
+import { initPriceWebSocket, closePriceWebSocket, handleWakeupReconnect, resetWebSocketBackoff, syncTime, syncSession, executeAnalysis, cancelAnalysis, resetSignalKey, fetchHotPairs } from './api.js?v=20261213_ux4';
+import { tg, getCustomInitData, currentAsset, currentTf, setCurrentAsset, setCurrentTf, timeOffset, setNetworkOnlineState, clearExpiredAuthParams, getTfSeconds, getTrafficLightThresholds, getSessionMeta, setSessionMeta, isOtcMarketWindowUtc, stripOtcSuffix, formatAssetForMarket, getMarketAssetsList } from './state.js?v=20261213_ux4';
 export { tg, getCustomInitData, currentAsset, currentTf };
 import { switchResultTab, updateTrafficLight, showNetworkBanner, hideNetworkBanner, renderError, updateCanvasDimensions, hapticImpact, hapticSelection } from './ui.js?v=20261122_authfix';
 
@@ -99,7 +99,170 @@ if (tg) {
     window.addEventListener('resize', syncViewport, { passive: true });
 }
 
-const assetsList = ['EUR/USD OTC', 'GBP/USD OTC', 'USD/JPY OTC', 'AUD/USD OTC', 'USD/CHF OTC', 'USD/CAD OTC'];
+function getActiveAssetsList() {
+    return getMarketAssetsList(Date.now() + (Number(timeOffset) || 0));
+}
+
+function getUserPrefsStorageKey() {
+    try {
+        const uid = tg && tg.initDataUnsafe && tg.initDataUnsafe.user && tg.initDataUnsafe.user.id;
+        return uid ? `vbot_prefs_${uid}` : 'vbot_prefs_default';
+    } catch (_) {
+        return 'vbot_prefs_default';
+    }
+}
+
+function saveUserPrefs(assetLabel, tf) {
+    const payload = JSON.stringify({
+        baseAsset: stripOtcSuffix(assetLabel || currentAsset),
+        tf: String(tf || currentTf || 'm1').toLowerCase(),
+        updatedAt: Date.now()
+    });
+    try {
+        localStorage.setItem(getUserPrefsStorageKey(), payload);
+    } catch (_) {}
+    try {
+        if (tg && tg.CloudStorage && typeof tg.CloudStorage.setItem === 'function') {
+            tg.CloudStorage.setItem('vbot_user_prefs', payload);
+        }
+    } catch (_) {}
+}
+
+function applyRestoredPrefs(parsed, shouldReconnect = false) {
+    if (!parsed || typeof parsed !== 'object') return;
+    let changed = false;
+    const isOtcNow = isOtcMarketWindowUtc(Date.now() + (Number(timeOffset) || 0));
+    if (parsed.baseAsset) {
+        const formatted = formatAssetForMarket(parsed.baseAsset, isOtcNow);
+        const validList = getActiveAssetsList();
+        if (validList.includes(formatted) && formatted !== currentAsset) {
+            setCurrentAsset(formatted);
+            changed = true;
+        }
+    }
+    if (parsed.tf) {
+        const normTf = String(parsed.tf).toLowerCase();
+        const matchingBtn = document.querySelector(`.tf-btn[data-tf="${normTf.toUpperCase()}"]`);
+        if (matchingBtn && normTf !== String(currentTf).toLowerCase()) {
+            setCurrentTf(normTf);
+            changed = true;
+        }
+    }
+    const selAssetEl = document.getElementById('selectedAsset');
+    if (selAssetEl) selAssetEl.innerText = currentAsset;
+    const selTfEl = document.getElementById('selectedTf');
+    if (selTfEl) selTfEl.innerText = String(currentTf || 'm1').toUpperCase();
+    document.querySelectorAll('.tf-btn').forEach(btn => {
+        const btf = String(btn.getAttribute('data-tf') || '').toLowerCase();
+        btn.classList.toggle('active', btf === String(currentTf || 'm1').toLowerCase());
+    });
+    filterAssets('');
+    if (changed && shouldReconnect) {
+        throttledWsSwitch();
+        resetSignalKey();
+        refreshHotPairs();
+    }
+}
+
+function restoreUserPrefs() {
+    let localTs = 0;
+    try {
+        const raw = localStorage.getItem(getUserPrefsStorageKey());
+        if (raw) {
+            const parsed = JSON.parse(raw);
+            localTs = Number(parsed?.updatedAt) || 0;
+            applyRestoredPrefs(parsed, false);
+        } else {
+            applyRestoredPrefs({ baseAsset: stripOtcSuffix(currentAsset), tf: currentTf }, false);
+        }
+    } catch (_) {}
+
+    try {
+        if (tg && tg.CloudStorage && typeof tg.CloudStorage.getItem === 'function') {
+            tg.CloudStorage.getItem('vbot_user_prefs', (err, val) => {
+                if (err || !val) return;
+                try {
+                    const cloudParsed = JSON.parse(val);
+                    const cloudTs = Number(cloudParsed?.updatedAt) || 0;
+                    if (cloudTs > localTs) {
+                        try { localStorage.setItem(getUserPrefsStorageKey(), val); } catch (_) {}
+                        applyRestoredPrefs(cloudParsed, true);
+                    }
+                } catch (_) {}
+            });
+        }
+    } catch (_) {}
+}
+
+function syncMarketAssetLabels() {
+    const isOtcNow = isOtcMarketWindowUtc(Date.now() + (Number(timeOffset) || 0));
+    const desired = formatAssetForMarket(currentAsset, isOtcNow);
+    if (desired !== currentAsset) {
+        setCurrentAsset(desired);
+        const selEl = document.getElementById('selectedAsset');
+        if (selEl) selEl.innerText = desired;
+        filterAssets('');
+    }
+}
+
+let deferredInstallPrompt = null;
+function initAddToHomeScreen() {
+    const btn = document.getElementById('btnAddHome');
+    if (!btn) return;
+
+    const showBtn = () => { btn.style.display = 'inline-flex'; };
+    const hideBtn = () => { btn.style.display = 'none'; };
+
+    // 1. Native Telegram Mini App Bot API 8.0+ Add to Home Screen
+    if (tg && typeof tg.addToHomeScreen === 'function') {
+        if (typeof tg.checkHomeScreenStatus === 'function') {
+            try {
+                tg.checkHomeScreenStatus((status) => {
+                    if (status !== 'added' && status !== 'unsupported') {
+                        showBtn();
+                    } else {
+                        hideBtn();
+                    }
+                });
+            } catch (_) {
+                showBtn();
+            }
+        } else {
+            showBtn();
+        }
+        try {
+            if (typeof tg.onEvent === 'function') {
+                tg.onEvent('homeScreenAdded', hideBtn);
+            }
+        } catch (_) {}
+        btn.addEventListener('click', () => {
+            hapticImpact('light');
+            try { tg.addToHomeScreen(); } catch (_) {}
+        });
+        return;
+    }
+
+    // 2. Fallback for mobile Chrome / PWA browser mode
+    if (typeof window !== 'undefined') {
+        window.addEventListener('beforeinstallprompt', (e) => {
+            e.preventDefault();
+            deferredInstallPrompt = e;
+            showBtn();
+        });
+        window.addEventListener('appinstalled', () => {
+            deferredInstallPrompt = null;
+            hideBtn();
+        });
+        btn.addEventListener('click', async () => {
+            if (!deferredInstallPrompt) return;
+            hapticImpact('light');
+            deferredInstallPrompt.prompt();
+            try { await deferredInstallPrompt.userChoice; } catch (_) {}
+            deferredInstallPrompt = null;
+            hideBtn();
+        });
+    }
+}
 
 function getTopAssets() {
     try {
@@ -152,10 +315,10 @@ async function refreshHotPairs() {
 
 function renderAssets(arr) {
     const top = getTopAssets();
-    const majors = ['EUR/USD OTC', 'GBP/USD OTC', 'USD/JPY OTC', 'AUD/USD OTC', 'USD/CHF OTC', 'USD/CAD OTC'];
+    const majors = getActiveAssetsList();
     return arr.map(a => {
         const safeA = escapeAttr(a);
-        const star = top.indexOf(a) !== -1 ? '<span class="top-star">★</span>' : '';
+        const star = top.indexOf(a) !== -1 || top.indexOf(stripOtcSuffix(a)) !== -1 ? '<span class="top-star">★</span>' : '';
         const hotDot = isAssetHot(a) ? '<span class="hot-dot" title="Сильный сигнал"></span>' : '';
         const cls = majors.indexOf(a) !== -1 ? 'asset-item major' : 'asset-item';
         return `<div class="${cls}" data-asset="${safeA}">${hotDot}${safeA}${star}</div>`;
@@ -166,7 +329,8 @@ function filterAssets(query) {
     const gridEl = document.getElementById('assetGrid');
     if (!gridEl) return;
     const q = (query || '').trim().toUpperCase();
-    const filtered = q ? assetsList.filter(a => a.toUpperCase().includes(q)) : assetsList;
+    const activeList = getActiveAssetsList();
+    const filtered = q ? activeList.filter(a => a.toUpperCase().includes(q)) : activeList;
     if (filtered.length === 0) {
         gridEl.innerHTML = `<div class='otc-scroll' style='grid-column:1/-1'><div style='text-align:center;padding:16px;color:var(--dim);font-size:12px;'>Активы не найдены</div></div>`;
         return;
@@ -258,6 +422,7 @@ function setAsset(el) {
     const sphere = document.getElementById('mainSphere');
     if (sphere) sphere.classList.remove('buy-signal', 'put-signal', 'neutral-signal');
     
+    saveUserPrefs(a, currentTf);
     throttledWsSwitch();
     resetSignalKey();
     refreshHotPairs();
@@ -286,6 +451,7 @@ function setTf(el) {
     const sphere = document.getElementById('mainSphere');
     if (sphere) sphere.classList.remove('buy-signal', 'put-signal', 'neutral-signal');
     
+    saveUserPrefs(currentAsset, tf);
     throttledWsSwitch();
     resetSignalKey();
     refreshHotPairs();
@@ -455,13 +621,19 @@ if (netAlertEl) {
     });
 }
 
-syncTime().finally(updateCountdown);
+restoreUserPrefs();
+initAddToHomeScreen();
+
+syncTime().finally(() => {
+    syncMarketAssetLabels();
+    updateCountdown();
+});
 syncSession().finally(() => {
     initPriceWebSocket();
 });
 setInterval(() => {
     if (!document.hidden && navigator.onLine) {
-        syncTime();
+        syncTime().finally(syncMarketAssetLabels);
     }
 }, 60000);
 

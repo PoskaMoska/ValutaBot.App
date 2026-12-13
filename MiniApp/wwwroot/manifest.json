@@ -1,0 +1,18 @@
+{
+  "name": "ValutaBot AI",
+  "short_name": "ValutaBot",
+  "description": "AI Signal MiniApp для торговли на FX",
+  "start_url": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#03010c",
+  "theme_color": "#03010c",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

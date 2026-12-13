@@ -4,6 +4,12 @@
     <meta charset='utf-8'>
     <meta name='viewport' content='width=device-width, initial-scale=1.0, viewport-fit=cover'>
     <meta name='theme-color' content='#03010c'>
+    <meta name='apple-mobile-web-app-capable' content='yes'>
+    <meta name='apple-mobile-web-app-status-bar-style' content='black-translucent'>
+    <meta name='apple-mobile-web-app-title' content='ValutaBot'>
+    <link rel='manifest' href='/manifest.json'>
+    <link rel='icon' href='/icon.svg' type='image/svg+xml'>
+    <link rel='apple-touch-icon' href='/icon.svg'>
     <title>TradeBE Бот Анализа</title>
     <script src='https://telegram.org/js/telegram-web-app.js'></script>
     <!-- Sentry Error & Performance Tracking -->
@@ -20,7 +26,7 @@
             });
         }
     </script>
-    <link rel="stylesheet" href="/css/style.css?v=20261207_hotdot">
+    <link rel="stylesheet" href="/css/style.css?v=20261213_ux4">
 </head>
 <body>
 
@@ -35,6 +41,7 @@
     <div id='screen-home' class='app-screen active'>
 
         <div class='welcome-section' id='welcomeSec'>
+            <button type='button' id='btnAddHome' class='home-screen-btn' style='display:none' title='Добавить на главный экран'>📲 На экран</button>
             <div class='welcome-title'>Приветствую<br>на голодных<br>играх</div>
             <div id='mainSphere' class='sphere-container'>
                 <div class='sphere-scene'>
@@ -83,7 +90,7 @@
                 <div class='sel-group'>
                     <span class='sel-label'>Актив</span>
                     <div class='dropdown-trigger' id='assetBtn'>
-                        <span class='dropdown-val' id='selectedAsset'>EUR/USD OTC</span>
+                        <span class='dropdown-val' id='selectedAsset'>EUR/USD</span>
                         <span class='dropdown-arrow'>▼</span>
                     </div>
                 </div>
@@ -250,6 +257,6 @@
         </div>
     </div>
     
-    <script type="module" src="/js/main.js?v=20261207_hotdot"></script>
+    <script type="module" src="/js/main.js?v=20261213_ux4"></script>
 </body>
 </html>

@@ -14,9 +14,10 @@ import {
     isNetworkOnline,
     setNetworkOnlineState,
     getCandleBoundaryWaitMs,
+    getTfSeconds,
     setSessionMeta,
     getSessionMeta
-} from './state.js?v=20261122_authfix';
+} from './state.js?v=20261213_ux4';
 
 function updateSessionMetaSafe(patch) {
     try {
@@ -656,14 +657,19 @@ export async function executeAnalysis() {
 
         const resDir = document.getElementById('resDir');
         const normDir = normalizeDirection(data.direction);
-        const signalKey = `${currentAsset}_${currentTf}_${normDir}_${data.probability}`;
+        // Only mark a signal as repeated (🔄) if requested again within the EXACT same candle slot!
+        // Previously, omitting candleSlot caused 🔄 to fire across 2-3 separate candles whenever direction+prob matched.
+        const tfSec = Math.max(1, typeof getTfSeconds === 'function' ? getTfSeconds(currentTf) : 60);
+        const safeOffset = (typeof timeOffset === 'number' && Number.isFinite(timeOffset)) ? timeOffset : 0;
+        const candleSlot = Math.floor((Date.now() + safeOffset) / (tfSec * 1000));
+        const signalKey = `${currentAsset}_${currentTf}_${candleSlot}`;
         const isRepeat = lastSignalKey !== null && signalKey === lastSignalKey;
         lastSignalKey = signalKey;
 
         const resDirLabel = document.getElementById('resDirLabel');
         if (resDirLabel) {
             let labelHtml = isRepeat 
-                ? 'Направление <span title="Сигнал не изменился" style="font-size:10px;opacity:0.8">🔄</span>'
+                ? 'Направление <span title="Повторный запрос внутри той же свечи" style="font-size:10px;opacity:0.8">🔄</span>'
                 : 'Направление';
             if (data.ui_flags?.is_ml_overruled) {
                 labelHtml += ' <span title="Консенсус перевесил нейросеть" style="font-size:10px;color:#f59e0b">⚠️</span>';
