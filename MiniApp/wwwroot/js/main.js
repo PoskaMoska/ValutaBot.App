@@ -1,5 +1,5 @@
-import { initPriceWebSocket, closePriceWebSocket, handleWakeupReconnect, resetWebSocketBackoff, syncTime, syncSession, executeAnalysis, cancelAnalysis, resetSignalKey, fetchHotPairs } from './api.js?v=20261213_ux5';
-import { tg, getCustomInitData, currentAsset, currentTf, setCurrentAsset, setCurrentTf, timeOffset, setNetworkOnlineState, clearExpiredAuthParams, getTfSeconds, getTrafficLightThresholds, getSessionMeta, setSessionMeta, isFxMarketOpenUtc, currentMarketMode, setCurrentMarketMode, getEffectiveMarketMode, stripOtcSuffix, formatAssetForMarket, getMarketAssetsList } from './state.js?v=20261213_ux5';
+import { initPriceWebSocket, closePriceWebSocket, handleWakeupReconnect, resetWebSocketBackoff, syncTime, syncSession, executeAnalysis, cancelAnalysis, resetSignalKey, fetchHotPairs } from './api.js?v=20261213_ux6';
+import { tg, getCustomInitData, currentAsset, currentTf, setCurrentAsset, setCurrentTf, timeOffset, setNetworkOnlineState, clearExpiredAuthParams, getTfSeconds, getTrafficLightThresholds, getSessionMeta, setSessionMeta, isFxMarketOpenUtc, currentMarketMode, setCurrentMarketMode, getEffectiveMarketMode, stripOtcSuffix, formatAssetForMarket, getMarketAssetsList } from './state.js?v=20261213_ux6';
 export { tg, getCustomInitData, currentAsset, currentTf };
 import { switchResultTab, updateTrafficLight, showNetworkBanner, hideNetworkBanner, renderError, updateCanvasDimensions, hapticImpact, hapticSelection } from './ui.js?v=20261122_authfix';
 

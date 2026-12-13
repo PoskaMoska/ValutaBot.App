@@ -17,10 +17,11 @@ public static class PriceFeed
         "EURUSD", "GBPUSD", "USDJPY", "AUDUSD", "USDCAD", "USDCHF"
     };
 
-    /// <summary>Active Pocket Option FX pairs (6 core USD majors matching trained models &amp; DB budget).</summary>
+    /// <summary>Active Pocket Option FX pairs (6 core USD majors + 4 top Pocket Option crosses).</summary>
     public static readonly string[] TrackedForexPairs =
     {
-        "EURUSD", "GBPUSD", "USDJPY", "AUDUSD", "USDCAD", "USDCHF"
+        "EURUSD", "GBPUSD", "USDJPY", "AUDUSD", "USDCAD", "USDCHF",
+        "EURJPY", "GBPJPY", "EURGBP", "AUDJPY"
     };
 
     /// <summary>SQL-safe quoted candle keys (e.g. 'EURUSD_PO') matching TrackedForexPairs.</summary>

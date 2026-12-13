@@ -74,7 +74,10 @@ export function setNetworkOnlineState(isOnline) {
 }
 
 // Asset list & OTC | FX market mode (defaults to OTC; FX available during live Forex hours)
-export const BASE_ASSETS = ['EUR/USD', 'GBP/USD', 'USD/JPY', 'AUD/USD', 'USD/CHF', 'USD/CAD'];
+export const BASE_ASSETS = [
+    'EUR/USD', 'GBP/USD', 'USD/JPY', 'AUD/USD', 'USD/CHF', 'USD/CAD',
+    'EUR/JPY', 'GBP/JPY', 'EUR/GBP', 'AUD/JPY'
+];
 
 // Mirrors backend WeekendShadowExperimentService.IsWeekendOtcWindowUtc:
 // Live FX is closed Friday >= 20:44 UTC, all Saturday, and Sunday < 21:00 UTC.
