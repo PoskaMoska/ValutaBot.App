@@ -11,6 +11,21 @@ function setAppPaused(paused) {
     } catch (_) {}
 }
 
+function forceWebViewRepaint() {
+    try {
+        if (typeof document === 'undefined' || !document.documentElement) return;
+        const root = document.documentElement;
+        if (typeof requestAnimationFrame === 'function') {
+            requestAnimationFrame(() => {
+                root.style.opacity = '0.999';
+                requestAnimationFrame(() => {
+                    root.style.opacity = '';
+                });
+            });
+        }
+    } catch (_) {}
+}
+
 // 1. Telegram WebApp Lifecycle, Viewport & Theme Synchronization
 const syncViewport = () => {
     try {
@@ -95,6 +110,7 @@ if (tg) {
             });
             tg.onEvent('activated', () => {
                 setAppPaused(false);
+                forceWebViewRepaint();
                 syncViewport();
                 if (!countdownTimerId) tickCountdown();
                 if (typeof navigator === 'undefined' || navigator.onLine) resumeLive();
@@ -683,6 +699,7 @@ document.addEventListener('visibilitychange', () => {
         }
     } else {
         setAppPaused(false);
+        forceWebViewRepaint();
         syncViewport();
         if (typeof updateCanvasDimensions === 'function') {
             updateCanvasDimensions();
@@ -699,20 +716,27 @@ document.addEventListener('visibilitychange', () => {
     }
 });
 
-window.addEventListener('blur', () => {
-    setAppPaused(true);
-});
 window.addEventListener('focus', () => {
     setAppPaused(false);
+    forceWebViewRepaint();
     syncViewport();
     if (typeof updateCanvasDimensions === 'function') updateCanvasDimensions();
 });
 window.addEventListener('pageshow', () => {
     setAppPaused(false);
+    forceWebViewRepaint();
     syncViewport();
     if (typeof updateCanvasDimensions === 'function') updateCanvasDimensions();
     resumeLive();
 });
+if (typeof document !== 'undefined') {
+    document.addEventListener('pointerdown', () => {
+        if (document.body && document.body.classList.contains('app-paused')) {
+            setAppPaused(false);
+            forceWebViewRepaint();
+        }
+    }, { passive: true });
+}
 window.addEventListener('pagehide', () => {
     setAppPaused(true);
     cancelAnalysis();
