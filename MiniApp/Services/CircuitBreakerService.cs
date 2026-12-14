@@ -130,7 +130,6 @@ namespace ValutaBot.MiniApp.Services
             if (expiredCooldownAt.HasValue)
             {
                 BotLogger.Info($"[CircuitBreaker] Cooldown expired. Fresh evaluation window starts after {expiredCooldownAt.Value:HH:mm:ss} UTC.");
-                BotLogger.NotifyAdmin($"[CircuitBreaker] Пауза завершена ({expiredCooldownAt.Value:HH:mm:ss} UTC). Авто-торговля возобновлена.");
                 _ = Task.Run(async () => await DeleteHaltFromDbAsync());
             }
 
@@ -410,7 +409,6 @@ namespace ValutaBot.MiniApp.Services
             }
 
             BotLogger.Warn($"[CircuitBreaker] TRADING HALTED for {_settings.CircuitBreakerCooldownMinutes}m. Reason: {reason}");
-            BotLogger.NotifyAdmin($"[CircuitBreaker] Авто-торговля ОСТАНОВЛЕНА на {_settings.CircuitBreakerCooldownMinutes} мин (до {newHaltUntil:HH:mm:ss} UTC). Причина: {reason}");
 
             // Persist to DB (write-through)
             try

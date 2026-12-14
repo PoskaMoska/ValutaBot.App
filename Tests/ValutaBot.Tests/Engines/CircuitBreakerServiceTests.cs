@@ -73,7 +73,7 @@ public class CircuitBreakerServiceTests
     }
 
     [Fact]
-    public async Task ActivateHaltAsync_NotifiesAdminOncePerActiveHalt()
+    public async Task ActivateHaltAsync_HaltsSilentlyWithoutTelegramAlert()
     {
         var settings = new TradingBotSettings { CircuitBreakerCooldownMinutes = 15 };
         var cb = new CircuitBreakerService(Options.Create(settings), () => null!);
@@ -92,8 +92,7 @@ public class CircuitBreakerServiceTests
             await cb.ActivateHaltAsync(marker + "-duplicate");
 
             Assert.True(cb.IsHalted());
-            Assert.Single(captured);
-            Assert.Contains("[CircuitBreaker]", captured.ToArray()[0]);
+            Assert.Empty(captured);
         }
         finally
         {
@@ -102,7 +101,7 @@ public class CircuitBreakerServiceTests
     }
 
     [Fact]
-    public void IsHalted_WhenCooldownExpires_NotifiesRecoveryOnce()
+    public void IsHalted_WhenCooldownExpires_RecoversSilentlyWithoutTelegramAlert()
     {
         var settings = new TradingBotSettings { CircuitBreakerCooldownMinutes = 15 };
         var cb = new CircuitBreakerService(Options.Create(settings), () => null!);
@@ -125,7 +124,7 @@ public class CircuitBreakerServiceTests
         {
             Assert.False(cb.IsHalted());
             Assert.False(cb.IsHalted());
-            Assert.Single(captured);
+            Assert.Empty(captured);
         }
         finally
         {
