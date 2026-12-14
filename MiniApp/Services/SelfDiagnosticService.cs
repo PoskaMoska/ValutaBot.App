@@ -479,16 +479,14 @@ public class SelfDiagnosticService : BackgroundService
                         }
                         int deadSensorsCount = deadSensorNames.Count;
                         bool hasCriticalAnomaly = corrupted > 0 || deadSensorsCount > 0 || flatWin > 20 || shortWin > 10;
-                        bool isDailyDigestDue = DateTime.UtcNow.Date > _lastDatasetTelegramDigestDate && DateTime.UtcNow.Hour >= 9;
 
-                        if (hasCriticalAnomaly || isDailyDigestDue)
+                        if (hasCriticalAnomaly)
                         {
                             _lastDatasetTelegramDigestDate = DateTime.UtcNow.Date;
-                            string icon = hasCriticalAnomaly ? "🟡" : "🟢";
                             string deadSensorsText = deadSensorsCount == 0
                                 ? "Нет (все активны)"
                                 : $"{deadSensorsCount} ({string.Join(", ", deadSensorNames)})";
-                            string msg = $"{icon} <b>Авто-Аудит чистоты датасета (V3 Sanity Check)</b>\n" +
+                            string msg = $"🟡 <b>Авто-Аудит чистоты датасета (V3 Sanity Check)</b>\n" +
                                          $"Проверено последних слепков: <b>{totalChecked}</b>\n" +
                                          $"• Битый JSON / Короткие окна: <b>{corrupted} / {shortWin}</b>\n" +
                                          $"• Разрывы внутри 160 свечей: <b>{gappedWin}</b> ({(totalChecked > 0 ? gappedWin * 100.0 / totalChecked : 0):F1}%)\n" +
@@ -497,6 +495,10 @@ public class SelfDiagnosticService : BackgroundService
                                          $"• Убытки с MFE=0 (сразу против входа): <b>{zeroMfePct:F1}%</b>\n" +
                                          $"• Залипшие датчики MacroContext: <b>{deadSensorsText}</b>";
                             await TelegramBotService.SendMessageToAdmins(msg);
+                        }
+                        else
+                        {
+                            BotLogger.Info($"[Diagnostics] Dataset Sanity Check OK ({totalChecked} snapshots, 0 anomalies).");
                         }
                     }
                 }
