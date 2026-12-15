@@ -2,7 +2,7 @@ import { initPriceWebSocket, closePriceWebSocket, handleWakeupReconnect, resetWe
 import { tg, getCustomInitData, currentAsset, currentTf, setCurrentAsset, setCurrentTf, timeOffset, setNetworkOnlineState, clearExpiredAuthParams, getTfSeconds, getTrafficLightThresholds, getSessionMeta, setSessionMeta, stripOtcSuffix, formatAssetForMarket, getMarketAssetsList } from './state.js?v=20261215_premium4';
 export { tg, getCustomInitData, currentAsset, currentTf };
 import { switchResultTab, updateTrafficLight, showNetworkBanner, hideNetworkBanner, renderError, updateCanvasDimensions, hapticImpact, hapticSelection } from './ui.js?v=20261215_premium4';
-import { initLanguage, setCurrentLang, applyStaticTranslations, t } from './i18n.js?v=20261215_premium5';
+import { initLanguage, setCurrentLang, applyStaticTranslations, t } from './i18n.js?v=20261216_polish6';
 
 let userPickedLangManually = false;
 if (typeof window !== 'undefined') {
