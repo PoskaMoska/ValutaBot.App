@@ -843,6 +843,77 @@ if (typeof document !== 'undefined') {
     }
 }
 
+function drawRoundedRectPath(ctx, x, y, width, height, radius) {
+    const r = Math.min(radius, width * 0.5, height * 0.5);
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.lineTo(x + width - r, y);
+    ctx.quadraticCurveTo(x + width, y, x + width, y + r);
+    ctx.lineTo(x + width, y + height - r);
+    ctx.quadraticCurveTo(x + width, y + height, x + width - r, y + height);
+    ctx.lineTo(x + r, y + height);
+    ctx.quadraticCurveTo(x, y + height, x, y + height - r);
+    ctx.lineTo(x, y + r);
+    ctx.quadraticCurveTo(x, y, x + r, y);
+    ctx.closePath();
+}
+
+function drawChartBackdrop(ctx, w, h, phase) {
+    const bgGrad = ctx.createLinearGradient(0, 0, 0, h);
+    bgGrad.addColorStop(0, '#0c0824');
+    bgGrad.addColorStop(0.55, '#08051a');
+    bgGrad.addColorStop(1, '#12082e');
+    ctx.fillStyle = bgGrad;
+    ctx.fillRect(0, 0, w, h);
+
+    // Subtle cosmic aura behind the chart
+    if (typeof ctx.createRadialGradient === 'function') {
+        const auraX = w * 0.72;
+        const auraY = h * 0.48;
+        const aura = ctx.createRadialGradient(auraX, auraY, 4, auraX, auraY, Math.max(w * 0.52, 90));
+        aura.addColorStop(0, 'rgba(139, 92, 246, 0.16)');
+        aura.addColorStop(0.5, 'rgba(34, 211, 238, 0.06)');
+        aura.addColorStop(1, 'rgba(10, 6, 28, 0)');
+        ctx.fillStyle = aura;
+        ctx.fillRect(0, 0, w, h);
+    }
+
+    if (!cachedFloorGrad && h > 0) {
+        cachedFloorGrad = ctx.createLinearGradient(0, h * 0.58, 0, h);
+        cachedFloorGrad.addColorStop(0, 'rgba(167, 139, 250, 0)');
+        cachedFloorGrad.addColorStop(1, 'rgba(139, 92, 246, 0.16)');
+    }
+    if (cachedFloorGrad) {
+        ctx.fillStyle = cachedFloorGrad;
+        ctx.fillRect(0, h * 0.58, w, h * 0.42);
+    }
+
+    // Fine horizontal grid lines
+    ctx.strokeStyle = 'rgba(167, 139, 250, 0.07)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    for (let g = 1; g <= 3; g++) {
+        const gy = Math.floor((h / 4) * g) + 0.5;
+        ctx.moveTo(10, gy);
+        ctx.lineTo(w - 10, gy);
+    }
+    ctx.stroke();
+
+    // Gentle magical stardust motes in background
+    for (let s = 0; s < 6; s++) {
+        const sx = ((s * 67 + 29) % Math.max(w - 24, 1)) + 12;
+        const syBase = ((s * 43 + 21) % Math.max(h - 28, 1)) + 14;
+        const sy = syBase + Math.sin(phase * 0.9 + s * 1.7) * 4;
+        const alpha = 0.16 + 0.24 * (0.5 + 0.5 * Math.sin(phase * 1.4 + s * 2.1));
+        ctx.fillStyle = (s % 2 === 0)
+            ? `rgba(196, 181, 253, ${alpha.toFixed(2)})`
+            : `rgba(103, 232, 249, ${alpha.toFixed(2)})`;
+        ctx.beginPath();
+        ctx.arc(sx, sy, s % 3 === 0 ? 1.5 : 1.1, 0, Math.PI * 2);
+        ctx.fill();
+    }
+}
+
 function renderAiChartStatic() {
     const canvas = document.getElementById('aiChartCanvas');
     if (!canvas) return;
@@ -856,19 +927,7 @@ function renderAiChartStatic() {
     ctx.clearRect(0, 0, canvas.width, canvas.height);
     ctx.save();
     ctx.scale(dpr, dpr);
-    const w = cachedCanvasW;
-    const h = cachedCanvasH;
-    ctx.fillStyle = '#0b0d1f';
-    ctx.fillRect(0, 0, w, h);
-    if (!cachedFloorGrad && h > 0) {
-        cachedFloorGrad = ctx.createLinearGradient(0, h * 0.6, 0, h);
-        cachedFloorGrad.addColorStop(0, 'rgba(184, 41, 255, 0)');
-        cachedFloorGrad.addColorStop(1, 'rgba(184, 41, 255, 0.15)');
-    }
-    if (cachedFloorGrad) {
-        ctx.fillStyle = cachedFloorGrad;
-        ctx.fillRect(0, h * 0.6, w, h * 0.4);
-    }
+    drawChartBackdrop(ctx, cachedCanvasW, cachedCanvasH, aiChartPhase);
     ctx.restore();
 }
 
@@ -916,41 +975,30 @@ function renderAiChartLoop(timestamp = 0) {
         return;
     }
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    
-    // Hardware frame buffer reset
+
     ctx.clearRect(0, 0, canvas.width, canvas.height);
-    
+
     ctx.save();
     ctx.scale(dpr, dpr);
-    
+
     const w = cachedCanvasW;
     const h = cachedCanvasH;
-    
-    ctx.fillStyle = '#0b0d1f';
-    ctx.fillRect(0, 0, w, h);
-    
-    if (!cachedFloorGrad && h > 0) {
-        cachedFloorGrad = ctx.createLinearGradient(0, h * 0.6, 0, h);
-        cachedFloorGrad.addColorStop(0, 'rgba(184, 41, 255, 0)');
-        cachedFloorGrad.addColorStop(1, 'rgba(184, 41, 255, 0.15)');
-    }
-    if (cachedFloorGrad) {
-        ctx.fillStyle = cachedFloorGrad;
-        ctx.fillRect(0, h * 0.6, w, h * 0.4);
-    }
-    
-    // Delta-time normalized phase advancement (constant sway speed on 60Hz/120Hz)
+
+    // Delta-time normalized phase advancement (constant speed on 60Hz/120Hz)
     const dt = Math.min(deltaMs / 1000, 0.1);
     aiChartPhase += dt * 1.08;
-    
-    const paddingY = Math.floor(h * 0.25);
-    const paddingX = 15;
+
+    drawChartBackdrop(ctx, w, h, aiChartPhase);
+
+    const paddingY = Math.floor(h * 0.18);
+    const paddingLeft = 14;
+    const paddingRight = 22;
     const count = aiChartData.length;
-    const spacing = (w - paddingX * 2) / count;
-    
-    let candleWidth = Math.max(3, Math.floor(spacing * 0.5));
+    const spacing = (w - paddingLeft - paddingRight) / count;
+
+    let candleWidth = Math.max(3, Math.floor(spacing * 0.56));
     if (candleWidth % 2 === 0) candleWidth += 1;
-    
+
     let minP = Infinity, maxP = -Infinity;
     for (let i = 0; i < count; i++) {
         const c = aiChartData[i];
@@ -969,18 +1017,82 @@ function renderAiChartLoop(timestamp = 0) {
     }
     const range = maxP - minP || 0.0001;
     const scaleY = (h - paddingY * 2) / range;
-    
-    // Zero-allocation batch rendering: avoid creating arrays & objects per frame
-    // Pass 1: Bullish (#00b3ff) wicks
-    ctx.strokeStyle = '#00b3ff';
-    ctx.fillStyle = '#00b3ff';
-    ctx.lineWidth = 1;
+
+    // Pass 0: Smooth luminous energy curve & translucent area glow beneath close prices
+    if (count >= 2) {
+        const areaGrad = ctx.createLinearGradient(0, paddingY, 0, h - 6);
+        areaGrad.addColorStop(0, 'rgba(56, 189, 248, 0.14)');
+        areaGrad.addColorStop(0.55, 'rgba(139, 92, 246, 0.09)');
+        areaGrad.addColorStop(1, 'rgba(139, 92, 246, 0)');
+
+        ctx.beginPath();
+        let prevX = paddingLeft + spacing / 2;
+        let prevY = paddingY + (maxP - aiChartData[0].close) * scaleY + Math.sin(aiChartPhase * 1.4) * 0.35;
+        ctx.moveTo(prevX, h - 4);
+        ctx.lineTo(prevX, prevY);
+
+        for (let i = 1; i < count; i++) {
+            const c = aiChartData[i];
+            const x = paddingLeft + i * spacing + spacing / 2;
+            const y = paddingY + (maxP - c.close) * scaleY + Math.sin(aiChartPhase * 1.4 + i * 0.55) * 0.35;
+            const midX = (prevX + x) * 0.5;
+            const midY = (prevY + y) * 0.5;
+            ctx.quadraticCurveTo(prevX, prevY, midX, midY);
+            prevX = x;
+            prevY = y;
+        }
+        ctx.lineTo(prevX, prevY);
+        ctx.lineTo(prevX, h - 4);
+        ctx.closePath();
+        ctx.fillStyle = areaGrad;
+        ctx.fill();
+
+        // Luminous EMA/close energy ribbon
+        const lineGrad = ctx.createLinearGradient(paddingLeft, 0, w - paddingRight, 0);
+        lineGrad.addColorStop(0, 'rgba(167, 139, 250, 0.25)');
+        lineGrad.addColorStop(0.55, 'rgba(192, 132, 252, 0.55)');
+        lineGrad.addColorStop(1, 'rgba(103, 232, 249, 0.85)');
+
+        ctx.beginPath();
+        prevX = paddingLeft + spacing / 2;
+        prevY = paddingY + (maxP - aiChartData[0].close) * scaleY + Math.sin(aiChartPhase * 1.4) * 0.35;
+        ctx.moveTo(prevX, prevY);
+        for (let i = 1; i < count; i++) {
+            const c = aiChartData[i];
+            const x = paddingLeft + i * spacing + spacing / 2;
+            const y = paddingY + (maxP - c.close) * scaleY + Math.sin(aiChartPhase * 1.4 + i * 0.55) * 0.35;
+            const midX = (prevX + x) * 0.5;
+            const midY = (prevY + y) * 0.5;
+            ctx.quadraticCurveTo(prevX, prevY, midX, midY);
+            prevX = x;
+            prevY = y;
+        }
+        ctx.lineTo(prevX, prevY);
+        ctx.strokeStyle = lineGrad;
+        ctx.lineWidth = 1.6;
+        ctx.stroke();
+    }
+
+    // Shared vertical candle gradients (reused across all candles per frame)
+    const bullBodyGrad = ctx.createLinearGradient(0, paddingY, 0, h - paddingY);
+    bullBodyGrad.addColorStop(0, '#67e8f9');
+    bullBodyGrad.addColorStop(0.5, '#22d3ee');
+    bullBodyGrad.addColorStop(1, '#0284c7');
+
+    const bearBodyGrad = ctx.createLinearGradient(0, paddingY, 0, h - paddingY);
+    bearBodyGrad.addColorStop(0, '#f0abfc');
+    bearBodyGrad.addColorStop(0.5, '#a855f7');
+    bearBodyGrad.addColorStop(1, '#6d28d9');
+
+    // Pass 1: Bullish luminous cyan wicks & rounded gradient bodies
+    ctx.strokeStyle = 'rgba(103, 232, 249, 0.85)';
+    ctx.lineWidth = 1.15;
     ctx.beginPath();
     for (let i = 0; i < count; i++) {
         const c = aiChartData[i];
         if (c.close < c.open) continue;
-        const swayY = Math.sin(aiChartPhase * 1.5 + i * 0.6) * 0.3;
-        const cx = Math.floor(paddingX + i * spacing + spacing / 2) + 0.5;
+        const swayY = Math.sin(aiChartPhase * 1.4 + i * 0.55) * 0.35;
+        const cx = Math.floor(paddingLeft + i * spacing + spacing / 2) + 0.5;
         const yHigh = paddingY + (maxP - c.high) * scaleY + swayY;
         const yLow  = paddingY + (maxP - c.low)  * scaleY + swayY;
         ctx.moveTo(cx, Math.floor(yHigh) + 0.5);
@@ -988,28 +1100,29 @@ function renderAiChartLoop(timestamp = 0) {
     }
     ctx.stroke();
 
-    // Bullish bodies
+    ctx.fillStyle = bullBodyGrad;
     for (let i = 0; i < count; i++) {
         const c = aiChartData[i];
         if (c.close < c.open) continue;
-        const swayY = Math.sin(aiChartPhase * 1.5 + i * 0.6) * 0.3;
-        const cx = Math.floor(paddingX + i * spacing + spacing / 2) + 0.5;
+        const swayY = Math.sin(aiChartPhase * 1.4 + i * 0.55) * 0.35;
+        const cx = Math.floor(paddingLeft + i * spacing + spacing / 2) + 0.5;
         const x = Math.floor(cx - candleWidth / 2);
         const yTop = paddingY + (maxP - Math.max(c.open, c.close)) * scaleY + swayY;
         let bodyH = Math.abs(c.close - c.open) * scaleY;
-        if (bodyH < 2) bodyH = 2;
-        ctx.fillRect(x, Math.floor(yTop), candleWidth, Math.ceil(bodyH));
+        if (bodyH < 2.5) bodyH = 2.5;
+        drawRoundedRectPath(ctx, x, Math.floor(yTop), candleWidth, Math.ceil(bodyH), 1.5);
+        ctx.fill();
     }
 
-    // Pass 2: Bearish (#9b5de5) wicks
-    ctx.strokeStyle = '#9b5de5';
-    ctx.fillStyle = '#9b5de5';
+    // Pass 2: Bearish amethyst-violet wicks & rounded gradient bodies
+    ctx.strokeStyle = 'rgba(216, 180, 254, 0.78)';
+    ctx.lineWidth = 1.15;
     ctx.beginPath();
     for (let i = 0; i < count; i++) {
         const c = aiChartData[i];
         if (c.close >= c.open) continue;
-        const swayY = Math.sin(aiChartPhase * 1.5 + i * 0.6) * 0.3;
-        const cx = Math.floor(paddingX + i * spacing + spacing / 2) + 0.5;
+        const swayY = Math.sin(aiChartPhase * 1.4 + i * 0.55) * 0.35;
+        const cx = Math.floor(paddingLeft + i * spacing + spacing / 2) + 0.5;
         const yHigh = paddingY + (maxP - c.high) * scaleY + swayY;
         const yLow  = paddingY + (maxP - c.low)  * scaleY + swayY;
         ctx.moveTo(cx, Math.floor(yHigh) + 0.5);
@@ -1017,18 +1130,58 @@ function renderAiChartLoop(timestamp = 0) {
     }
     ctx.stroke();
 
-    // Bearish bodies
+    ctx.fillStyle = bearBodyGrad;
     for (let i = 0; i < count; i++) {
         const c = aiChartData[i];
         if (c.close >= c.open) continue;
-        const swayY = Math.sin(aiChartPhase * 1.5 + i * 0.6) * 0.3;
-        const cx = Math.floor(paddingX + i * spacing + spacing / 2) + 0.5;
+        const swayY = Math.sin(aiChartPhase * 1.4 + i * 0.55) * 0.35;
+        const cx = Math.floor(paddingLeft + i * spacing + spacing / 2) + 0.5;
         const x = Math.floor(cx - candleWidth / 2);
         const yTop = paddingY + (maxP - Math.max(c.open, c.close)) * scaleY + swayY;
         let bodyH = Math.abs(c.close - c.open) * scaleY;
-        if (bodyH < 2) bodyH = 2;
-        ctx.fillRect(x, Math.floor(yTop), candleWidth, Math.ceil(bodyH));
+        if (bodyH < 2.5) bodyH = 2.5;
+        drawRoundedRectPath(ctx, x, Math.floor(yTop), candleWidth, Math.ceil(bodyH), 1.5);
+        ctx.fill();
     }
+
+    // Pass 3: Live price dashed guide + pulsing magical energy beacon at latest candle
+    const lastIdx = count - 1;
+    const lastCandle = aiChartData[lastIdx];
+    const lastSway = Math.sin(aiChartPhase * 1.4 + lastIdx * 0.55) * 0.35;
+    const lastX = paddingLeft + lastIdx * spacing + spacing / 2;
+    const lastY = paddingY + (maxP - lastCandle.close) * scaleY + lastSway;
+    const isLastBull = lastCandle.close >= lastCandle.open;
+
+    if (typeof ctx.setLineDash === 'function') {
+        ctx.save();
+        ctx.setLineDash([3, 4]);
+        ctx.strokeStyle = isLastBull ? 'rgba(103, 232, 249, 0.32)' : 'rgba(232, 121, 249, 0.32)';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(10, Math.floor(lastY) + 0.5);
+        ctx.lineTo(w - 10, Math.floor(lastY) + 0.5);
+        ctx.stroke();
+        ctx.restore();
+    }
+
+    const pulse = 0.5 + 0.5 * Math.sin(aiChartPhase * 2.6);
+    const haloR = 5 + pulse * 5;
+    ctx.fillStyle = isLastBull
+        ? `rgba(34, 211, 238, ${(0.34 - pulse * 0.22).toFixed(2)})`
+        : `rgba(232, 121, 249, ${(0.34 - pulse * 0.22).toFixed(2)})`;
+    ctx.beginPath();
+    ctx.arc(lastX, lastY, haloR, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = isLastBull ? '#67e8f9' : '#f0abfc';
+    ctx.beginPath();
+    ctx.arc(lastX, lastY, 2.8, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.arc(lastX, lastY, 1.3, 0, Math.PI * 2);
+    ctx.fill();
 
     ctx.restore();
     aiChartAnimationId = requestAnimationFrame(renderAiChartLoop);

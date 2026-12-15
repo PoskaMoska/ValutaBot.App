@@ -1547,14 +1547,17 @@
 /* AI Animated Chart — устранение помех мобильному скроллу (Touch Gesture Collisions) */
 .ai-chart-container {
     width: 100%;
-    height: 180px;
-    margin-top: 16px;
+    height: 184px;
+    margin-top: 14px;
     position: relative;
-    border-radius: 12px;
+    border-radius: 16px;
     overflow: hidden;
-    background: linear-gradient(180deg, rgba(15,23,42,0.6) 0%, rgba(15,23,42,0.2) 100%);
-    border: 1px solid rgba(139,92,246,0.2);
-    box-shadow: inset 0 0 30px rgba(139,92,246,0.1);
+    background: linear-gradient(180deg, rgba(14, 10, 38, 0.88) 0%, rgba(7, 5, 22, 0.94) 100%);
+    border: 1px solid rgba(162, 114, 255, 0.28);
+    box-shadow:
+        0 10px 28px rgba(0, 0, 0, 0.45),
+        inset 0 1px 0 rgba(255, 255, 255, 0.08),
+        inset 0 0 28px rgba(139, 92, 246, 0.14);
     opacity: 0;
     transform: translateY(10px);
     transition: opacity 0.4s ease, transform 0.4s ease;
@@ -1562,27 +1565,18 @@
     touch-action: pan-y;
     pointer-events: none;
 }
+.ai-chart-container::before {
+    content: '';
+    position: absolute;
+    top: 0; left: 14%; right: 14%;
+    height: 1px;
+    background: linear-gradient(90deg, transparent, rgba(192, 132, 252, 0.7), rgba(34, 211, 238, 0.55), transparent);
+    z-index: 2;
+    pointer-events: none;
+}
 .ai-chart-container.active {
     opacity: 1;
     transform: translateY(0);
-}
-.ai-chart-container.active::after {
-    content: '';
-    position: absolute;
-    top: 0;
-    bottom: 0;
-    left: -25%;
-    width: 24%;
-    background: linear-gradient(90deg, transparent 0%, rgba(167, 139, 250, 0.16) 55%, rgba(34, 211, 238, 0.34) 85%, rgba(255, 255, 255, 0.45) 97%, transparent 100%);
-    animation: chartScanBeam 2.2s ease-in-out infinite;
-    pointer-events: none;
-    z-index: 3;
-}
-@keyframes chartScanBeam {
-    0% { transform: translateX(0); opacity: 0; }
-    12% { opacity: 1; }
-    88% { opacity: 1; }
-    100% { transform: translateX(520%); opacity: 0; }
 }
 #aiChartCanvas {
     width: 100%;
@@ -1680,9 +1674,9 @@ body.keyboard-visible .asset-menu {
     position: absolute;
     top: calc(100% + 8px);
     right: 0;
-    width: 210px;
-    padding: 12px;
-    border-radius: 16px;
+    width: 166px;
+    padding: 10px;
+    border-radius: 14px;
     background: rgba(11, 7, 28, 0.97);
     backdrop-filter: blur(12px);
     -webkit-backdrop-filter: blur(12px);
@@ -1694,22 +1688,22 @@ body.keyboard-visible .asset-menu {
 .settings-popover.show {
     display: flex;
     flex-direction: column;
-    gap: 9px;
+    gap: 8px;
 }
 .settings-pop-label {
-    font-size: 9.5px;
+    font-size: 9px;
     font-weight: 700;
     text-transform: uppercase;
-    letter-spacing: 0.9px;
+    letter-spacing: 0.8px;
     color: var(--subtext);
     padding-left: 2px;
 }
 .lang-switcher {
     display: grid;
     grid-template-columns: repeat(3, 1fr);
-    gap: 4px;
+    gap: 3px;
     padding: 3px;
-    border-radius: 11px;
+    border-radius: 10px;
     background: rgba(255, 255, 255, 0.04);
     border: 1px solid rgba(162, 114, 255, 0.22);
 }
@@ -1718,10 +1712,10 @@ body.keyboard-visible .asset-menu {
     background: transparent;
     color: var(--subtext);
     font-family: inherit;
-    font-size: 11px;
+    font-size: 10.5px;
     font-weight: 700;
-    height: 28px;
-    border-radius: 8px;
+    height: 26px;
+    border-radius: 7px;
     cursor: pointer;
     display: inline-flex;
     align-items: center;
@@ -1736,20 +1730,21 @@ body.keyboard-visible .asset-menu {
 }
 .home-screen-btn {
     width: 100%;
-    height: 34px;
-    padding: 0 10px;
+    height: 31px;
+    padding: 0 8px;
     font-family: inherit;
-    font-size: 11.5px;
+    font-size: 11px;
     font-weight: 700;
     color: #e2e8f0;
     background: linear-gradient(135deg, rgba(16, 185, 129, 0.16), rgba(6, 182, 212, 0.12));
     border: 1px solid rgba(16, 185, 129, 0.38);
-    border-radius: 11px;
+    border-radius: 10px;
     cursor: pointer;
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    gap: 6px;
+    gap: 5px;
+    white-space: nowrap;
     transition: transform 0.15s ease, background 0.15s ease, border-color 0.15s ease;
 }
 .home-screen-btn:active {
