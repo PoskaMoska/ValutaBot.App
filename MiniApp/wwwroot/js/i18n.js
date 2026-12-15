@@ -30,8 +30,11 @@ export function detectSystemLang() {
 
 export const DICT = {
     ru: {
-        welcome_html: 'Приветствую<br>на голодных<br>играх',
-        btn_add_home: '📲 На экран',
+        welcome_badge: 'TRADEAI ORACLE',
+        welcome_html: 'AI-Оракул<br>рынка',
+        welcome_sub: 'Магия точных сигналов',
+        menu_lang_label: 'Язык интерфейса',
+        btn_add_home: '📲 На главный экран',
         btn_add_home_title: 'Добавить на главный экран',
         label_asset: 'Актив',
         label_tf: 'Таймфрейм',
@@ -66,8 +69,11 @@ export const DICT = {
         offline_badge: 'ОФФЛАЙН'
     },
     uk: {
-        welcome_html: 'Вітаю<br>на голодних<br>іграх',
-        btn_add_home: '📲 На екран',
+        welcome_badge: 'TRADEAI ORACLE',
+        welcome_html: 'AI-Оракул<br>ринку',
+        welcome_sub: 'Магія точних сигналів',
+        menu_lang_label: 'Мова інтерфейсу',
+        btn_add_home: '📲 На головний екран',
         btn_add_home_title: 'Додати на головний екран',
         label_asset: 'Актив',
         label_tf: 'Таймфрейм',
@@ -102,8 +108,11 @@ export const DICT = {
         offline_badge: 'ОФЛАЙН'
     },
     en: {
-        welcome_html: 'Welcome<br>to the hunger<br>games',
-        btn_add_home: '📲 Home',
+        welcome_badge: 'TRADEAI ORACLE',
+        welcome_html: 'AI Market<br>Oracle',
+        welcome_sub: 'Precision neural signals',
+        menu_lang_label: 'Interface language',
+        btn_add_home: '📲 Add to Home Screen',
         btn_add_home_title: 'Add to Home Screen',
         label_asset: 'Asset',
         label_tf: 'Timeframe',

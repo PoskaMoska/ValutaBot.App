@@ -2,7 +2,7 @@ import { initPriceWebSocket, closePriceWebSocket, handleWakeupReconnect, resetWe
 import { tg, getCustomInitData, currentAsset, currentTf, setCurrentAsset, setCurrentTf, timeOffset, setNetworkOnlineState, clearExpiredAuthParams, getTfSeconds, getTrafficLightThresholds, getSessionMeta, setSessionMeta, stripOtcSuffix, formatAssetForMarket, getMarketAssetsList } from './state.js?v=20261215_i18n1';
 export { tg, getCustomInitData, currentAsset, currentTf };
 import { switchResultTab, updateTrafficLight, showNetworkBanner, hideNetworkBanner, renderError, updateCanvasDimensions, hapticImpact, hapticSelection } from './ui.js?v=20261215_i18n1';
-import { initLanguage, setCurrentLang, applyStaticTranslations, t } from './i18n.js?v=20261215_i18n1';
+import { initLanguage, setCurrentLang, applyStaticTranslations, t } from './i18n.js?v=20261215_magic2';
 
 let userPickedLangManually = false;
 if (typeof window !== 'undefined') {
@@ -508,6 +508,19 @@ function handleGlobalInteraction(e) {
     const target = e.target;
     if (!target) return;
 
+    const settingsBtn = target.closest('#btnSettingsMenu');
+    if (settingsBtn) {
+        hapticSelection();
+        const pop = document.getElementById('settingsPopover');
+        if (pop) {
+            const willOpen = !pop.classList.contains('show');
+            pop.classList.toggle('show', willOpen);
+            settingsBtn.classList.toggle('open', willOpen);
+            settingsBtn.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+        }
+        return;
+    }
+
     const langBtn = target.closest('.lang-pill-btn');
     if (langBtn) {
         const picked = langBtn.getAttribute('data-lang');
@@ -574,6 +587,15 @@ function handleGlobalInteraction(e) {
         const tm = document.getElementById('tfMenu');
         if (am && am.classList.contains('show')) am.classList.remove('show');
         if (tm && tm.classList.contains('show')) tm.classList.remove('show');
+    }
+    if (!target.closest('#btnSettingsMenu') && !target.closest('#settingsPopover')) {
+        const pop = document.getElementById('settingsPopover');
+        const sBtn = document.getElementById('btnSettingsMenu');
+        if (pop && pop.classList.contains('show')) pop.classList.remove('show');
+        if (sBtn) {
+            sBtn.classList.remove('open');
+            sBtn.setAttribute('aria-expanded', 'false');
+        }
     }
 }
 

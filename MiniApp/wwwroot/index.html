@@ -26,7 +26,7 @@
             });
         }
     </script>
-    <link rel="stylesheet" href="/css/style.css?v=20261215_i18n1">
+    <link rel="stylesheet" href="/css/style.css?v=20261215_magic2">
 </head>
 <body>
 
@@ -42,14 +42,27 @@
 
         <div class='welcome-section' id='welcomeSec'>
             <div class='top-actions-bar'>
-                <div class='lang-switcher' id='langSwitcher' role='group' aria-label='Language'>
-                    <button type='button' class='lang-pill-btn active' data-lang='ru'>RU</button>
-                    <button type='button' class='lang-pill-btn' data-lang='uk'>UA</button>
-                    <button type='button' class='lang-pill-btn' data-lang='en'>EN</button>
+                <button type='button' id='btnSettingsMenu' class='settings-trigger-btn' aria-label='Menu' aria-expanded='false'>
+                    <svg viewBox='0 0 24 24' width='16' height='16' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'>
+                        <circle cx='12' cy='12' r='3'></circle>
+                        <path d='M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z'></path>
+                    </svg>
+                </button>
+                <div class='settings-popover' id='settingsPopover' role='menu'>
+                    <div class='settings-pop-label' data-i18n='menu_lang_label'>Язык интерфейса</div>
+                    <div class='lang-switcher' id='langSwitcher' role='group' aria-label='Language'>
+                        <button type='button' class='lang-pill-btn active' data-lang='ru'>RU</button>
+                        <button type='button' class='lang-pill-btn' data-lang='uk'>UA</button>
+                        <button type='button' class='lang-pill-btn' data-lang='en'>EN</button>
+                    </div>
+                    <button type='button' id='btnAddHome' class='home-screen-btn' style='display:none' data-i18n='btn_add_home' title='Добавить на главный экран'>📲 На главный экран</button>
                 </div>
-                <button type='button' id='btnAddHome' class='home-screen-btn' style='display:none' data-i18n='btn_add_home' title='Добавить на главный экран'>📲 На экран</button>
             </div>
-            <div class='welcome-title' data-i18n-html='welcome_html'>Приветствую<br>на голодных<br>играх</div>
+            <div class='welcome-copy'>
+                <div class='welcome-badge'><span class='welcome-badge-dot'></span><span data-i18n='welcome_badge'>TRADEAI ORACLE</span></div>
+                <div class='welcome-title' data-i18n-html='welcome_html'>AI-Оракул<br>рынка</div>
+                <div class='welcome-sub' data-i18n='welcome_sub'>Магия точных сигналов</div>
+            </div>
             <div id='mainSphere' class='sphere-container'>
                 <div class='sphere-scene'>
                     <div class='sphere-particles'>
@@ -264,6 +277,6 @@
         </div>
     </div>
     
-    <script type="module" src="/js/main.js?v=20261215_i18n1"></script>
+    <script type="module" src="/js/main.js?v=20261215_magic2"></script>
 </body>
 </html>
