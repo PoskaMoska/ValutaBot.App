@@ -3,113 +3,106 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <meta name="theme-color" content="#060412">
-    <title>ValutaBot — Админ-панель</title>
+    <meta name="theme-color" content="#09090b">
+    <title>ValutaBot — Admin</title>
     <script src="https://telegram.org/js/telegram-web-app.js"></script>
     <style>
         :root {
-            --bg: #060412;
-            --card: rgba(16, 11, 38, 0.86);
-            --card-border: rgba(162, 114, 255, 0.22);
-            --text: #f1f5f9;
-            --sub: #94a3b8;
-            --dim: #64748b;
-            --accent: #8b5cf6;
-            --cyan: #22d3ee;
+            --bg: #09090b;
+            --surface: #111114;
+            --surface-2: #18181c;
+            --border: #232329;
+            --border-strong: #32323a;
+            --text: #f4f4f5;
+            --sub: #a1a1aa;
+            --muted: #71717a;
+            --blue: #3b82f6;
+            --blue-soft: rgba(59, 130, 246, 0.14);
             --green: #10b981;
+            --green-soft: rgba(16, 185, 129, 0.14);
             --amber: #f59e0b;
-            --red: #ef4444;
-            --pink: #ec4899;
+            --amber-soft: rgba(245, 158, 11, 0.14);
+            --rose: #f43f5e;
+            --rose-soft: rgba(244, 63, 94, 0.14);
         }
         * { box-sizing: border-box; margin: 0; padding: 0; }
         body {
-            background: radial-gradient(circle at 18% 8%, rgba(139, 92, 246, 0.16), transparent 45%),
-                        radial-gradient(circle at 86% 14%, rgba(34, 211, 238, 0.10), transparent 40%),
-                        var(--bg);
+            background: var(--bg);
             color: var(--text);
-            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, sans-serif;
-            min-height: 100vh;
-            padding: 16px;
+            font-family: -apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', Roboto, sans-serif;
+            font-size: 13px;
             line-height: 1.45;
+            min-height: 100vh;
+            padding: 20px;
+            -webkit-font-smoothing: antialiased;
+            font-variant-numeric: tabular-nums;
         }
-        .wrap { max-width: 1240px; margin: 0 auto; }
+        .wrap { max-width: 1260px; margin: 0 auto; }
 
-        /* Login screen */
+        /* Login */
         .login-wrap {
-            min-height: calc(100vh - 32px);
+            min-height: calc(100vh - 40px);
             display: flex;
             align-items: center;
             justify-content: center;
         }
         .login-card {
             width: 100%;
-            max-width: 390px;
-            background: var(--card);
-            border: 1px solid var(--card-border);
-            border-radius: 20px;
+            max-width: 360px;
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: 12px;
             padding: 28px 24px;
-            box-shadow: 0 20px 50px rgba(0,0,0,0.6), inset 0 1px 0 rgba(255,255,255,0.08);
-            text-align: center;
         }
-        .login-badge {
-            display: inline-flex;
-            align-items: center;
-            gap: 6px;
-            padding: 4px 12px;
-            border-radius: 999px;
-            background: rgba(139, 92, 246, 0.16);
-            border: 1px solid rgba(162, 114, 255, 0.35);
-            font-size: 11px;
-            font-weight: 800;
-            letter-spacing: 1.2px;
-            color: #d8b4fe;
-            margin-bottom: 14px;
-        }
-        .login-card h1 { font-size: 20px; margin-bottom: 6px; }
+        .login-card h1 { font-size: 18px; font-weight: 600; margin-bottom: 6px; letter-spacing: -0.3px; }
         .login-card p { font-size: 12.5px; color: var(--sub); margin-bottom: 18px; }
         .input {
             width: 100%;
-            height: 42px;
-            padding: 0 14px;
-            border-radius: 12px;
-            border: 1px solid rgba(162, 114, 255, 0.28);
-            background: rgba(255,255,255,0.04);
-            color: #fff;
-            font-size: 14px;
+            height: 36px;
+            padding: 0 12px;
+            border-radius: 8px;
+            border: 1px solid var(--border);
+            background: var(--bg);
+            color: var(--text);
+            font-size: 13px;
             outline: none;
-            transition: border-color 0.2s;
+            transition: border-color 0.15s;
         }
-        .input:focus { border-color: var(--accent); }
+        .input:focus { border-color: var(--border-strong); }
         .btn {
             display: inline-flex;
             align-items: center;
             justify-content: center;
             gap: 6px;
-            height: 40px;
-            padding: 0 16px;
-            border-radius: 12px;
-            border: 1px solid rgba(255,255,255,0.16);
-            background: linear-gradient(135deg, #8b5cf6, #6366f1);
-            color: #fff;
-            font-weight: 700;
+            height: 36px;
+            padding: 0 14px;
+            border-radius: 8px;
+            border: 1px solid transparent;
+            background: var(--text);
+            color: #09090b;
+            font-weight: 600;
             font-size: 13px;
             cursor: pointer;
-            transition: transform 0.15s, opacity 0.15s;
+            transition: opacity 0.15s, background 0.15s;
         }
-        .btn:active { transform: scale(0.97); }
+        .btn:hover { opacity: 0.9; }
         .btn-ghost {
-            background: rgba(255,255,255,0.05);
-            border-color: var(--card-border);
-            color: var(--text);
-            height: 34px;
-            padding: 0 12px;
+            background: transparent;
+            border-color: var(--border);
+            color: var(--sub);
+            height: 30px;
+            padding: 0 10px;
             font-size: 12px;
+            font-weight: 500;
         }
+        .btn-ghost:hover { color: var(--text); border-color: var(--border-strong); background: var(--surface-2); }
         .btn-ghost.active {
-            background: linear-gradient(135deg, #8b5cf6, #6366f1);
-            border-color: #a78bfa;
+            background: var(--surface-2);
+            border-color: var(--border-strong);
+            color: var(--text);
+            font-weight: 600;
         }
-        .err-msg { color: #fda4af; font-size: 12px; margin-top: 10px; min-height: 18px; }
+        .err-msg { color: var(--rose); font-size: 12px; margin-top: 10px; min-height: 18px; }
 
         /* Topbar */
         .topbar {
@@ -118,64 +111,54 @@
             align-items: center;
             justify-content: space-between;
             gap: 12px;
-            margin-bottom: 16px;
-            padding: 14px 18px;
-            background: var(--card);
-            border: 1px solid var(--card-border);
-            border-radius: 18px;
-            box-shadow: inset 0 1px 0 rgba(255,255,255,0.08);
+            margin-bottom: 18px;
+            padding-bottom: 14px;
+            border-bottom: 1px solid var(--border);
         }
-        .brand { display: flex; align-items: center; gap: 10px; }
-        .brand-dot {
-            width: 10px; height: 10px; border-radius: 50%;
-            background: var(--cyan);
-            box-shadow: 0 0 12px var(--cyan);
-        }
-        .brand-title { font-size: 16px; font-weight: 800; letter-spacing: 0.3px; }
-        .brand-sub { font-size: 11px; color: var(--sub); }
+        .brand { display: flex; align-items: baseline; gap: 12px; }
+        .brand-title { font-size: 17px; font-weight: 600; letter-spacing: -0.3px; }
+        .brand-sub { font-size: 12px; color: var(--muted); }
         .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+        .seg-group {
+            display: inline-flex;
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            padding: 2px;
+            gap: 2px;
+        }
+        .seg-group .btn-ghost { border: none; height: 26px; border-radius: 6px; }
 
         /* KPI Grid */
         .kpi-grid {
             display: grid;
             grid-template-columns: repeat(6, minmax(0, 1fr));
             gap: 10px;
-            margin-bottom: 14px;
+            margin-bottom: 16px;
         }
         .kpi {
-            background: var(--card);
-            border: 1px solid var(--card-border);
-            border-radius: 16px;
-            padding: 14px;
-            position: relative;
-            overflow: hidden;
-            box-shadow: inset 0 1px 0 rgba(255,255,255,0.07);
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: 10px;
+            padding: 14px 16px;
         }
-        .kpi::before {
-            content: '';
-            position: absolute;
-            top: 0; left: 16%; right: 16%;
-            height: 1px;
-            background: linear-gradient(90deg, transparent, rgba(167,139,250,0.6), rgba(34,211,238,0.45), transparent);
-        }
-        .kpi-label { font-size: 10.5px; color: var(--sub); text-transform: uppercase; letter-spacing: 0.7px; font-weight: 700; }
-        .kpi-val { font-size: 24px; font-weight: 800; margin-top: 6px; letter-spacing: -0.5px; }
-        .kpi-sub { font-size: 11px; color: var(--sub); margin-top: 4px; }
+        .kpi-label { font-size: 11.5px; color: var(--sub); font-weight: 500; }
+        .kpi-val { font-size: 24px; font-weight: 600; margin-top: 6px; letter-spacing: -0.6px; color: var(--text); }
+        .kpi-sub { font-size: 11.5px; color: var(--muted); margin-top: 4px; }
 
-        /* Panels */
+        /* Grid */
         .grid-2 {
             display: grid;
-            grid-template-columns: minmax(320px, 0.92fr) minmax(0, 1.35fr);
+            grid-template-columns: minmax(320px, 0.9fr) minmax(0, 1.4fr);
             gap: 14px;
             margin-bottom: 14px;
         }
         .panel {
-            background: var(--card);
-            border: 1px solid var(--card-border);
-            border-radius: 18px;
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: 10px;
             padding: 16px 18px;
             min-width: 0;
-            box-shadow: inset 0 1px 0 rgba(255,255,255,0.06);
         }
         .panel-head {
             display: flex;
@@ -185,130 +168,115 @@
             margin-bottom: 14px;
             flex-wrap: wrap;
         }
-        .panel-title { font-size: 14px; font-weight: 800; letter-spacing: 0.2px; }
-        .panel-hint { font-size: 11px; color: var(--sub); }
+        .panel-title { font-size: 13.5px; font-weight: 600; letter-spacing: -0.1px; }
+        .panel-hint { font-size: 11.5px; color: var(--muted); }
 
         /* Funnel */
-        .funnel-list { display: flex; flex-direction: column; gap: 9px; }
-        .funnel-row { display: flex; flex-direction: column; gap: 4px; }
-        .funnel-meta { display: flex; justify-content: space-between; align-items: baseline; font-size: 12px; }
-        .funnel-name { font-weight: 600; }
-        .funnel-nums { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--sub); }
-        .funnel-nums strong { color: #fff; font-size: 13px; }
-        .funnel-pct {
-            font-size: 10.5px;
-            padding: 1px 6px;
-            border-radius: 6px;
-            background: rgba(139,92,246,0.16);
-            color: #d8b4fe;
-            font-weight: 700;
-        }
+        .funnel-list { display: flex; flex-direction: column; gap: 11px; }
+        .funnel-row { display: flex; flex-direction: column; gap: 5px; }
+        .funnel-meta { display: flex; justify-content: space-between; align-items: baseline; font-size: 12.5px; gap: 8px; }
+        .funnel-name { color: var(--text); font-weight: 500; }
+        .funnel-nums { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); white-space: nowrap; }
+        .funnel-nums strong { color: var(--text); font-weight: 600; }
+        .funnel-pct { font-size: 11px; color: var(--sub); min-width: 34px; text-align: right; }
         .bar-track {
             width: 100%;
-            height: 8px;
-            border-radius: 999px;
-            background: rgba(255,255,255,0.05);
+            height: 6px;
+            border-radius: 3px;
+            background: var(--surface-2);
             overflow: hidden;
         }
         .bar-fill {
             height: 100%;
-            border-radius: 999px;
-            background: linear-gradient(90deg, #8b5cf6, #22d3ee);
-            transition: width 0.35s ease;
+            border-radius: 3px;
+            background: var(--blue);
+            transition: width 0.3s ease;
         }
 
-        /* Daily chart */
-        .daily-chart {
-            display: flex;
-            align-items: flex-end;
-            gap: 8px;
-            height: 190px;
-            padding: 12px 4px 0;
-            overflow-x: auto;
-        }
-        .day-col {
-            flex: 1;
-            min-width: 34px;
-            display: flex;
-            flex-direction: column;
-            align-items: center;
-            height: 100%;
-            justify-content: flex-end;
-            gap: 5px;
-        }
-        .day-bars {
+        /* Real SVG Chart */
+        .chart-wrap {
+            position: relative;
             width: 100%;
-            display: flex;
-            align-items: flex-end;
-            justify-content: center;
-            gap: 3px;
-            flex: 1;
+            height: 220px;
         }
-        .dbar {
-            width: 11px;
-            border-radius: 4px 4px 2px 2px;
-            min-height: 3px;
-            transition: height 0.3s ease;
+        .chart-svg { width: 100%; height: 100%; display: block; overflow: visible; }
+        .chart-tooltip {
+            position: absolute;
+            pointer-events: none;
+            display: none;
+            background: #18181c;
+            border: 1px solid var(--border-strong);
+            border-radius: 8px;
+            padding: 8px 10px;
+            font-size: 11.5px;
+            color: var(--text);
+            box-shadow: 0 8px 24px rgba(0,0,0,0.55);
+            z-index: 10;
+            white-space: nowrap;
         }
-        .dbar.active { background: linear-gradient(180deg, #22d3ee, #6366f1); }
-        .dbar.newu { background: linear-gradient(180deg, #34d399, #059669); }
-        .day-val { font-size: 10px; color: var(--sub); font-weight: 700; }
-        .day-lbl { font-size: 10px; color: var(--dim); }
-        .legend { display: flex; gap: 12px; font-size: 11px; color: var(--sub); }
-        .legend span { display: inline-flex; align-items: center; gap: 5px; }
-        .ldot { width: 8px; height: 8px; border-radius: 3px; display: inline-block; }
+        .chart-tooltip .tt-date { font-weight: 600; margin-bottom: 4px; color: var(--text); }
+        .chart-tooltip .tt-row { display: flex; align-items: center; justify-content: space-between; gap: 14px; color: var(--sub); }
+        .chart-tooltip .tt-row strong { color: var(--text); }
+        .legend { display: flex; gap: 14px; font-size: 11.5px; color: var(--sub); }
+        .legend span { display: inline-flex; align-items: center; gap: 6px; }
+        .ldot { width: 8px; height: 8px; border-radius: 2px; display: inline-block; }
 
-        /* Tables & Feed */
+        /* Tables */
         .scroll-box { max-height: 360px; overflow-y: auto; }
-        table { width: 100%; border-collapse: collapse; font-size: 12px; }
+        table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
         th {
             text-align: left;
-            font-size: 10px;
-            text-transform: uppercase;
-            letter-spacing: 0.7px;
-            color: var(--dim);
-            padding: 8px 8px;
-            border-bottom: 1px solid rgba(255,255,255,0.08);
+            font-size: 11px;
+            font-weight: 500;
+            color: var(--muted);
+            padding: 8px 10px;
+            border-bottom: 1px solid var(--border);
             position: sticky;
             top: 0;
-            background: #100b26;
+            background: var(--surface);
         }
         td {
-            padding: 8px 8px;
+            padding: 9px 10px;
             border-bottom: 1px solid rgba(255,255,255,0.04);
             vertical-align: middle;
         }
-        tr.clickable { cursor: pointer; transition: background 0.15s; }
-        tr.clickable:hover { background: rgba(139, 92, 246, 0.10); }
-        .badge {
-            display: inline-block;
+        tr.clickable { cursor: pointer; transition: background 0.12s; }
+        tr.clickable:hover { background: var(--surface-2); }
+
+        /* Restrained status tags */
+        .tag {
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
             padding: 2px 7px;
-            border-radius: 6px;
-            font-size: 10.5px;
-            font-weight: 700;
+            border-radius: 5px;
+            font-size: 11px;
+            font-weight: 500;
+            background: var(--surface-2);
+            color: var(--sub);
+            border: 1px solid var(--border);
             white-space: nowrap;
         }
-        .b-start { background: rgba(34,211,238,0.16); color: #67e8f9; }
-        .b-click { background: rgba(139,92,246,0.18); color: #d8b4fe; }
-        .b-open  { background: rgba(99,102,241,0.22); color: #a5b4fc; }
-        .b-sig   { background: rgba(245,158,11,0.18); color: #fcd34d; }
-        .b-reg   { background: rgba(16,185,129,0.18); color: #6ee7b7; }
-        .b-ftd   { background: rgba(16,185,129,0.30); color: #34d399; border: 1px solid rgba(52,211,153,0.4); }
-        .b-dep   { background: rgba(236,72,153,0.22); color: #f9a8d4; }
+        .tag-dot { width: 6px; height: 6px; border-radius: 50%; flex-shrink: 0; }
+        .t-blue  { background: var(--blue-soft);  color: #93c5fd; border-color: rgba(59,130,246,0.28); }
+        .t-green { background: var(--green-soft); color: #6ee7b7; border-color: rgba(16,185,129,0.28); }
+        .t-amber { background: var(--amber-soft); color: #fcd34d; border-color: rgba(245,158,11,0.28); }
+        .t-rose  { background: var(--rose-soft);  color: #fda4af; border-color: rgba(244,63,94,0.28); }
+
         .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 11.5px; }
-        .muted { color: var(--sub); font-size: 11px; }
-        .search-row { display: flex; gap: 8px; align-items: center; }
-        .search-row .input { height: 34px; font-size: 12.5px; width: 220px; }
+        .muted { color: var(--muted); font-size: 11.5px; }
+        .search-row .input { height: 32px; font-size: 12.5px; width: 230px; }
         .filter-pill {
             display: inline-flex;
             align-items: center;
             gap: 6px;
             padding: 3px 9px;
-            border-radius: 999px;
-            background: rgba(34,211,238,0.16);
-            color: #67e8f9;
-            font-size: 11px;
-            font-weight: 700;
+            border-radius: 6px;
+            background: var(--blue-soft);
+            color: #93c5fd;
+            border: 1px solid rgba(59,130,246,0.3);
+            font-size: 11.5px;
+            font-weight: 500;
             cursor: pointer;
         }
 
@@ -317,76 +285,72 @@
             .grid-2 { grid-template-columns: 1fr; }
         }
         @media (max-width: 600px) {
-            body { padding: 10px; }
+            body { padding: 12px; }
             .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
             .kpi-val { font-size: 20px; }
-            .search-row .input { width: 150px; }
+            .search-row .input { width: 165px; }
         }
     </style>
 </head>
 <body>
-    <!-- Login Screen -->
     <div id="loginView" class="login-wrap" style="display:none;">
         <div class="login-card">
-            <div class="login-badge">👑 TRADEAI ADMIN</div>
-            <h1>Вход в админ-панель</h1>
-            <p>Введите админ-ключ (<code>ADMIN_KEY</code> или <code>POSTBACK_SECRET</code>) либо откройте панель командой <code>/admin</code> в Telegram-боте.</p>
-            <input id="adminKeyInput" type="password" class="input" placeholder="Секретный ключ доступа..." autocomplete="current-password">
-            <button id="btnLogin" class="btn" style="width:100%;margin-top:12px;">Войти в панель</button>
+            <h1>ValutaBot Admin</h1>
+            <p>Введите ключ доступа (<code>ADMIN_KEY</code> или <code>POSTBACK_SECRET</code>) или откройте через команду <code>/admin</code> в Telegram.</p>
+            <input id="adminKeyInput" type="password" class="input" placeholder="Секретный ключ" autocomplete="current-password">
+            <button id="btnLogin" class="btn" style="width:100%;margin-top:12px;">Войти</button>
             <div id="loginErr" class="err-msg"></div>
         </div>
     </div>
 
-    <!-- Main Dashboard -->
     <div id="dashView" class="wrap" style="display:none;">
         <div class="topbar">
             <div class="brand">
-                <div class="brand-dot"></div>
-                <div>
-                    <div class="brand-title">ValutaBot Analytics</div>
-                    <div class="brand-sub" id="lastUpdated">Загрузка...</div>
-                </div>
+                <div class="brand-title">ValutaBot Analytics</div>
+                <div class="brand-sub" id="lastUpdated">Загрузка...</div>
             </div>
             <div class="controls">
-                <button class="btn btn-ghost period-btn" data-days="1">24ч</button>
-                <button class="btn btn-ghost period-btn active" data-days="7">7д</button>
-                <button class="btn btn-ghost period-btn" data-days="14">14д</button>
-                <button class="btn btn-ghost period-btn" data-days="30">30д</button>
-                <button class="btn btn-ghost" id="btnRefresh">🔄 Обновить</button>
+                <div class="seg-group">
+                    <button class="btn btn-ghost period-btn" data-days="1">24ч</button>
+                    <button class="btn btn-ghost period-btn active" data-days="7">7д</button>
+                    <button class="btn btn-ghost period-btn" data-days="14">14д</button>
+                    <button class="btn btn-ghost period-btn" data-days="30">30д</button>
+                </div>
+                <button class="btn btn-ghost" id="btnRefresh">Обновить</button>
                 <button class="btn btn-ghost" id="btnLogout" style="display:none;">Выйти</button>
             </div>
         </div>
 
         <div class="kpi-grid">
             <div class="kpi">
-                <div class="kpi-label">Всего в боте</div>
+                <div class="kpi-label">Всего пользователей</div>
                 <div class="kpi-val" id="kTotalUsers">—</div>
-                <div class="kpi-sub" id="kAllowedUsers">Доступ: —</div>
+                <div class="kpi-sub" id="kAllowedUsers">С доступом: —</div>
             </div>
             <div class="kpi">
-                <div class="kpi-label">Оборот сегодня</div>
-                <div class="kpi-val" style="color:var(--cyan)" id="kDauToday">—</div>
+                <div class="kpi-label">Активные сегодня</div>
+                <div class="kpi-val" id="kDauToday">—</div>
                 <div class="kpi-sub" id="kReturningToday">Вернулись: —</div>
             </div>
             <div class="kpi">
                 <div class="kpi-label">Новые за период</div>
-                <div class="kpi-val" style="color:var(--green)" id="kNewUsers">—</div>
+                <div class="kpi-val" id="kNewUsers">—</div>
                 <div class="kpi-sub" id="kNewToday">Сегодня: —</div>
             </div>
             <div class="kpi">
-                <div class="kpi-label">Активные (период)</div>
+                <div class="kpi-label">Активные за период</div>
                 <div class="kpi-val" id="kActivePeriod">—</div>
-                <div class="kpi-sub" id="kWau">WAU (7д): —</div>
+                <div class="kpi-sub" id="kWau">За 7 дней: —</div>
             </div>
             <div class="kpi">
                 <div class="kpi-label">Запросы сигналов</div>
-                <div class="kpi-val" style="color:var(--amber)" id="kSignals">—</div>
-                <div class="kpi-sub" id="kEvents">Всего действий: —</div>
+                <div class="kpi-val" id="kSignals">—</div>
+                <div class="kpi-sub" id="kEvents">Всего событий: —</div>
             </div>
             <div class="kpi">
-                <div class="kpi-label">Реги PO / FTD</div>
-                <div class="kpi-val" style="color:#34d399" id="kRegsFtd">—</div>
-                <div class="kpi-sub" id="kDeposits">Депозиты: $0</div>
+                <div class="kpi-label">Регистрации / FTD</div>
+                <div class="kpi-val" id="kRegsFtd">—</div>
+                <div class="kpi-sub" id="kDeposits">Депозиты: $0.00</div>
             </div>
         </div>
 
@@ -394,32 +358,36 @@
             <div class="panel">
                 <div class="panel-head">
                     <div class="panel-title">Воронка конверсии</div>
-                    <div class="panel-hint">Уникальные юзеры за выбранный период</div>
+                    <div class="panel-hint">Уникальные за период</div>
                 </div>
                 <div id="funnelBox" class="funnel-list"></div>
             </div>
+
             <div class="panel">
                 <div class="panel-head">
-                    <div class="panel-title">Оборот людей по дням</div>
+                    <div class="panel-title">Динамика по дням</div>
                     <div class="legend">
-                        <span><i class="ldot" style="background:#22d3ee"></i>Активные (DAU)</span>
-                        <span><i class="ldot" style="background:#34d399"></i>Новые</span>
+                        <span><i class="ldot" style="background:var(--blue)"></i>Активные (DAU)</span>
+                        <span><i class="ldot" style="background:var(--green)"></i>Новые</span>
                     </div>
                 </div>
-                <div id="dailyChart" class="daily-chart"></div>
+                <div class="chart-wrap" id="chartWrap">
+                    <svg id="dailySvg" class="chart-svg"></svg>
+                    <div id="chartTooltip" class="chart-tooltip"></div>
+                </div>
             </div>
         </div>
 
         <div class="grid-2">
             <div class="panel">
                 <div class="panel-head">
-                    <div class="panel-title">Топ кнопок и событий</div>
-                    <div class="panel-hint">Куда чаще всего нажимают</div>
+                    <div class="panel-title">Популярные действия</div>
+                    <div class="panel-hint">События за период</div>
                 </div>
                 <div class="scroll-box">
                     <table>
                         <thead>
-                            <tr><th>Тип</th><th>Кнопка / Детали</th><th>Клики</th><th>Юзеры</th></tr>
+                            <tr><th>Событие</th><th>Детали</th><th>Всего</th><th>Юзеры</th></tr>
                         </thead>
                         <tbody id="topActionsBody"></tbody>
                     </table>
@@ -428,13 +396,13 @@
 
             <div class="panel">
                 <div class="panel-head">
-                    <div class="panel-title">Живая лента событий</div>
+                    <div class="panel-title">Лента активности</div>
                     <div id="eventFilterBox"></div>
                 </div>
                 <div class="scroll-box">
                     <table>
                         <thead>
-                            <tr><th>Время</th><th>Юзер</th><th>Событие</th><th>Детали</th></tr>
+                            <tr><th>Время</th><th>Пользователь</th><th>Событие</th><th>Детали</th></tr>
                         </thead>
                         <tbody id="eventsBody"></tbody>
                     </table>
@@ -445,11 +413,11 @@
         <div class="panel">
             <div class="panel-head">
                 <div>
-                    <div class="panel-title">Пользователи (CRM)</div>
-                    <div class="panel-hint">Нажмите на строку, чтобы посмотреть все действия этого человека в ленте выше</div>
+                    <div class="panel-title">Пользователи</div>
+                    <div class="panel-hint">Клик по строке фильтрует ленту активности выше</div>
                 </div>
                 <div class="search-row">
-                    <input id="userSearchInput" class="input" type="text" placeholder="Поиск: @nick, ID, Pocket ID...">
+                    <input id="userSearchInput" class="input" type="text" placeholder="Поиск: @nick, ID, Pocket ID">
                 </div>
             </div>
             <div class="scroll-box" style="max-height:420px;">
@@ -459,7 +427,7 @@
                             <th>Пользователь</th>
                             <th>Статус / PO</th>
                             <th>Сигналы</th>
-                            <th>Клики</th>
+                            <th>События</th>
                             <th>Язык / Источник</th>
                             <th>Последний визит</th>
                         </tr>
@@ -477,10 +445,9 @@
         let currentDays = 7;
         let filterChatId = null;
         let searchTimer = null;
+        let lastDailyData = [];
 
-        function getAdminKey() {
-            return sessionStorage.getItem('vb_admin_key') || '';
-        }
+        function getAdminKey() { return sessionStorage.getItem('vb_admin_key') || ''; }
 
         function buildHeaders() {
             const h = { 'Accept': 'application/json' };
@@ -503,30 +470,28 @@
             return d.toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
         }
 
-        function eventBadge(type) {
+        function eventTag(type) {
             const map = {
-                bot_start:      ['b-start', '👋 /start'],
-                bot_click:      ['b-click', '👆 Кнопка'],
-                miniapp_open:   ['b-open',  '📱 MiniApp'],
-                signal_request: ['b-sig',   '📊 Сигнал'],
-                po_register:    ['b-reg',   '📝 Рега PO'],
-                po_ftd:         ['b-ftd',   '💰 FTD'],
-                po_deposit:     ['b-dep',   '💎 Депозит']
+                bot_start:      ['t-blue',  '/start'],
+                bot_click:      ['',        'Кнопка'],
+                miniapp_open:   ['t-blue',  'MiniApp'],
+                signal_request: ['t-amber', 'Сигнал'],
+                po_register:    ['t-green', 'Рега PO'],
+                po_ftd:         ['t-green', 'FTD'],
+                po_deposit:     ['t-green', 'Депозит']
             };
-            const [cls, label] = map[type] || ['b-click', esc(type)];
-            return `<span class="badge ${cls}">${label}</span>`;
+            const [cls, label] = map[type] || ['', esc(type)];
+            return `<span class="tag ${cls}">${label}</span>`;
         }
 
         function userDisplay(chatId, username, firstName) {
-            const name = username ? `@${esc(username)}` : (firstName ? esc(firstName) : `ID ${chatId}`);
-            return `<div><strong>${name}</strong><div class="muted mono">${chatId}</div></div>`;
+            const title = username ? `@${esc(username)}` : (firstName ? esc(firstName) : `User ${chatId}`);
+            return `<div><div style="font-weight:500">${title}</div><div class="muted mono">${chatId}</div></div>`;
         }
 
         async function apiFetch(url) {
             const resp = await fetch(url, { headers: buildHeaders(), credentials: 'include' });
-            if (resp.status === 401 || resp.status === 403) {
-                throw new Error('UNAUTHORIZED');
-            }
+            if (resp.status === 401 || resp.status === 403) throw new Error('UNAUTHORIZED');
             if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
             return await resp.json();
         }
@@ -555,7 +520,7 @@
                 renderOverview(ov);
                 renderEvents(ev.events || []);
                 renderUsers(us.users || []);
-                document.getElementById('lastUpdated').textContent = `Обновлено: ${new Date().toLocaleTimeString('ru-RU')}`;
+                document.getElementById('lastUpdated').textContent = `Обновлено в ${new Date().toLocaleTimeString('ru-RU')}`;
             } catch (err) {
                 if (err.message === 'UNAUTHORIZED') {
                     sessionStorage.removeItem('vb_admin_key');
@@ -566,35 +531,143 @@
             }
         }
 
+        function renderDailyChart(daily) {
+            lastDailyData = daily || [];
+            const svg = document.getElementById('dailySvg');
+            const wrap = document.getElementById('chartWrap');
+            const tt = document.getElementById('chartTooltip');
+            if (!svg || !wrap) return;
+
+            const rect = wrap.getBoundingClientRect();
+            const W = Math.max(300, Math.round(rect.width || 620));
+            const H = Math.max(190, Math.round(rect.height || 220));
+            svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+
+            if (!daily.length) {
+                svg.innerHTML = `<text x="${W/2}" y="${H/2}" text-anchor="middle" fill="#71717a" font-size="12">Нет данных за период</text>`;
+                return;
+            }
+
+            const padL = 30, padR = 14, padT = 14, padB = 26;
+            const plotW = W - padL - padR;
+            const plotH = H - padT - padB;
+
+            const rawMax = Math.max(1, ...daily.map(d => Math.max(d.active_users || 0, d.new_users || 0)));
+            const yMax = rawMax <= 4 ? Math.max(2, rawMax) : Math.ceil(rawMax / 2) * 2;
+            const yTicks = yMax <= 4 ? Array.from({ length: yMax + 1 }, (_, i) => i) : [0, Math.round(yMax / 2), yMax];
+
+            const n = daily.length;
+            const stepX = n > 1 ? plotW / (n - 1) : plotW;
+            const xAt = (i) => n === 1 ? padL + plotW / 2 : padL + i * stepX;
+            const yAt = (v) => padT + plotH - (v / yMax) * plotH;
+
+            let html = `<defs>
+                <linearGradient id="dauAreaGrad" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stop-color="#3b82f6" stop-opacity="0.26"/>
+                    <stop offset="100%" stop-color="#3b82f6" stop-opacity="0.0"/>
+                </linearGradient>
+            </defs>`;
+
+            // Horizontal gridlines & integer Y labels
+            for (const val of yTicks) {
+                const y = Math.round(yAt(val)) + 0.5;
+                html += `<line x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}" stroke="${val === 0 ? '#27272e' : '#1c1c22'}" stroke-width="1"/>`;
+                html += `<text x="${padL - 8}" y="${y + 3.5}" text-anchor="end" fill="#71717a" font-size="10.5">${val}</text>`;
+            }
+
+            // New users subtle bars
+            const barW = Math.max(4, Math.min(14, Math.floor((plotW / Math.max(n, 1)) * 0.34)));
+            for (let i = 0; i < n; i++) {
+                const nu = daily[i].new_users || 0;
+                if (nu <= 0) continue;
+                const x = xAt(i) - barW / 2;
+                const y = yAt(nu);
+                const bh = Math.max(2, padT + plotH - y);
+                html += `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${barW}" height="${bh.toFixed(1)}" rx="2.5" fill="#10b981" fill-opacity="0.72"/>`;
+            }
+
+            // Active users (DAU) area + crisp line
+            const pts = daily.map((d, i) => [xAt(i), yAt(d.active_users || 0)]);
+            if (pts.length >= 2) {
+                const lineD = pts.map((p, idx) => `${idx === 0 ? 'M' : 'L'}${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(' ');
+                const areaD = `${lineD} L${pts[pts.length - 1][0].toFixed(1)},${(padT + plotH).toFixed(1)} L${pts[0][0].toFixed(1)},${(padT + plotH).toFixed(1)} Z`;
+                html += `<path d="${areaD}" fill="url(#dauAreaGrad)"/>`;
+                html += `<path d="${lineD}" fill="none" stroke="#3b82f6" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`;
+            }
+
+            // Points for non-zero DAU (plus hover hit targets for every day)
+            const labelEvery = n > 16 ? 4 : (n > 10 ? 2 : 1);
+            for (let i = 0; i < n; i++) {
+                const d = daily[i];
+                const cx = xAt(i);
+                const cy = yAt(d.active_users || 0);
+                if ((d.active_users || 0) > 0) {
+                    html += `<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="3.2" fill="#3b82f6" stroke="#111114" stroke-width="1.5"/>`;
+                }
+                if (i % labelEvery === 0 || i === n - 1) {
+                    html += `<text x="${cx.toFixed(1)}" y="${H - 6}" text-anchor="middle" fill="#71717a" font-size="10.5">${esc(d.day)}</text>`;
+                }
+            }
+
+            // Invisible hover columns for clean tooltip interaction
+            const hitW = n > 1 ? stepX : plotW;
+            for (let i = 0; i < n; i++) {
+                const x = Math.max(padL, xAt(i) - hitW / 2);
+                html += `<rect class="chart-hit" data-idx="${i}" x="${x.toFixed(1)}" y="${padT}" width="${hitW.toFixed(1)}" height="${plotH}" fill="transparent" style="cursor:crosshair"/>`;
+            }
+
+            svg.innerHTML = html;
+
+            svg.querySelectorAll('.chart-hit').forEach(el => {
+                el.addEventListener('mouseenter', () => {
+                    const i = Number(el.dataset.idx);
+                    const d = daily[i];
+                    if (!d) return;
+                    tt.innerHTML = `
+                        <div class="tt-date">${esc(d.day)}</div>
+                        <div class="tt-row"><span>Активные (DAU)</span><strong>${d.active_users || 0}</strong></div>
+                        <div class="tt-row"><span>Новые</span><strong>${d.new_users || 0}</strong></div>
+                        <div class="tt-row"><span>Сигналы</span><strong>${d.signals || 0}</strong></div>
+                    `;
+                    tt.style.display = 'block';
+                    const cx = xAt(i);
+                    const left = cx > W * 0.65 ? Math.max(8, cx - 155) : Math.min(W - 155, cx + 12);
+                    tt.style.left = `${left}px`;
+                    tt.style.top = `14px`;
+                });
+                el.addEventListener('mouseleave', () => { tt.style.display = 'none'; });
+            });
+        }
+
         function renderOverview(ov) {
             const k = ov.kpi || {};
             document.getElementById('kTotalUsers').textContent = k.totalUsers ?? 0;
-            document.getElementById('kAllowedUsers').textContent = `Доступ: ${k.allowedUsers ?? 0}`;
+            document.getElementById('kAllowedUsers').textContent = `С доступом: ${k.allowedUsers ?? 0}`;
             document.getElementById('kDauToday').textContent = k.dauToday ?? 0;
             document.getElementById('kReturningToday').textContent = `Вернулись: ${k.returningToday ?? 0}`;
             document.getElementById('kNewUsers').textContent = k.newUsersPeriod ?? 0;
             document.getElementById('kNewToday').textContent = `Сегодня: ${k.newUsersToday ?? 0}`;
             document.getElementById('kActivePeriod').textContent = k.activeUsersPeriod ?? 0;
-            document.getElementById('kWau').textContent = `WAU (7д): ${k.wau7d ?? 0}`;
+            document.getElementById('kWau').textContent = `За 7 дней: ${k.wau7d ?? 0}`;
             document.getElementById('kSignals').textContent = k.signalsPeriod ?? 0;
-            document.getElementById('kEvents').textContent = `Всего действий: ${k.eventsPeriod ?? 0}`;
+            document.getElementById('kEvents').textContent = `Всего событий: ${k.eventsPeriod ?? 0}`;
             document.getElementById('kRegsFtd').textContent = `${k.totalRegs ?? 0} / ${k.totalFtd ?? 0}`;
             document.getElementById('kDeposits').textContent = `Депозиты: $${Number(k.totalDepositsUsd || 0).toFixed(2)}`;
 
-            // Funnel
             const funnel = ov.funnel || [];
             const maxUsers = Math.max(1, ...funnel.map(f => Number(f.users || 0)));
             const baseUsers = Number((funnel[0] && funnel[0].users) || maxUsers);
             document.getElementById('funnelBox').innerHTML = funnel.map((f, idx) => {
                 const u = Number(f.users || 0);
-                const w = Math.max(u > 0 ? 4 : 0, Math.round((u / maxUsers) * 100));
+                const w = u > 0 ? Math.max(3, Math.round((u / maxUsers) * 100)) : 0;
                 const pct = baseUsers > 0 ? Math.round((u / baseUsers) * 100) : 0;
                 return `
                     <div class="funnel-row">
                         <div class="funnel-meta">
                             <span class="funnel-name">${idx + 1}. ${esc(f.label)}</span>
                             <span class="funnel-nums">
-                                <strong>${u}</strong> юз. · ${f.events} соб.
+                                <strong>${u}</strong>
+                                <span>(${f.events})</span>
                                 <span class="funnel-pct">${pct}%</span>
                             </span>
                         </div>
@@ -602,41 +675,24 @@
                     </div>`;
             }).join('');
 
-            // Daily chart
-            const daily = ov.daily || [];
-            const maxD = Math.max(1, ...daily.map(d => Math.max(d.active_users || 0, d.new_users || 0)));
-            document.getElementById('dailyChart').innerHTML = daily.map(d => {
-                const hA = Math.round(((d.active_users || 0) / maxD) * 125);
-                const hN = Math.round(((d.new_users || 0) / maxD) * 125);
-                const tip = `${d.day}: Активных ${d.active_users}, Новых ${d.new_users}, Сигналов ${d.signals}`;
-                return `
-                    <div class="day-col" title="${esc(tip)}">
-                        <div class="day-val">${d.active_users || 0}</div>
-                        <div class="day-bars">
-                            <div class="dbar active" style="height:${Math.max(3, hA)}px"></div>
-                            <div class="dbar newu" style="height:${Math.max(3, hN)}px"></div>
-                        </div>
-                        <div class="day-lbl">${esc(d.day)}</div>
-                    </div>`;
-            }).join('');
+            renderDailyChart(ov.daily || []);
 
-            // Top actions
             const acts = ov.topActions || [];
             document.getElementById('topActionsBody').innerHTML = acts.length
                 ? acts.map(a => `
                     <tr>
-                        <td>${eventBadge(a.event_type)}</td>
+                        <td>${eventTag(a.event_type)}</td>
                         <td class="mono">${esc(a.event_meta)}</td>
                         <td><strong>${a.events}</strong></td>
                         <td class="muted">${a.unique_users}</td>
                     </tr>`).join('')
-                : `<tr><td colspan="4" class="muted" style="text-align:center;padding:18px;">Пока нет записанных событий за этот период</td></tr>`;
+                : `<tr><td colspan="4" class="muted" style="text-align:center;padding:18px;">Нет событий за период</td></tr>`;
         }
 
         function renderEvents(list) {
             const box = document.getElementById('eventFilterBox');
             box.innerHTML = filterChatId
-                ? `<span class="filter-pill" id="clearUserFilter">Фильтр: ID ${filterChatId} ✕</span>`
+                ? `<span class="filter-pill" id="clearUserFilter">ID ${filterChatId} ×</span>`
                 : `<span class="panel-hint">Последние ${list.length}</span>`;
             const clr = document.getElementById('clearUserFilter');
             if (clr) clr.onclick = () => { filterChatId = null; loadAll(); };
@@ -646,7 +702,7 @@
                     <tr class="clickable" onclick="selectUserFilter(${e.chat_id})">
                         <td class="muted mono" style="white-space:nowrap">${fmtTime(e.created_at)}</td>
                         <td>${userDisplay(e.chat_id, e.username, e.first_name)}</td>
-                        <td>${eventBadge(e.event_type)}</td>
+                        <td>${eventTag(e.event_type)}</td>
                         <td class="mono muted">${esc(e.event_meta || '—')}</td>
                     </tr>`).join('')
                 : `<tr><td colspan="4" class="muted" style="text-align:center;padding:18px;">Событий пока нет</td></tr>`;
@@ -655,15 +711,15 @@
         function renderUsers(list) {
             document.getElementById('usersBody').innerHTML = list.length
                 ? list.map(u => {
-                    const badges = [];
-                    if (u.is_allowed) badges.push('<span class="badge b-reg">✅ Доступ</span>');
-                    if (u.has_deposited) badges.push(`<span class="badge b-ftd">💰 $${Number(u.deposit_amount || 0).toFixed(0)}</span>`);
-                    else if (u.pocket_id) badges.push(`<span class="badge b-start">PO ${esc(u.pocket_id)}</span>`);
-                    if (!badges.length) badges.push('<span class="muted">Без доступа</span>');
+                    const tags = [];
+                    if (u.is_allowed) tags.push('<span class="tag t-green"><i class="tag-dot" style="background:var(--green)"></i>Доступ</span>');
+                    if (u.has_deposited) tags.push(`<span class="tag t-green">$${Number(u.deposit_amount || 0).toFixed(0)}</span>`);
+                    else if (u.pocket_id) tags.push(`<span class="tag t-blue">PO ${esc(u.pocket_id)}</span>`);
+                    if (!tags.length) tags.push('<span class="muted">Нет доступа</span>');
                     return `
                         <tr class="clickable" onclick="selectUserFilter(${u.chat_id})">
                             <td>${userDisplay(u.chat_id, u.username, u.first_name)}</td>
-                            <td>${badges.join(' ')}</td>
+                            <td>${tags.join(' ')}</td>
                             <td><strong>${u.total_signals || 0}</strong></td>
                             <td class="muted">${u.total_events || 0}</td>
                             <td class="muted">${esc((u.lang || 'ru').toUpperCase())}${u.start_payload ? ` · <span class="mono">${esc(u.start_payload)}</span>` : ''}</td>
@@ -705,8 +761,10 @@
         document.getElementById('adminKeyInput').addEventListener('keydown', (e) => {
             if (e.key === 'Enter') document.getElementById('btnLogin').click();
         });
+        window.addEventListener('resize', () => {
+            if (lastDailyData.length) renderDailyChart(lastDailyData);
+        });
 
-        // Try auto-auth (Telegram WebApp / saved session key) on load
         loadAll();
     </script>
 </body>
