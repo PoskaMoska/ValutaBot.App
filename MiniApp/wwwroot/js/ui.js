@@ -122,7 +122,7 @@ export function clearResults() {
     safeSetText('resProb', '--%');
     safeSetStyle('resProb', 'color', 'var(--accent)');
     safeSetText('resProbFact', '');
-    safeSetText('resDirLabel', 'Направление');
+    safeSetText('resDirLabel', (typeof window !== 'undefined' && typeof window.__vbotT === 'function') ? window.__vbotT('res_dir') : 'Направление');
     safeSetText('resDir', '--');
     safeSetStyle('resDir', 'color', 'var(--subtext)');
     safeSetText('resDur', '--');

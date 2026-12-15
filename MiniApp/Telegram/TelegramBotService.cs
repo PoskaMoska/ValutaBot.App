@@ -469,6 +469,7 @@ public partial class TelegramBotService : BackgroundService
                         {
                             long chatId = message.GetProperty("chat").GetProperty("id").GetInt64();
                             string text = message.TryGetProperty("text", out var tProp) ? (tProp.GetString() ?? "") : "";
+                            string? langCode = message.TryGetProperty("from", out var langFrom) && langFrom.TryGetProperty("language_code", out var lProp) ? lProp.GetString() : null;
                             
                             string username = "";
                             if (message.TryGetProperty("from", out var fromUser))
@@ -486,7 +487,11 @@ public partial class TelegramBotService : BackgroundService
 
                             var msgTask = Task.Run(async () =>
                             {
-                                try { await HandleMessage(token, chatId, text, username, _webAppUrl); }
+                                try
+                                {
+                                    await ValutaBot.App.MiniApp.Data.Repositories.UserRepository.EnsureDetectedLanguageAsync(chatId, langCode);
+                                    await HandleMessage(token, chatId, text, username, _webAppUrl);
+                                }
                                 catch (Exception ex)
                                 {
                                     Console.WriteLine($"[TG Bot] HandleMessage error ({chatId}): {ex.Message}");
@@ -503,6 +508,7 @@ public partial class TelegramBotService : BackgroundService
                             string queryId = callbackQuery.TryGetProperty("id", out var qId) ? (qId.GetString() ?? "") : "";
                             long chatId = cbMessage.GetProperty("chat").GetProperty("id").GetInt64();
                             string data = callbackQuery.TryGetProperty("data", out var dProp) ? (dProp.GetString() ?? "") : "";
+                            string? cbLangCode = callbackQuery.TryGetProperty("from", out var cbLangFrom) && cbLangFrom.TryGetProperty("language_code", out var cbLProp) ? cbLProp.GetString() : null;
                             int messageId = cbMessage.GetProperty("message_id").GetInt32();
 
                             if (string.IsNullOrEmpty(data)) continue; // no data to process
@@ -525,7 +531,11 @@ public partial class TelegramBotService : BackgroundService
 
                             var cbTask = Task.Run(async () =>
                             {
-                                try { await HandleCallback(token, queryId, chatId, data, messageId, username, _webAppUrl); }
+                                try
+                                {
+                                    await ValutaBot.App.MiniApp.Data.Repositories.UserRepository.EnsureDetectedLanguageAsync(chatId, cbLangCode);
+                                    await HandleCallback(token, queryId, chatId, data, messageId, username, _webAppUrl);
+                                }
                                 catch (Exception ex)
                                 {
                                     Console.WriteLine($"[TG Bot] HandleCallback error ({chatId}): {ex.Message}");

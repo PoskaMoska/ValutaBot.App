@@ -51,16 +51,29 @@ public partial class TelegramBotService
         return $"https://po-ru4.click/register?utm_campaign=852286&utm_source=affiliate&utm_medium=sr&a=Tlu0RchTyPcFYj&al=1818999&ac=signal&cid=997455&code={promoCode}&subid={chatId}&subid1={chatId}&sub_id1={chatId}";
     }
 
+    internal static async Task SendLanguageSelector(string token, long chatId)
+    {
+        string lang = await ValutaBot.App.MiniApp.Data.Repositories.UserRepository.GetUserLanguageAsync(chatId);
+        var inlineKeyboard = new
+        {
+            inline_keyboard = new object[]
+            {
+                new object[]
+                {
+                    new { text = "🇷🇺 Русский", callback_data = "set_lang_ru" },
+                    new { text = "🇺🇦 Українська", callback_data = "set_lang_uk" },
+                    new { text = "🇬🇧 English", callback_data = "set_lang_en" }
+                }
+            }
+        };
+        await SendMessageWithKeyboard(token, chatId, BotI18n.ChooseLanguagePrompt(lang), inlineKeyboard);
+    }
+
     internal static async Task SendGatedWelcome(string token, long chatId)
     {
+        string lang = await ValutaBot.App.MiniApp.Data.Repositories.UserRepository.GetUserLanguageAsync(chatId);
         string promoCode = System.Net.WebUtility.HtmlEncode(GetReferralPromoCode());
-        string text = "🤖 <b>TradeAI — AI анализ графиков</b>\n\n" +
-                      "Для доступа к анализатору нужно:\n" +
-                      "1. Зарегистрироваться на Pocket Option\n" +
-                      "2. Нажать «Я зарегистрировался»\n\n" +
-                      "🎁 <b>Вам будет начислен бесплатный тест-драйв на 3 дня</b> для проверки сигналов на демо-счёте без риска!\n" +
-                      $"💎 Промокод <code>{promoCode}</code> даёт <b>+60% бонус</b> к депозиту (от $50).\n\n" +
-                      "Это занимает 1 минуту.";
+        string text = BotI18n.GatedWelcome(lang, promoCode);
 
         var inlineKeyboard = new
         {
@@ -68,22 +81,19 @@ public partial class TelegramBotService
             {
                 new object[]
                 {
-                    new { text = "1️⃣ Зарегистрироваться на Pocket Option", url = BuildReferralUrl(chatId) }
+                    new { text = BotI18n.BtnRegister(lang), url = BuildReferralUrl(chatId) }
                 },
                 new object[]
                 {
-                    new { text = "✅ Я зарегистрировался, открыть доступ", callback_data = "check_reg" }
+                    new { text = BotI18n.BtnCheckReg(lang), callback_data = "check_reg" }
+                },
+                new object[]
+                {
+                    new { text = "🇷🇺 RU", callback_data = "set_lang_ru" },
+                    new { text = "🇺🇦 UA", callback_data = "set_lang_uk" },
+                    new { text = "🇬🇧 EN", callback_data = "set_lang_en" }
                 }
             }
-        };
-
-        var replyKeyboard = new
-        {
-            keyboard = new object[]
-            {
-                new object[] { new { text = "❓ Инструкция как пользоваться ботом" } }
-            },
-            resize_keyboard = true
         };
 
         await SendMessageWithKeyboard(token, chatId, text, inlineKeyboard);
@@ -100,7 +110,7 @@ public partial class TelegramBotService
         return $"{baseUrl}{separator}custom_user_id={chatId}&custom_user_sign={sign}&auth_date={authDate}";
     }
 
-    internal static object BuildUserReplyKeyboard(string token, long chatId, string webAppUrl)
+    internal static object BuildUserReplyKeyboard(string token, long chatId, string webAppUrl, string lang = "ru")
     {
         string customUrl = GetCustomWebAppUrl(webAppUrl, chatId, token);
         return new
@@ -109,11 +119,12 @@ public partial class TelegramBotService
             {
                 new object[]
                 {
-                    new { text = "📊 Открыть TradeAI", web_app = new { url = customUrl } }
+                    new { text = BotI18n.BtnOpenApp(lang), web_app = new { url = customUrl } }
                 },
                 new object[]
                 {
-                    new { text = "❓ Инструкция как пользоваться ботом" }
+                    new { text = BotI18n.BtnHelp(lang) },
+                    new { text = BotI18n.BtnLang(lang) }
                 }
             },
             resize_keyboard = true,
@@ -146,8 +157,8 @@ public partial class TelegramBotService
     internal static async Task SendUserWelcome(string token, long chatId, string webAppUrl)
     {
         _ = ResetChatMenuButton(token, chatId);
-        string text = "✅ <b>Доступ открыт!</b>\n\nИспользуйте кнопку <b>📊 Открыть TradeAI</b> в меню внизу чата, чтобы запустить анализатор.";
-        await SendMessageWithKeyboard(token, chatId, text, BuildUserReplyKeyboard(token, chatId, webAppUrl));
+        string lang = await ValutaBot.App.MiniApp.Data.Repositories.UserRepository.GetUserLanguageAsync(chatId);
+        await SendMessageWithKeyboard(token, chatId, BotI18n.UserWelcome(lang), BuildUserReplyKeyboard(token, chatId, webAppUrl, lang));
     }
 
     internal static async Task SendAdminWelcome(string token, long chatId, string webAppUrl)
@@ -165,7 +176,8 @@ public partial class TelegramBotService
         await ValutaBot.App.MiniApp.Data.Repositories.UserRepository.AddAllowedUserAsync(chatId);
 
         // Notify user
-        await SendMessage(token, chatId, "🎉 <b>Поздравляем! Ваш аккаунт Pocket Option успешно подтвержден автоматически.</b>");
+        string userLang = await ValutaBot.App.MiniApp.Data.Repositories.UserRepository.GetUserLanguageAsync(chatId);
+        await SendMessage(token, chatId, BotI18n.AutoApproved(userLang));
         await SendUserWelcome(token, chatId, _webAppUrl);
 
         // Notify admins

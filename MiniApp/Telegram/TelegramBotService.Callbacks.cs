@@ -11,29 +11,47 @@ public partial class TelegramBotService
     private static async Task HandleCallback(string token, string queryId, long chatId, string data, int messageId, string username, string webAppUrl)
     {
 
+        if (data.StartsWith("set_lang_", StringComparison.Ordinal))
+        {
+            string requested = data["set_lang_".Length..];
+            string saved = await UserRepository.SetUserLanguageAsync(chatId, requested);
+            await AnswerCallbackQuery(token, queryId, saved.ToUpperInvariant());
+            await SendMessage(token, chatId, BotI18n.LanguageChanged(saved));
+
+            bool isAdmin = await UserRepository.IsAdminAsync(chatId);
+            bool isAllowed = await IsUserAllowed(chatId);
+            if (isAdmin)
+                await SendAdminWelcome(token, chatId, webAppUrl);
+            else if (isAllowed)
+                await SendUserWelcome(token, chatId, webAppUrl);
+            else
+                await SendGatedWelcome(token, chatId);
+            return;
+        }
+
+        string lang = await UserRepository.GetUserLanguageAsync(chatId);
+
         if (data == "check_reg")
         {
             bool isAllowed = await IsUserAllowed(chatId);
 
             if (isAllowed)
             {
-                await AnswerCallbackQuery(token, queryId, "Доступ уже открыт!");
+                await AnswerCallbackQuery(token, queryId, BotI18n.AlreadyAllowedToast(lang));
                 await SendUserWelcome(token, chatId, webAppUrl);
                 return;
             }
 
             SetUserState(chatId, UserState.AwaitingId);
-            await AnswerCallbackQuery(token, queryId, "Введите ваш ID");
-            await SendMessage(token, chatId, "✍️ <b>Пожалуйста, введите ваш ID аккаунта Pocket Option.</b>\n\n" +
-                                           "Вы можете найти его в личном кабинете Pocket Option (это число из 7-10 цифр в вашем профиле).\n\n" +
-                                           "🎁 После ввода вам сразу откроется 3 дня бесплатного тест-драйва!");
+            await AnswerCallbackQuery(token, queryId, BotI18n.EnterIdToast(lang));
+            await SendMessage(token, chatId, BotI18n.AskPocketId(lang));
         }
         else if (data.StartsWith("check_dep_"))
         {
             string pocketId = data.Replace("check_dep_", "");
             
             // Answer callback query quickly
-            await AnswerCallbackQuery(token, queryId, "Проверка депозита...");
+            await AnswerCallbackQuery(token, queryId, BotI18n.CheckingDepositToast(lang));
             
             bool hasDeposited = false;
             var reg = await ValutaBot.App.MiniApp.Data.Repositories.RegistrationRepository.GetPocketRegistrationAsync(pocketId);
@@ -43,7 +61,7 @@ public partial class TelegramBotService
                 if (reg.ChatId > 0 && reg.ChatId != chatId)
                 {
                     BotLogger.Warn($"[Security 🛡️] Chat {chatId} attempted to claim Pocket ID {pocketId} belonging to chat {reg.ChatId}");
-                    await SendMessage(token, chatId, "❌ <b>Этот Pocket ID уже привязан к другому Telegram-аккаунту.</b>");
+                    await SendMessage(token, chatId, BotI18n.PocketIdTaken(lang));
                     return;
                 }
 
@@ -55,7 +73,7 @@ public partial class TelegramBotService
             if (hasDeposited)
             {
                 await ValutaBot.App.MiniApp.Data.Repositories.UserRepository.AddAllowedUserAsync(chatId);
-                await SendMessage(token, chatId, "🎉 <b>Депозит подтвержден. Бессрочный доступ открыт!</b>");
+                await SendMessage(token, chatId, BotI18n.DepositConfirmedPermanent(lang));
                 await SendUserWelcome(token, chatId, webAppUrl);
             }
             else
@@ -66,19 +84,12 @@ public partial class TelegramBotService
                     {
                         new object[]
                         {
-                            new { text = "💵 Проверить депозит снова", callback_data = $"check_dep_{pocketId}" }
+                            new { text = BotI18n.BtnCheckDepAgain(lang), callback_data = $"check_dep_{pocketId}" }
                         }
                     }
                 };
                 string minDisp = System.Net.WebUtility.HtmlEncode(GetMinDepositDisplay());
-                var payload = new 
-                { 
-                    chat_id = chatId, 
-                    text = $"❌ <b>Депозит от {minDisp} пока не обнаружен.</b>\n\nПожалуйста, убедитесь, что вы пополнили баланс на брокерском счете Pocket Option минимум на <b>{minDisp}</b>. Если вы уже внесли депозит, брокеру может потребоваться 1-2 минуты для синхронизации данных. Попробуйте нажать кнопку еще раз.", 
-                    parse_mode = "HTML", 
-                    reply_markup = retryKeyboard 
-                };
-                await SendMessageWithKeyboard(token, chatId, payload.text, retryKeyboard);
+                await SendMessageWithKeyboard(token, chatId, BotI18n.DepositNotFound(lang, minDisp), retryKeyboard);
             }
         }
         else if (data.StartsWith("approve_"))
@@ -103,7 +114,8 @@ public partial class TelegramBotService
             await AnswerCallbackQuery(token, queryId, "Заявка одобрена!");
 
             // Notify user
-            await SendMessage(token, userChatId, "🎉 <b>Поздравляем! Доступ к ИИ-анализатору открыт.</b>");
+            string targetLang = await UserRepository.GetUserLanguageAsync(userChatId);
+            await SendMessage(token, userChatId, BotI18n.AccessApproved(targetLang));
             await SendUserWelcome(token, userChatId, webAppUrl);
 
             // Edit admin message
@@ -136,9 +148,8 @@ public partial class TelegramBotService
             await AnswerCallbackQuery(token, queryId, "Заявка отклонена!");
 
             // Notify user
-            await SendMessage(token, userChatId, "❌ <b>Доступ отклонен.</b>\n\n" +
-                                               "Регистрация с указанным ID не найдена под нашей реферальной ссылкой.\n\n" +
-                                               "Пожалуйста, убедитесь, что вы зарегистрировали новый аккаунт строго по нашей ссылке и ввели корректный ID.");
+            string targetLang = await UserRepository.GetUserLanguageAsync(userChatId);
+            await SendMessage(token, userChatId, BotI18n.AccessDeclined(targetLang));
             await SendGatedWelcome(token, userChatId);
 
             // Edit admin message

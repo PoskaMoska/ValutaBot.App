@@ -106,7 +106,8 @@ public partial class TelegramBotService
             string? token = TelegramNotifier.GetToken();
             if (!string.IsNullOrEmpty(token))
             {
-                await SendMessage(token, reg.ChatId, "🎉 <b>Депозит подтвержден. Бессрочный доступ открыт!</b>");
+                string userLang = await ValutaBot.App.MiniApp.Data.Repositories.UserRepository.GetUserLanguageAsync(reg.ChatId);
+                await SendMessage(token, reg.ChatId, BotI18n.DepositConfirmedPermanent(userLang));
                 await SendUserWelcome(token, reg.ChatId, _webAppUrl);
             }
         }
@@ -118,14 +119,10 @@ public partial class TelegramBotService
             string? token = TelegramNotifier.GetToken();
             if (!string.IsNullOrEmpty(token))
             {
+                string userLang = await ValutaBot.App.MiniApp.Data.Repositories.UserRepository.GetUserLanguageAsync(reg.ChatId);
                 string safePocketId = System.Net.WebUtility.HtmlEncode(reg.PocketId ?? "");
                 string minDisp = System.Net.WebUtility.HtmlEncode(GetMinDepositDisplay());
-                string trialWelcomeText = 
-                    $"🎉 <b>Добро пожаловать!</b> Вам открыт полный доступ к боту на 3 дня (ID: <code>{safePocketId}</code>).\n\n" +
-                    $"После пробного периода бессрочный доступ открывается при пополнении баланса Pocket Option от <b>{minDisp}</b>.\n\n" +
-                    "Рекомендуем протестировать первые сигналы на демо-счёте брокера, чтобы освоиться с таймфреймами и стратегией Smart Money. Удачных сделок!";
-
-                await SendMessage(token, reg.ChatId, trialWelcomeText);
+                await SendMessage(token, reg.ChatId, BotI18n.TrialWelcome(userLang, safePocketId, minDisp));
                 await SendUserWelcome(token, reg.ChatId, _webAppUrl);
             }
         }
@@ -134,11 +131,9 @@ public partial class TelegramBotService
             string? token = TelegramNotifier.GetToken();
             if (!string.IsNullOrEmpty(token))
             {
+                string userLang = await ValutaBot.App.MiniApp.Data.Repositories.UserRepository.GetUserLanguageAsync(reg.ChatId);
                 string minDisp = System.Net.WebUtility.HtmlEncode(GetMinDepositDisplay());
-                await SendMessage(token, reg.ChatId,
-                    $"ℹ️ <b>Зафиксировано пополнение ${reg.DepositAmount:F2}.</b>\n\n" +
-                    $"Для открытия бессрочного доступа минимальный суммарный депозит — <b>{minDisp}</b> (≈ ${minDepositUsd:F2}). " +
-                    "Ваш 3-дневный пробный период при этом полностью сохраняется.");
+                await SendMessage(token, reg.ChatId, BotI18n.PartialDeposit(userLang, reg.DepositAmount, minDisp, minDepositUsd));
             }
         }
         

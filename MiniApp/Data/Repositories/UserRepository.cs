@@ -109,6 +109,103 @@ namespace ValutaBot.App.MiniApp.Data.Repositories
                 await conn.ExecuteAsync("INSERT INTO all_users (chat_id, created_at) VALUES (@chatId, @now) ON CONFLICT (chat_id) DO NOTHING", new { chatId, now = DateTime.UtcNow.ToString("o") }, commandTimeout: 8));
         }
 
+        private static readonly System.Collections.Concurrent.ConcurrentDictionary<long, string> _langCache = new();
+        private static volatile bool _langSchemaReady = false;
+
+        private static async Task EnsureLangSchemaAsync()
+        {
+            if (_langSchemaReady || string.IsNullOrEmpty(DbConnectionFactory.GetConnectionString())) return;
+            try
+            {
+                await DbConnectionFactory.WithRetryAsync(async conn =>
+                    await conn.ExecuteAsync("ALTER TABLE all_users ADD COLUMN IF NOT EXISTS lang TEXT NULL;", commandTimeout: 8));
+                _langSchemaReady = true;
+            }
+            catch { }
+        }
+
+        public static async Task<string> GetUserLanguageAsync(long chatId)
+        {
+            if (chatId <= 0) return "ru";
+            if (_langCache.TryGetValue(chatId, out var cached)) return cached;
+            if (string.IsNullOrEmpty(DbConnectionFactory.GetConnectionString())) return "ru";
+
+            try
+            {
+                await EnsureLangSchemaAsync();
+                string? dbLang = await DbConnectionFactory.WithRetryAsync(async conn =>
+                    await conn.ExecuteScalarAsync<string?>("SELECT lang FROM all_users WHERE chat_id = @chatId", new { chatId }, commandTimeout: 6));
+                if (!string.IsNullOrWhiteSpace(dbLang))
+                {
+                    string norm = ValutaBot.MiniApp.BotI18n.NormalizeExplicit(dbLang);
+                    _langCache[chatId] = norm;
+                    return norm;
+                }
+            }
+            catch { }
+            return "ru";
+        }
+
+        public static async Task<string> EnsureDetectedLanguageAsync(long chatId, string? tgLangCode)
+        {
+            if (chatId <= 0) return ValutaBot.MiniApp.BotI18n.NormalizeFromTelegramCode(tgLangCode);
+            if (_langCache.TryGetValue(chatId, out var cached)) return cached;
+
+            string detected = ValutaBot.MiniApp.BotI18n.NormalizeFromTelegramCode(tgLangCode);
+            if (string.IsNullOrEmpty(DbConnectionFactory.GetConnectionString()))
+            {
+                _langCache[chatId] = detected;
+                return detected;
+            }
+
+            try
+            {
+                await EnsureLangSchemaAsync();
+                string? existing = await DbConnectionFactory.WithRetryAsync(async conn =>
+                    await conn.ExecuteScalarAsync<string?>("SELECT lang FROM all_users WHERE chat_id = @chatId", new { chatId }, commandTimeout: 6));
+                if (!string.IsNullOrWhiteSpace(existing))
+                {
+                    string norm = ValutaBot.MiniApp.BotI18n.NormalizeExplicit(existing);
+                    _langCache[chatId] = norm;
+                    return norm;
+                }
+
+                await DbConnectionFactory.WithRetryAsync(async conn =>
+                    await conn.ExecuteAsync(@"
+                        INSERT INTO all_users (chat_id, created_at, lang)
+                        VALUES (@chatId, @now, @lang)
+                        ON CONFLICT (chat_id) DO UPDATE SET lang = COALESCE(all_users.lang, EXCLUDED.lang);",
+                        new { chatId, now = DateTime.UtcNow.ToString("o"), lang = detected }, commandTimeout: 6));
+                _langCache[chatId] = detected;
+                return detected;
+            }
+            catch
+            {
+                return detected;
+            }
+        }
+
+        public static async Task<string> SetUserLanguageAsync(long chatId, string lang)
+        {
+            string norm = ValutaBot.MiniApp.BotI18n.NormalizeExplicit(lang);
+            if (chatId <= 0) return norm;
+            _langCache[chatId] = norm;
+            if (string.IsNullOrEmpty(DbConnectionFactory.GetConnectionString())) return norm;
+
+            try
+            {
+                await EnsureLangSchemaAsync();
+                await DbConnectionFactory.WithRetryAsync(async conn =>
+                    await conn.ExecuteAsync(@"
+                        INSERT INTO all_users (chat_id, created_at, lang)
+                        VALUES (@chatId, @now, @lang)
+                        ON CONFLICT (chat_id) DO UPDATE SET lang = EXCLUDED.lang;",
+                        new { chatId, now = DateTime.UtcNow.ToString("o"), lang = norm }, commandTimeout: 6));
+            }
+            catch { }
+            return norm;
+        }
+
         private static readonly System.Collections.Concurrent.ConcurrentDictionary<long, (UserSettings settings, DateTime cachedAt)> _settingsCache = new();
         private static readonly TimeSpan CacheTtl = TimeSpan.FromSeconds(30);
 

@@ -1388,15 +1388,47 @@ body.keyboard-visible .asset-menu {
     contain: paint;
 }
 
-/* ─── Minimal Add-to-Home-Screen Pill ─── */
+/* ─── Minimal Add-to-Home-Screen Pill & Compact Language Switcher ─── */
 .welcome-section {
     position: relative;
 }
-.home-screen-btn {
+.top-actions-bar {
     position: absolute;
     top: 8px;
     right: 10px;
     z-index: 25;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+}
+.lang-switcher {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 2px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.05);
+    border: 1px solid rgba(162, 114, 255, 0.28);
+}
+.lang-pill-btn {
+    border: none;
+    background: transparent;
+    color: var(--subtext);
+    font-family: inherit;
+    font-size: 10px;
+    font-weight: 700;
+    padding: 3px 6px;
+    border-radius: 999px;
+    cursor: pointer;
+    line-height: 1;
+    transition: background 0.15s ease, color 0.15s ease;
+    touch-action: manipulation;
+}
+.lang-pill-btn.active {
+    background: linear-gradient(135deg, var(--accent), #6a3de8);
+    color: #fff;
+}
+.home-screen-btn {
     padding: 5px 10px;
     font-size: 11px;
     font-weight: 700;

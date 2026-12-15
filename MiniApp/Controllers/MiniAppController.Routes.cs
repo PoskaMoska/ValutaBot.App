@@ -80,13 +80,29 @@ public static partial class MiniAppController
             }
 
             AuthService.EnsureSessionCookieIfNeeded(context, auth);
+            string userLang = auth.UserId > 0
+                ? await ValutaBot.App.MiniApp.Data.Repositories.UserRepository.GetUserLanguageAsync(auth.UserId)
+                : "ru";
             return Results.Json(new
             {
                 authenticated = true,
                 userId = auth.UserId,
+                lang = userLang,
                 code = "OK",
                 botUsername
             });
+        }).RequireRateLimiting("Global");
+
+        app.MapPost("/api/user/lang", async Task<IResult> (HttpContext context, string? lang) =>
+        {
+            context.Response.Headers.CacheControl = "no-cache, no-store, must-revalidate";
+            var auth = await AuthService.IsRequestAuthorizedDetailed(context);
+            if (!auth.IsAuthorized)
+                return UnauthorizedAuthResponse(auth);
+
+            AuthService.EnsureSessionCookieIfNeeded(context, auth);
+            string saved = await ValutaBot.App.MiniApp.Data.Repositories.UserRepository.SetUserLanguageAsync(auth.UserId, lang ?? "ru");
+            return Results.Json(new { ok = true, lang = saved });
         }).RequireRateLimiting("Global");
 
         // /api/time for clock-drift compensation (synchronized with Pocket Option broker clock when active)

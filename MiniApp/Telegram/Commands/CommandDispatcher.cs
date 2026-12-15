@@ -11,6 +11,7 @@ namespace ValutaBot.App.MiniApp.Telegram.Commands
         {
             new StartCommand(),
             new HelpCommand(),
+            new LangCommand(),
             new SettingsCommand(),
             new AdminStatsCommand(),
             new AdminAccessCommand(),
@@ -47,7 +48,8 @@ namespace ValutaBot.App.MiniApp.Telegram.Commands
                 // FIX: If the user typed an unknown slash command, just say so instead of resending the full welcome menu
                 if (cleanText.StartsWith("/"))
                 {
-                    await TelegramBotService.SendMessage(token, chatId, "❓ <b>Неизвестная команда.</b>\nВоспользуйтесь кнопками меню или введите /start.");
+                    string lang = await ValutaBot.App.MiniApp.Data.Repositories.UserRepository.GetUserLanguageAsync(chatId);
+                    await TelegramBotService.SendMessage(token, chatId, BotI18n.UnknownCommand(lang));
                     return;
                 }
 

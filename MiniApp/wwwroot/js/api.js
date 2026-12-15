@@ -17,7 +17,27 @@ import {
     getTfSeconds,
     setSessionMeta,
     getSessionMeta
-} from './state.js?v=20261213_ux8';
+} from './state.js?v=20261215_i18n1';
+
+function _tr(key, fallback) {
+    try {
+        if (typeof window !== 'undefined' && typeof window.__vbotT === 'function') {
+            return window.__vbotT(key);
+        }
+    } catch (_) {}
+    return fallback;
+}
+
+export async function syncUserLangToServer(lang) {
+    if (!checkNetworkOnline() || typeof fetch !== 'function') return;
+    try {
+        await fetch(`/api/user/lang?lang=${encodeURIComponent(lang || 'ru')}`, {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: { 'X-Telegram-Init-Data': resolveAuthData() }
+        });
+    } catch (_) {}
+}
 
 function updateSessionMetaSafe(patch) {
     try {
@@ -52,6 +72,11 @@ export async function syncSession(timeoutMs = 3500) {
                 botUsername: payload.botUsername || '',
                 lastAuthError: ''
             });
+            try {
+                if (payload.lang && typeof window !== 'undefined' && typeof window.__onServerLangLoaded === 'function') {
+                    window.__onServerLangLoaded(payload.lang);
+                }
+            } catch (_) {}
             return payload;
         }
         if (payload && (payload.code || payload.botUsername || payload.error)) {
@@ -132,7 +157,7 @@ import {
     hapticImpact,
     hapticNotification,
     hapticSelection
-} from './ui.js?v=20261213_ux8';
+} from './ui.js?v=20261215_i18n1';
 
 // Tracks the last signal to detect unchanged results
 let lastSignalKey = null; // format: "ASSET_TF_DIRECTION_PROB"
@@ -668,9 +693,10 @@ export async function executeAnalysis() {
 
         const resDirLabel = document.getElementById('resDirLabel');
         if (resDirLabel) {
+            const dirLabelTxt = _tr('res_dir', 'Направление');
             let labelHtml = isRepeat 
-                ? 'Направление <span title="Повторный запрос внутри той же свечи" style="font-size:10px;opacity:0.8">🔄</span>'
-                : 'Направление';
+                ? `${dirLabelTxt} <span title="Повторный запрос внутри той же свечи" style="font-size:10px;opacity:0.8">🔄</span>`
+                : dirLabelTxt;
             if (data.ui_flags?.is_ml_overruled) {
                 labelHtml += ' <span title="Консенсус перевесил нейросеть" style="font-size:10px;color:#f59e0b">⚠️</span>';
             }
@@ -680,15 +706,15 @@ export async function executeAnalysis() {
         if (resDir) {
             if (sphere) sphere.classList.remove('buy-signal', 'put-signal', 'neutral-signal');
             if (normDir === 'BUY') {
-                resDir.textContent = 'ВВЕРХ';
+                resDir.textContent = _tr('dir_buy', 'ВВЕРХ');
                 resDir.style.color = '#00e676';
                 if (sphere) sphere.classList.add('buy-signal');
             } else if (normDir === 'PUT') {
-                resDir.textContent = 'ВНИЗ';
+                resDir.textContent = _tr('dir_put', 'ВНИЗ');
                 resDir.style.color = '#ff1744';
                 if (sphere) sphere.classList.add('put-signal');
             } else {
-                resDir.textContent = 'НЕЙТРАЛЬНО';
+                resDir.textContent = _tr('dir_wait', 'НЕЙТРАЛЬНО');
                 resDir.style.color = 'var(--dim)';
                 if (sphere) sphere.classList.add('neutral-signal');
             }
@@ -705,7 +731,7 @@ export async function executeAnalysis() {
         const factEl = document.getElementById('resProbFact');
         if (factEl) {
             if (data.winRateAsset != null && (data.signalsVerifiedAsset || 0) >= 5) {
-                factEl.innerText = `факт: ${Math.round(data.winRateAsset)}% (n=${data.signalsVerifiedAsset})`;
+                factEl.innerText = `${_tr('fact_prefix', 'факт:')} ${Math.round(data.winRateAsset)}% (n=${data.signalsVerifiedAsset})`;
             } else {
                 factEl.innerText = '';
             }
@@ -871,7 +897,7 @@ export async function executeAnalysis() {
             const dir = document.getElementById('mlEnsembleDir');
             if (dir && data.lgbmDirection) {
                 const normLgbm = normalizeDirection(data.lgbmDirection);
-                dir.innerText = normLgbm === 'BUY' ? 'ВВЕРХ' : normLgbm === 'PUT' ? 'ВНИЗ' : '—';
+                dir.innerText = normLgbm === 'BUY' ? _tr('dir_buy', 'ВВЕРХ') : normLgbm === 'PUT' ? _tr('dir_put', 'ВНИЗ') : '—';
                 dir.style.color = normLgbm === 'BUY' ? '#a78bfa' : normLgbm === 'PUT' ? '#f472b6' : 'var(--subtext)';
             }
             const conf = document.getElementById('mlEnsembleConf');
@@ -939,8 +965,8 @@ export async function executeAnalysis() {
                     const norm = normalizeDirection(dir);
                     const confNum = Number(conf);
                     const confStr = Number.isFinite(confNum) && confNum > 0 ? ` (${Math.round(confNum)}%)` : '';
-                    if (norm === 'BUY') return `<span style='color:#10b981; display:flex; align-items:center; gap:4px;'><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5 12l7-7 7 7"/></svg> ВВЕРХ${confStr}</span>`;
-                    if (norm === 'PUT') return `<span style='color:#ef4444; display:flex; align-items:center; gap:4px;'><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M19 12l-7 7-7-7"/></svg> ВНИЗ${confStr}</span>`;
+                    if (norm === 'BUY') return `<span style='color:#10b981; display:flex; align-items:center; gap:4px;'><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5 12l7-7 7 7"/></svg> ${_tr('dir_buy', 'ВВЕРХ')}${confStr}</span>`;
+                    if (norm === 'PUT') return `<span style='color:#ef4444; display:flex; align-items:center; gap:4px;'><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M19 12l-7 7-7-7"/></svg> ${_tr('dir_put', 'ВНИЗ')}${confStr}</span>`;
                     return `<span style='color:var(--subtext); display:flex; align-items:center; gap:4px;'><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/></svg> НЕЙТРАЛЬНО</span>`;
                 };
 

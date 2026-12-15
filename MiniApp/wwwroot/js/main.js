@@ -1,7 +1,17 @@
-import { initPriceWebSocket, closePriceWebSocket, handleWakeupReconnect, resetWebSocketBackoff, syncTime, syncSession, executeAnalysis, cancelAnalysis, resetSignalKey, fetchHotPairs } from './api.js?v=20261213_ux8';
-import { tg, getCustomInitData, currentAsset, currentTf, setCurrentAsset, setCurrentTf, timeOffset, setNetworkOnlineState, clearExpiredAuthParams, getTfSeconds, getTrafficLightThresholds, getSessionMeta, setSessionMeta, stripOtcSuffix, formatAssetForMarket, getMarketAssetsList } from './state.js?v=20261213_ux8';
+import { initPriceWebSocket, closePriceWebSocket, handleWakeupReconnect, resetWebSocketBackoff, syncTime, syncSession, executeAnalysis, cancelAnalysis, resetSignalKey, fetchHotPairs, syncUserLangToServer } from './api.js?v=20261215_i18n1';
+import { tg, getCustomInitData, currentAsset, currentTf, setCurrentAsset, setCurrentTf, timeOffset, setNetworkOnlineState, clearExpiredAuthParams, getTfSeconds, getTrafficLightThresholds, getSessionMeta, setSessionMeta, stripOtcSuffix, formatAssetForMarket, getMarketAssetsList } from './state.js?v=20261215_i18n1';
 export { tg, getCustomInitData, currentAsset, currentTf };
-import { switchResultTab, updateTrafficLight, showNetworkBanner, hideNetworkBanner, renderError, updateCanvasDimensions, hapticImpact, hapticSelection } from './ui.js?v=20261213_ux8';
+import { switchResultTab, updateTrafficLight, showNetworkBanner, hideNetworkBanner, renderError, updateCanvasDimensions, hapticImpact, hapticSelection } from './ui.js?v=20261215_i18n1';
+import { initLanguage, setCurrentLang, applyStaticTranslations, t } from './i18n.js?v=20261215_i18n1';
+
+let userPickedLangManually = false;
+if (typeof window !== 'undefined') {
+    window.__onServerLangLoaded = (serverLang) => {
+        if (userPickedLangManually) return;
+        const norm = setCurrentLang(serverLang, true);
+        applyStaticTranslations(norm);
+    };
+}
 
 function setAppPaused(paused) {
     try {
@@ -356,7 +366,7 @@ function renderAssets(arr) {
     return arr.map(a => {
         const safeA = escapeAttr(a);
         const star = top.indexOf(a) !== -1 || top.indexOf(stripOtcSuffix(a)) !== -1 ? '<span class="top-star">★</span>' : '';
-        const hotDot = isAssetHot(a) ? '<span class="hot-dot" title="Сильный сигнал"></span>' : '';
+        const hotDot = isAssetHot(a) ? `<span class="hot-dot" title="${escapeAttr(t('hot_title'))}"></span>` : '';
         const cls = majors.indexOf(a) !== -1 ? 'asset-item major' : 'asset-item';
         return `<div class="${cls}" data-asset="${safeA}">${hotDot}${safeA}${star}</div>`;
     }).join('');
@@ -369,7 +379,7 @@ function filterAssets(query) {
     const activeList = getActiveAssetsList();
     const filtered = q ? activeList.filter(a => a.toUpperCase().includes(q)) : activeList;
     if (filtered.length === 0) {
-        gridEl.innerHTML = `<div class='otc-scroll' style='grid-column:1/-1'><div style='text-align:center;padding:16px;color:var(--dim);font-size:12px;'>Активы не найдены</div></div>`;
+        gridEl.innerHTML = `<div class='otc-scroll' style='grid-column:1/-1'><div style='text-align:center;padding:16px;color:var(--dim);font-size:12px;'>${escapeAttr(t('assets_not_found'))}</div></div>`;
         return;
     }
     gridEl.innerHTML = `<div class='otc-scroll' style='grid-column:1/-1'><div class='asset-grid'>${renderAssets(filtered)}</div></div>`;
@@ -497,6 +507,21 @@ function setTf(el) {
 function handleGlobalInteraction(e) {
     const target = e.target;
     if (!target) return;
+
+    const langBtn = target.closest('.lang-pill-btn');
+    if (langBtn) {
+        const picked = langBtn.getAttribute('data-lang');
+        if (picked) {
+            hapticSelection();
+            userPickedLangManually = true;
+            const norm = setCurrentLang(picked, true);
+            applyStaticTranslations(norm);
+            const searchInput = document.getElementById('assetSearchInput');
+            filterAssets(searchInput ? searchInput.value : '');
+            syncUserLangToServer(norm);
+        }
+        return;
+    }
 
     const btnGet = target.closest('#btnGet');
     if (btnGet) {
@@ -658,6 +683,8 @@ if (netAlertEl) {
     });
 }
 
+initLanguage();
+applyStaticTranslations();
 restoreUserPrefs();
 initAddToHomeScreen();
 
