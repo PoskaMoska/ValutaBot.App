@@ -16,6 +16,24 @@ namespace ValutaBot.App.MiniApp.Data.Repositories
                 await conn.ExecuteScalarAsync<long>("SELECT COUNT(*) FROM registrations", commandTimeout: 8));
         }
 
+        public sealed record RegistrationSummaryCounts(long TotalRegs, long TotalFtd, double TotalDepositsUsd);
+
+        public static async Task<RegistrationSummaryCounts> GetRegistrationSummaryCountsAsync()
+        {
+            if (string.IsNullOrEmpty(DbConnectionFactory.GetConnectionString()))
+                return new RegistrationSummaryCounts(0, 0, 0.0);
+
+            return await DbConnectionFactory.WithRetryAsync(async conn =>
+            {
+                var row = await conn.QueryFirstOrDefaultAsync<RegistrationSummaryCounts>(@"
+                    SELECT COUNT(*) AS TotalRegs,
+                           COUNT(*) FILTER (WHERE has_deposited = TRUE OR deposit_amount > 0) AS TotalFtd,
+                           COALESCE(SUM(deposit_amount), 0)::double precision AS TotalDepositsUsd
+                    FROM registrations", commandTimeout: 8);
+                return row ?? new RegistrationSummaryCounts(0, 0, 0.0);
+            });
+        }
+
         public static async Task<List<TelegramBotService.PocketRegistration>> GetLatestRegistrationsAsync(int limit = 15)
         {
             if (string.IsNullOrEmpty(DbConnectionFactory.GetConnectionString())) return new List<TelegramBotService.PocketRegistration>();

@@ -241,9 +241,28 @@ public static partial class MiniAppController
                 return Results.BadRequest(new { success = false, error = "pocketId is required" });
             }
 
-            BotLogger.Info($"[Postback] Verified Postback: pocketId={pocketId}, chatId={chatId}, status={status}, deposit={deposit}");
+            var extraMeta = new System.Collections.Generic.Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var kv in query)
+            {
+                string key = kv.Key?.Trim() ?? "";
+                if (string.IsNullOrEmpty(key)
+                    || key.Equals("secret", StringComparison.OrdinalIgnoreCase)
+                    || key.Equals("pocketId", StringComparison.OrdinalIgnoreCase)
+                    || key.Equals("chatId", StringComparison.OrdinalIgnoreCase)
+                    || key.Equals("status", StringComparison.OrdinalIgnoreCase)
+                    || key.Equals("deposit", StringComparison.OrdinalIgnoreCase))
+                    continue;
 
-            await TelegramBotService.ProcessPostback(chatId, pocketId, status, deposit);
+                string val = kv.Value.ToString().Trim();
+                if (string.IsNullOrEmpty(val) || val.Contains('{') || val.Contains('}') || val.Contains('[') || val.Contains(']'))
+                    continue;
+
+                extraMeta[key] = val.Length > 120 ? val[..120] : val;
+            }
+
+            BotLogger.Info($"[Postback] Verified Postback: pocketId={pocketId}, chatId={chatId}, status={status}, deposit={deposit}, extraKeys={extraMeta.Count}");
+
+            await TelegramBotService.ProcessPostback(chatId, pocketId, status, deposit, extraMeta);
 
             return Results.Ok(new { success = true, message = "Postback processed successfully" });
         }).RequireRateLimiting("Global");
