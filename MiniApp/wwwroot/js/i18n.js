@@ -30,8 +30,8 @@ export function detectSystemLang() {
 
 export const DICT = {
     ru: {
-        welcome_badge: 'TRADEAI ORACLE',
-        welcome_html: 'AI-Оракул<br>рынка',
+        welcome_badge: 'TRADEAI',
+        welcome_html: 'AI-Анализ<br>рынка',
         menu_lang_label: 'Язык интерфейса',
         btn_add_home: '📲 На главный экран',
         btn_add_home_title: 'Добавить на главный экран',
@@ -68,8 +68,8 @@ export const DICT = {
         offline_badge: 'ОФФЛАЙН'
     },
     uk: {
-        welcome_badge: 'TRADEAI ORACLE',
-        welcome_html: 'AI-Оракул<br>ринку',
+        welcome_badge: 'TRADEAI',
+        welcome_html: 'AI-Аналіз<br>ринку',
         menu_lang_label: 'Мова інтерфейсу',
         btn_add_home: '📲 На головний екран',
         btn_add_home_title: 'Додати на головний екран',
@@ -106,8 +106,8 @@ export const DICT = {
         offline_badge: 'ОФЛАЙН'
     },
     en: {
-        welcome_badge: 'TRADEAI ORACLE',
-        welcome_html: 'AI Market<br>Oracle',
+        welcome_badge: 'TRADEAI',
+        welcome_html: 'AI Market<br>Analysis',
         menu_lang_label: 'Interface language',
         btn_add_home: '📲 Add to Home Screen',
         btn_add_home_title: 'Add to Home Screen',
