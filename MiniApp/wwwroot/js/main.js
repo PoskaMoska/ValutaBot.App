@@ -1,8 +1,8 @@
-import { initPriceWebSocket, closePriceWebSocket, handleWakeupReconnect, resetWebSocketBackoff, syncTime, syncSession, executeAnalysis, cancelAnalysis, resetSignalKey, fetchHotPairs, syncUserLangToServer } from './api.js?v=20261215_i18n1';
-import { tg, getCustomInitData, currentAsset, currentTf, setCurrentAsset, setCurrentTf, timeOffset, setNetworkOnlineState, clearExpiredAuthParams, getTfSeconds, getTrafficLightThresholds, getSessionMeta, setSessionMeta, stripOtcSuffix, formatAssetForMarket, getMarketAssetsList } from './state.js?v=20261215_i18n1';
+import { initPriceWebSocket, closePriceWebSocket, handleWakeupReconnect, resetWebSocketBackoff, syncTime, syncSession, executeAnalysis, cancelAnalysis, resetSignalKey, fetchHotPairs, syncUserLangToServer } from './api.js?v=20261215_premium4';
+import { tg, getCustomInitData, currentAsset, currentTf, setCurrentAsset, setCurrentTf, timeOffset, setNetworkOnlineState, clearExpiredAuthParams, getTfSeconds, getTrafficLightThresholds, getSessionMeta, setSessionMeta, stripOtcSuffix, formatAssetForMarket, getMarketAssetsList } from './state.js?v=20261215_premium4';
 export { tg, getCustomInitData, currentAsset, currentTf };
-import { switchResultTab, updateTrafficLight, showNetworkBanner, hideNetworkBanner, renderError, updateCanvasDimensions, hapticImpact, hapticSelection } from './ui.js?v=20261215_i18n1';
-import { initLanguage, setCurrentLang, applyStaticTranslations, t } from './i18n.js?v=20261215_magic3';
+import { switchResultTab, updateTrafficLight, showNetworkBanner, hideNetworkBanner, renderError, updateCanvasDimensions, hapticImpact, hapticSelection } from './ui.js?v=20261215_premium4';
+import { initLanguage, setCurrentLang, applyStaticTranslations, t } from './i18n.js?v=20261215_premium4';
 
 let userPickedLangManually = false;
 if (typeof window !== 'undefined') {
@@ -360,15 +360,30 @@ async function refreshHotPairs() {
     } catch (_) {}
 }
 
+const PAIR_FLAGS = {
+    EURUSD: '🇪🇺🇺🇸',
+    GBPUSD: '🇬🇧🇺🇸',
+    USDJPY: '🇺🇸🇯🇵',
+    AUDUSD: '🇦🇺🇺🇸',
+    USDCHF: '🇺🇸🇨🇭',
+    USDCAD: '🇺🇸🇨🇦',
+    EURJPY: '🇪🇺🇯🇵',
+    GBPJPY: '🇬🇧🇯🇵',
+    EURGBP: '🇪🇺🇬🇧',
+    AUDJPY: '🇦🇺🇯🇵'
+};
+
 function renderAssets(arr) {
     const top = getTopAssets();
     const majors = getActiveAssetsList();
     return arr.map(a => {
         const safeA = escapeAttr(a);
+        const code = normalizeAssetCode(a);
+        const flag = PAIR_FLAGS[code] ? `<span class="pair-flag">${PAIR_FLAGS[code]}</span>` : '';
         const star = top.indexOf(a) !== -1 || top.indexOf(stripOtcSuffix(a)) !== -1 ? '<span class="top-star">★</span>' : '';
         const hotDot = isAssetHot(a) ? `<span class="hot-dot" title="${escapeAttr(t('hot_title'))}"></span>` : '';
         const cls = majors.indexOf(a) !== -1 ? 'asset-item major' : 'asset-item';
-        return `<div class="${cls}" data-asset="${safeA}">${hotDot}${safeA}${star}</div>`;
+        return `<div class="${cls}" data-asset="${safeA}">${hotDot}${flag}<span>${safeA}</span>${star}</div>`;
     }).join('');
 }
 

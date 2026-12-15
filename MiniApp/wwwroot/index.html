@@ -26,7 +26,7 @@
             });
         }
     </script>
-    <link rel="stylesheet" href="/css/style.css?v=20261215_magic3">
+    <link rel="stylesheet" href="/css/style.css?v=20261215_premium4">
 </head>
 <body>
 
@@ -40,7 +40,8 @@
 
     <div id='screen-home' class='app-screen active'>
 
-        <div class='welcome-section' id='welcomeSec'>
+        <div class='app-topbar'>
+            <div class='welcome-badge'><span class='welcome-badge-dot'></span><span data-i18n='welcome_badge'>TRADEAI ORACLE</span></div>
             <div class='top-actions-bar'>
                 <button type='button' id='btnSettingsMenu' class='settings-trigger-btn' aria-label='Menu' aria-expanded='false'>
                     <svg viewBox='0 0 24 24' width='16' height='16' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'>
@@ -58,8 +59,10 @@
                     <button type='button' id='btnAddHome' class='home-screen-btn' style='display:none' data-i18n='btn_add_home' title='Добавить на главный экран'>📲 На главный экран</button>
                 </div>
             </div>
+        </div>
+
+        <div class='welcome-section' id='welcomeSec'>
             <div class='welcome-copy'>
-                <div class='welcome-badge'><span class='welcome-badge-dot'></span><span data-i18n='welcome_badge'>TRADEAI ORACLE</span></div>
                 <div class='welcome-title' data-i18n-html='welcome_html'>AI-Оракул<br>рынка</div>
             </div>
             <div id='mainSphere' class='sphere-container'>
@@ -123,9 +126,6 @@
             </div>
 
             <div class='asset-menu' id='assetMenu'>
-                <div class='asset-search-wrap'>
-                    <input type='text' id='assetSearchInput' class='asset-search-input' data-i18n-placeholder='search_placeholder' placeholder='Поиск актива...' autocomplete='off' spellcheck='false'>
-                </div>
                 <div class='asset-grid' id='assetGrid'></div>
             </div>
 
@@ -138,9 +138,9 @@
                     <button class='tf-btn active' data-tf='M1'>M1</button>
                     <button class='tf-btn' data-tf='M3'>M3</button>
                     <button class='tf-btn' data-tf='M5'>M5</button>
-                    <button class='tf-btn' data-tf='M30'>M30</button>
-                    <button class='tf-btn' data-tf='H1'>H1</button>
-                    <button class='tf-btn' data-tf='H4'>H4</button>
+                    <button class='tf-btn' data-tf='M15'>M15</button>
+
+
                 </div>
             </div>
 
@@ -223,18 +223,19 @@
         </div>
 
         <!-- 3. Neural Network Card (Sole AI Brain, indicators removed) -->
-        <div class='news-card' id='consensusRadarCard' style='display:none;margin-top:0;margin-bottom:8px'>
-            <div class='news-header'>
-                <span class='news-badge' style='background:linear-gradient(135deg,#8b5cf6,#6d28d9)' data-i18n='nn_badge'>🧠 Нейросеть</span>
-                <span class='news-label' id='mlModelLabel'>PatchTST Brain</span>
+        <div class='news-card nn-compact-strip' id='consensusRadarCard' style='display:none;margin-top:0;margin-bottom:6px;padding:7px 11px;'>
+            <div class='news-header' style='margin-bottom:0;gap:6px;'>
+                <span class='news-badge' style='background:linear-gradient(135deg,#8b5cf6,#6d28d9);padding:2px 7px;font-size:9.5px;' data-i18n='nn_badge'>🧠 Нейросеть</span>
+                <span class='news-label' id='mlModelLabel' style='font-size:9.5px;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;'>PatchTST Brain</span>
+                <div id='radarMl' style='font-size:10.5px; font-weight:700; flex-shrink:0;'>--</div>
             </div>
-            <div style='display:grid;grid-template-columns:1fr;gap:6px;margin-top:8px;padding-right:4px;'>
+            <div style='display:none;'>
                 <div style='display:flex; justify-content:space-between; align-items:center; background:rgba(255,255,255,0.03); padding:6px 8px; border-radius:6px;'>
                     <div style='display:flex; align-items:center; gap:6px;'>
                         <span style='font-size:12px;'>🤖</span>
                         <span style='font-size:10px; color:var(--subtext); font-weight:600;' data-i18n='nn_forecast'>Прогноз нейросети</span>
                     </div>
-                    <div id='radarMl' style='font-size:10px; font-weight:700;'>--</div>
+                    <div style='display:none;'>--</div>
                 </div>
             </div>
         </div>
@@ -265,7 +266,7 @@
 
             <!-- 6. News Card (shown only when news is active) -->
             <div class='news-card' id='newsCard' style='display:none;margin-bottom:8px'>
-                <div class='news-header'>
+                <div class='news-header' style='margin-bottom:0;gap:6px;'>
                     <span class='news-badge' style='background:linear-gradient(135deg,#f59e0b,#d97706)' data-i18n='news_badge'>📰 Новости</span>
                     <span class='news-label' data-i18n='news_label'>Фундаментальный анализ</span>
                     <span class='news-sentiment' id='newsSentimentEl'>--</span>
@@ -276,6 +277,6 @@
         </div>
     </div>
     
-    <script type="module" src="/js/main.js?v=20261215_magic3"></script>
+    <script type="module" src="/js/main.js?v=20261215_premium4"></script>
 </body>
 </html>

@@ -17,7 +17,7 @@ import {
     getTfSeconds,
     setSessionMeta,
     getSessionMeta
-} from './state.js?v=20261215_i18n1';
+} from './state.js?v=20261215_premium4';
 
 function _tr(key, fallback) {
     try {
@@ -157,7 +157,7 @@ import {
     hapticImpact,
     hapticNotification,
     hapticSelection
-} from './ui.js?v=20261215_i18n1';
+} from './ui.js?v=20261215_premium4';
 
 // Tracks the last signal to detect unchanged results
 let lastSignalKey = null; // format: "ASSET_TF_DIRECTION_PROB"
@@ -721,10 +721,23 @@ export async function executeAnalysis() {
         }
 
         const probEl = document.getElementById('resProb');
+        const displayProbNum = Number(data.probability) || 0;
         if (probEl) {
-            const probNum = Number(data.probability) || 0;
-            probEl.innerText = probNum + '%';
-            probEl.style.color = probNum >= 58 ? '#00e676' : probNum >= 54 ? '#ffd600' : 'var(--accent)';
+            probEl.innerText = displayProbNum + '%';
+            probEl.style.color = displayProbNum >= 68 ? '#ffd600' : displayProbNum >= 60 ? '#00e676' : displayProbNum >= 55 ? '#a78bfa' : 'var(--subtext)';
+        }
+        const resultsGrid = document.getElementById('resultsGrid');
+        if (resultsGrid) {
+            resultsGrid.classList.remove('sig-weak', 'sig-strong-buy', 'sig-strong-put', 'sig-top');
+            if (displayProbNum >= 68 && (normDir === 'BUY' || normDir === 'PUT')) {
+                resultsGrid.classList.add('sig-top');
+            } else if (displayProbNum >= 60 && normDir === 'BUY') {
+                resultsGrid.classList.add('sig-strong-buy');
+            } else if (displayProbNum >= 60 && normDir === 'PUT') {
+                resultsGrid.classList.add('sig-strong-put');
+            } else {
+                resultsGrid.classList.add('sig-weak');
+            }
         }
 
         // Measured fact vs model score
