@@ -701,19 +701,19 @@
         }
         .sel-label { font-size: 9px; color: var(--dim); text-transform: uppercase; letter-spacing: 1px; margin-bottom: 4px; font-weight: 700; display: block; }
         .dropdown-trigger {
-            background: rgba(255,255,255,0.03);
-            border: 1px solid var(--panel-border);
+            background: rgba(255, 255, 255, 0.055);
+            border: none;
             height: var(--btn-h);
-            padding: 0 12px;
+            padding: 0 13px;
             border-radius: var(--radius);
             display: flex;
             justify-content: space-between;
             align-items: center;
             cursor: pointer;
-            transition: all 0.25s;
+            transition: background 0.2s ease;
             position: relative;
         }
-        .dropdown-trigger:hover { border-color: rgba(124,77,255,0.3); background: rgba(124,77,255,0.05); }
+        .dropdown-trigger:hover { background: rgba(139, 92, 246, 0.14); }
         .dropdown-val { font-size: 14px; font-weight: 700; color: #fff; }
         .dropdown-arrow { font-size: 10px; color: var(--dim); }
 
@@ -803,7 +803,7 @@
             height: var(--btn-h);
             background: linear-gradient(135deg, #9d6cff 0%, #7c3aed 45%, #4f46e5 75%, #06b6d4 100%);
             background-size: 220% 220%;
-            border: 1px solid rgba(255, 255, 255, 0.24);
+            border: none;
             color: white;
             border-radius: var(--radius);
             font-weight: 800;
@@ -1023,10 +1023,10 @@
         .news-list.open { display: flex; }
         .news-list-item { font-size: 10px; color: var(--dim); padding: 4px 8px; background: rgba(124,77,255,0.04); border-radius: 6px; line-height: 1.4; }
 
-        /* в”Ђв”Ђв”Ђ Candle Countdown в”Ђв”Ђв”Ђ */
+        /* ─── Candle Countdown ─── */
         .candle-countdown {
-            background: linear-gradient(90deg, rgba(124,77,255,0.04), rgba(0,229,255,0.02));
-            border: 1px solid var(--panel-border);
+            background: rgba(255, 255, 255, 0.048);
+            border: none;
             border-radius: 12px;
             padding: 10px 14px;
             margin-top: 12px;
@@ -1034,13 +1034,6 @@
             align-items: center;
             justify-content: space-between;
             position: relative;
-        }
-        .candle-countdown::before {
-            content: '';
-            position: absolute;
-            top: -1px; left: 10%; right: 10%;
-            height: 1px;
-            background: linear-gradient(90deg, transparent, rgba(124,77,255,0.15), transparent);
         }
         .candle-countdown .label { font-size: 10px; color: var(--dim); text-transform: uppercase; letter-spacing: 0.8px; font-weight: 700; }
         .candle-countdown .time { font-size: 18px; font-weight: 800; font-family: 'Unbounded', sans-serif; color: var(--accent); min-width: 56px; text-align: right; letter-spacing: 1px; }
