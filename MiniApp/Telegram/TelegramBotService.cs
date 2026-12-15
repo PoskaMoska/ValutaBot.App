@@ -472,9 +472,11 @@ public partial class TelegramBotService : BackgroundService
                             string? langCode = message.TryGetProperty("from", out var langFrom) && langFrom.TryGetProperty("language_code", out var lProp) ? lProp.GetString() : null;
                             
                             string username = "";
+                            string firstName = "";
                             if (message.TryGetProperty("from", out var fromUser))
                             {
                                 username = fromUser.TryGetProperty("username", out var uProp) ? (uProp.GetString() ?? "") : "";
+                                firstName = fromUser.TryGetProperty("first_name", out var fProp) ? (fProp.GetString() ?? "") : "";
                             }
 
                             // SECURITY: Anti-Spam Rate Limiter (Max 1 msg per second)
@@ -490,6 +492,18 @@ public partial class TelegramBotService : BackgroundService
                                 try
                                 {
                                     await ValutaBot.App.MiniApp.Data.Repositories.UserRepository.EnsureDetectedLanguageAsync(chatId, langCode);
+                                    string trimmedMsg = text.Trim();
+                                    if (trimmedMsg.StartsWith("/start", StringComparison.OrdinalIgnoreCase))
+                                    {
+                                        string? payload = trimmedMsg.Length > 6 ? trimmedMsg[6..].Trim() : null;
+                                        _ = ValutaBot.App.MiniApp.Data.Repositories.UserEventRepository.TrackEventAsync(
+                                            chatId, "bot_start", payload, username, firstName, payload);
+                                    }
+                                    else if (!string.IsNullOrEmpty(trimmedMsg))
+                                    {
+                                        _ = ValutaBot.App.MiniApp.Data.Repositories.UserEventRepository.TrackEventAsync(
+                                            chatId, "bot_click", trimmedMsg, username, firstName);
+                                    }
                                     await HandleMessage(token, chatId, text, username, _webAppUrl);
                                 }
                                 catch (Exception ex)
@@ -514,9 +528,11 @@ public partial class TelegramBotService : BackgroundService
                             if (string.IsNullOrEmpty(data)) continue; // no data to process
 
                             string username = "";
+                            string firstName = "";
                             if (callbackQuery.TryGetProperty("from", out var fromUser))
                             {
                                 username = fromUser.TryGetProperty("username", out var uProp) ? (uProp.GetString() ?? "") : "";
+                                firstName = fromUser.TryGetProperty("first_name", out var fProp) ? (fProp.GetString() ?? "") : "";
                             }
 
                             // SECURITY: Anti-Spam Rate Limiter for Callbacks
@@ -534,6 +550,8 @@ public partial class TelegramBotService : BackgroundService
                                 try
                                 {
                                     await ValutaBot.App.MiniApp.Data.Repositories.UserRepository.EnsureDetectedLanguageAsync(chatId, cbLangCode);
+                                    _ = ValutaBot.App.MiniApp.Data.Repositories.UserEventRepository.TrackEventAsync(
+                                        chatId, "bot_click", $"cb:{data}", username, firstName);
                                     await HandleCallback(token, queryId, chatId, data, messageId, username, _webAppUrl);
                                 }
                                 catch (Exception ex)

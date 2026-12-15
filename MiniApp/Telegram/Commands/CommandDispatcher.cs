@@ -13,6 +13,7 @@ namespace ValutaBot.App.MiniApp.Telegram.Commands
             new HelpCommand(),
             new LangCommand(),
             new SettingsCommand(),
+            new AdminPanelCommand(),
             new AdminStatsCommand(),
             new AdminAccessCommand(),
             new AdminAddUserCommand(),

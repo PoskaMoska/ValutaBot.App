@@ -68,6 +68,13 @@ public static partial class MiniAppController
             await context.Response.SendFileAsync(System.IO.Path.Combine(app.Environment.WebRootPath, "index.html"));
         });
 
+        app.MapGet("/admin", async (HttpContext context) =>
+        {
+            context.Response.ContentType = "text/html; charset=utf-8";
+            context.Response.Headers.CacheControl = "no-cache, no-store, must-revalidate";
+            await context.Response.SendFileAsync(System.IO.Path.Combine(app.Environment.WebRootPath, "admin.html"));
+        });
+
         app.MapPost("/api/auth/session", async Task<IResult> (HttpContext context) =>
         {
             context.Response.Headers.CacheControl = "no-cache, no-store, must-revalidate";
@@ -83,6 +90,11 @@ public static partial class MiniAppController
             string userLang = auth.UserId > 0
                 ? await ValutaBot.App.MiniApp.Data.Repositories.UserRepository.GetUserLanguageAsync(auth.UserId)
                 : "ru";
+            if (auth.UserId > 0)
+            {
+                _ = ValutaBot.App.MiniApp.Data.Repositories.UserEventRepository.TrackEventAsync(
+                    auth.UserId, "miniapp_open", userLang);
+            }
             return Results.Json(new
             {
                 authenticated = true,
@@ -278,6 +290,18 @@ public static partial class MiniAppController
 
             BotLogger.Info($"[Postback] Verified Postback: pocketId={pocketId}, chatId={chatId}, status={status}, deposit={deposit}, extraKeys={extraMeta.Count}");
 
+            if (chatId > 0)
+            {
+                var existingReg = await ValutaBot.App.MiniApp.Data.Repositories.RegistrationRepository.GetPocketRegistrationAsync(pocketId);
+                string pbEventType = deposit > 0 || status.Equals("deposit", StringComparison.OrdinalIgnoreCase)
+                    ? (existingReg != null && existingReg.HasDeposited ? "po_deposit" : "po_ftd")
+                    : "po_register";
+                string pbMeta = deposit > 0
+                    ? $"pocket={pocketId} ${deposit.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture)}"
+                    : $"pocket={pocketId}";
+                _ = ValutaBot.App.MiniApp.Data.Repositories.UserEventRepository.TrackEventAsync(chatId, pbEventType, pbMeta);
+            }
+
             await TelegramBotService.ProcessPostback(chatId, pocketId, status, deposit, extraMeta);
 
             return Results.Ok(new { success = true, message = "Postback processed successfully" });
@@ -310,6 +334,11 @@ public static partial class MiniAppController
             string tf = TimeframeNormalizer.Normalize(timeframe);
             string assetTrimmed = asset.Trim();
             Console.WriteLine($"[ANALYZE] {assetTrimmed} | TF: {tf} | User: {userId}");
+            if (userId > 0)
+            {
+                _ = ValutaBot.App.MiniApp.Data.Repositories.UserEventRepository.TrackEventAsync(
+                    userId, "signal_request", $"{assetTrimmed} {tf}");
+            }
 
             try
             {
@@ -805,6 +834,57 @@ public static partial class MiniAppController
             return Results.BadRequest(new { error = $"Unknown category '{category}'. Available: Invariants, DataAndDbFaults, StressAndOutages, TradingLogicQuality" });
         }).RequireRateLimiting("Global");
 
+        app.MapGet("/api/admin/analytics/overview", async (HttpContext context, int? days) =>
+        {
+            context.Response.Headers.CacheControl = "no-cache, no-store, must-revalidate";
+            if (!await HasInternalSecretOrAuthAsync(context))
+                return Results.Json(new { error = "Unauthorized" }, statusCode: StatusCodes.Status401Unauthorized);
+
+            try
+            {
+                var data = await ValutaBot.App.MiniApp.Data.Repositories.UserEventRepository.GetOverviewAsync(days ?? 7);
+                return Results.Json(data);
+            }
+            catch (Exception ex)
+            {
+                return SafeErrorResponse(context, ex);
+            }
+        }).RequireRateLimiting("Global");
+
+        app.MapGet("/api/admin/analytics/events", async (HttpContext context, int? limit, long? chatId) =>
+        {
+            context.Response.Headers.CacheControl = "no-cache, no-store, must-revalidate";
+            if (!await HasInternalSecretOrAuthAsync(context))
+                return Results.Json(new { error = "Unauthorized" }, statusCode: StatusCodes.Status401Unauthorized);
+
+            try
+            {
+                var rows = await ValutaBot.App.MiniApp.Data.Repositories.UserEventRepository.GetRecentEventsAsync(limit ?? 60, chatId);
+                return Results.Json(new { events = rows });
+            }
+            catch (Exception ex)
+            {
+                return SafeErrorResponse(context, ex);
+            }
+        }).RequireRateLimiting("Global");
+
+        app.MapGet("/api/admin/analytics/users", async (HttpContext context, string? search, int? limit) =>
+        {
+            context.Response.Headers.CacheControl = "no-cache, no-store, must-revalidate";
+            if (!await HasInternalSecretOrAuthAsync(context))
+                return Results.Json(new { error = "Unauthorized" }, statusCode: StatusCodes.Status401Unauthorized);
+
+            try
+            {
+                var rows = await ValutaBot.App.MiniApp.Data.Repositories.UserEventRepository.GetUsersListAsync(search, limit ?? 80);
+                return Results.Json(new { users = rows });
+            }
+            catch (Exception ex)
+            {
+                return SafeErrorResponse(context, ex);
+            }
+        }).RequireRateLimiting("Global");
+
         app.MapGet("/api/admin/clock-skew", async (HttpContext context) =>
         {
             if (!await HasInternalSecretOrAuthAsync(context))
@@ -932,8 +1012,10 @@ public static partial class MiniAppController
             return true;
         }
 
-        // 2. Constant-time SHA-256 check on X-Admin-Key
+        // 2. Constant-time SHA-256 check on X-Admin-Key (uses ADMIN_KEY, or POSTBACK_SECRET fallback if ADMIN_KEY is unset)
         string? adminKey = Environment.GetEnvironmentVariable("ADMIN_KEY");
+        if (string.IsNullOrWhiteSpace(adminKey))
+            adminKey = Environment.GetEnvironmentVariable("POSTBACK_SECRET");
         string providedAdminKey = context.Request.Headers["X-Admin-Key"].ToString();
         if (!string.IsNullOrEmpty(adminKey) && IsSecretValidConstantTime(providedAdminKey, adminKey))
         {

@@ -1,0 +1,712 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="theme-color" content="#060412">
+    <title>ValutaBot — Админ-панель</title>
+    <script src="https://telegram.org/js/telegram-web-app.js"></script>
+    <style>
+        :root {
+            --bg: #060412;
+            --card: rgba(16, 11, 38, 0.86);
+            --card-border: rgba(162, 114, 255, 0.22);
+            --text: #f1f5f9;
+            --sub: #94a3b8;
+            --dim: #64748b;
+            --accent: #8b5cf6;
+            --cyan: #22d3ee;
+            --green: #10b981;
+            --amber: #f59e0b;
+            --red: #ef4444;
+            --pink: #ec4899;
+        }
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        body {
+            background: radial-gradient(circle at 18% 8%, rgba(139, 92, 246, 0.16), transparent 45%),
+                        radial-gradient(circle at 86% 14%, rgba(34, 211, 238, 0.10), transparent 40%),
+                        var(--bg);
+            color: var(--text);
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, sans-serif;
+            min-height: 100vh;
+            padding: 16px;
+            line-height: 1.45;
+        }
+        .wrap { max-width: 1240px; margin: 0 auto; }
+
+        /* Login screen */
+        .login-wrap {
+            min-height: calc(100vh - 32px);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+        .login-card {
+            width: 100%;
+            max-width: 390px;
+            background: var(--card);
+            border: 1px solid var(--card-border);
+            border-radius: 20px;
+            padding: 28px 24px;
+            box-shadow: 0 20px 50px rgba(0,0,0,0.6), inset 0 1px 0 rgba(255,255,255,0.08);
+            text-align: center;
+        }
+        .login-badge {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            padding: 4px 12px;
+            border-radius: 999px;
+            background: rgba(139, 92, 246, 0.16);
+            border: 1px solid rgba(162, 114, 255, 0.35);
+            font-size: 11px;
+            font-weight: 800;
+            letter-spacing: 1.2px;
+            color: #d8b4fe;
+            margin-bottom: 14px;
+        }
+        .login-card h1 { font-size: 20px; margin-bottom: 6px; }
+        .login-card p { font-size: 12.5px; color: var(--sub); margin-bottom: 18px; }
+        .input {
+            width: 100%;
+            height: 42px;
+            padding: 0 14px;
+            border-radius: 12px;
+            border: 1px solid rgba(162, 114, 255, 0.28);
+            background: rgba(255,255,255,0.04);
+            color: #fff;
+            font-size: 14px;
+            outline: none;
+            transition: border-color 0.2s;
+        }
+        .input:focus { border-color: var(--accent); }
+        .btn {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 6px;
+            height: 40px;
+            padding: 0 16px;
+            border-radius: 12px;
+            border: 1px solid rgba(255,255,255,0.16);
+            background: linear-gradient(135deg, #8b5cf6, #6366f1);
+            color: #fff;
+            font-weight: 700;
+            font-size: 13px;
+            cursor: pointer;
+            transition: transform 0.15s, opacity 0.15s;
+        }
+        .btn:active { transform: scale(0.97); }
+        .btn-ghost {
+            background: rgba(255,255,255,0.05);
+            border-color: var(--card-border);
+            color: var(--text);
+            height: 34px;
+            padding: 0 12px;
+            font-size: 12px;
+        }
+        .btn-ghost.active {
+            background: linear-gradient(135deg, #8b5cf6, #6366f1);
+            border-color: #a78bfa;
+        }
+        .err-msg { color: #fda4af; font-size: 12px; margin-top: 10px; min-height: 18px; }
+
+        /* Topbar */
+        .topbar {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+            margin-bottom: 16px;
+            padding: 14px 18px;
+            background: var(--card);
+            border: 1px solid var(--card-border);
+            border-radius: 18px;
+            box-shadow: inset 0 1px 0 rgba(255,255,255,0.08);
+        }
+        .brand { display: flex; align-items: center; gap: 10px; }
+        .brand-dot {
+            width: 10px; height: 10px; border-radius: 50%;
+            background: var(--cyan);
+            box-shadow: 0 0 12px var(--cyan);
+        }
+        .brand-title { font-size: 16px; font-weight: 800; letter-spacing: 0.3px; }
+        .brand-sub { font-size: 11px; color: var(--sub); }
+        .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+
+        /* KPI Grid */
+        .kpi-grid {
+            display: grid;
+            grid-template-columns: repeat(6, minmax(0, 1fr));
+            gap: 10px;
+            margin-bottom: 14px;
+        }
+        .kpi {
+            background: var(--card);
+            border: 1px solid var(--card-border);
+            border-radius: 16px;
+            padding: 14px;
+            position: relative;
+            overflow: hidden;
+            box-shadow: inset 0 1px 0 rgba(255,255,255,0.07);
+        }
+        .kpi::before {
+            content: '';
+            position: absolute;
+            top: 0; left: 16%; right: 16%;
+            height: 1px;
+            background: linear-gradient(90deg, transparent, rgba(167,139,250,0.6), rgba(34,211,238,0.45), transparent);
+        }
+        .kpi-label { font-size: 10.5px; color: var(--sub); text-transform: uppercase; letter-spacing: 0.7px; font-weight: 700; }
+        .kpi-val { font-size: 24px; font-weight: 800; margin-top: 6px; letter-spacing: -0.5px; }
+        .kpi-sub { font-size: 11px; color: var(--sub); margin-top: 4px; }
+
+        /* Panels */
+        .grid-2 {
+            display: grid;
+            grid-template-columns: 1.05fr 1fr;
+            gap: 14px;
+            margin-bottom: 14px;
+        }
+        .panel {
+            background: var(--card);
+            border: 1px solid var(--card-border);
+            border-radius: 18px;
+            padding: 16px 18px;
+            box-shadow: inset 0 1px 0 rgba(255,255,255,0.06);
+        }
+        .panel-head {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 10px;
+            margin-bottom: 14px;
+            flex-wrap: wrap;
+        }
+        .panel-title { font-size: 14px; font-weight: 800; letter-spacing: 0.2px; }
+        .panel-hint { font-size: 11px; color: var(--sub); }
+
+        /* Funnel */
+        .funnel-list { display: flex; flex-direction: column; gap: 9px; }
+        .funnel-row { display: flex; flex-direction: column; gap: 4px; }
+        .funnel-meta { display: flex; justify-content: space-between; align-items: baseline; font-size: 12px; }
+        .funnel-name { font-weight: 600; }
+        .funnel-nums { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--sub); }
+        .funnel-nums strong { color: #fff; font-size: 13px; }
+        .funnel-pct {
+            font-size: 10.5px;
+            padding: 1px 6px;
+            border-radius: 6px;
+            background: rgba(139,92,246,0.16);
+            color: #d8b4fe;
+            font-weight: 700;
+        }
+        .bar-track {
+            width: 100%;
+            height: 8px;
+            border-radius: 999px;
+            background: rgba(255,255,255,0.05);
+            overflow: hidden;
+        }
+        .bar-fill {
+            height: 100%;
+            border-radius: 999px;
+            background: linear-gradient(90deg, #8b5cf6, #22d3ee);
+            transition: width 0.35s ease;
+        }
+
+        /* Daily chart */
+        .daily-chart {
+            display: flex;
+            align-items: flex-end;
+            gap: 8px;
+            height: 190px;
+            padding: 12px 4px 0;
+            overflow-x: auto;
+        }
+        .day-col {
+            flex: 1;
+            min-width: 34px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            height: 100%;
+            justify-content: flex-end;
+            gap: 5px;
+        }
+        .day-bars {
+            width: 100%;
+            display: flex;
+            align-items: flex-end;
+            justify-content: center;
+            gap: 3px;
+            flex: 1;
+        }
+        .dbar {
+            width: 11px;
+            border-radius: 4px 4px 2px 2px;
+            min-height: 3px;
+            transition: height 0.3s ease;
+        }
+        .dbar.active { background: linear-gradient(180deg, #22d3ee, #6366f1); }
+        .dbar.newu { background: linear-gradient(180deg, #34d399, #059669); }
+        .day-val { font-size: 10px; color: var(--sub); font-weight: 700; }
+        .day-lbl { font-size: 10px; color: var(--dim); }
+        .legend { display: flex; gap: 12px; font-size: 11px; color: var(--sub); }
+        .legend span { display: inline-flex; align-items: center; gap: 5px; }
+        .ldot { width: 8px; height: 8px; border-radius: 3px; display: inline-block; }
+
+        /* Tables & Feed */
+        .scroll-box { max-height: 360px; overflow-y: auto; }
+        table { width: 100%; border-collapse: collapse; font-size: 12px; }
+        th {
+            text-align: left;
+            font-size: 10px;
+            text-transform: uppercase;
+            letter-spacing: 0.7px;
+            color: var(--dim);
+            padding: 8px 8px;
+            border-bottom: 1px solid rgba(255,255,255,0.08);
+            position: sticky;
+            top: 0;
+            background: #100b26;
+        }
+        td {
+            padding: 8px 8px;
+            border-bottom: 1px solid rgba(255,255,255,0.04);
+            vertical-align: middle;
+        }
+        tr.clickable { cursor: pointer; transition: background 0.15s; }
+        tr.clickable:hover { background: rgba(139, 92, 246, 0.10); }
+        .badge {
+            display: inline-block;
+            padding: 2px 7px;
+            border-radius: 6px;
+            font-size: 10.5px;
+            font-weight: 700;
+            white-space: nowrap;
+        }
+        .b-start { background: rgba(34,211,238,0.16); color: #67e8f9; }
+        .b-click { background: rgba(139,92,246,0.18); color: #d8b4fe; }
+        .b-open  { background: rgba(99,102,241,0.22); color: #a5b4fc; }
+        .b-sig   { background: rgba(245,158,11,0.18); color: #fcd34d; }
+        .b-reg   { background: rgba(16,185,129,0.18); color: #6ee7b7; }
+        .b-ftd   { background: rgba(16,185,129,0.30); color: #34d399; border: 1px solid rgba(52,211,153,0.4); }
+        .b-dep   { background: rgba(236,72,153,0.22); color: #f9a8d4; }
+        .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 11.5px; }
+        .muted { color: var(--sub); font-size: 11px; }
+        .search-row { display: flex; gap: 8px; align-items: center; }
+        .search-row .input { height: 34px; font-size: 12.5px; width: 220px; }
+        .filter-pill {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            padding: 3px 9px;
+            border-radius: 999px;
+            background: rgba(34,211,238,0.16);
+            color: #67e8f9;
+            font-size: 11px;
+            font-weight: 700;
+            cursor: pointer;
+        }
+
+        @media (max-width: 1024px) {
+            .kpi-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+            .grid-2 { grid-template-columns: 1fr; }
+        }
+        @media (max-width: 600px) {
+            body { padding: 10px; }
+            .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+            .kpi-val { font-size: 20px; }
+            .search-row .input { width: 150px; }
+        }
+    </style>
+</head>
+<body>
+    <!-- Login Screen -->
+    <div id="loginView" class="login-wrap" style="display:none;">
+        <div class="login-card">
+            <div class="login-badge">👑 TRADEAI ADMIN</div>
+            <h1>Вход в админ-панель</h1>
+            <p>Введите админ-ключ (<code>ADMIN_KEY</code> или <code>POSTBACK_SECRET</code>) либо откройте панель командой <code>/admin</code> в Telegram-боте.</p>
+            <input id="adminKeyInput" type="password" class="input" placeholder="Секретный ключ доступа..." autocomplete="current-password">
+            <button id="btnLogin" class="btn" style="width:100%;margin-top:12px;">Войти в панель</button>
+            <div id="loginErr" class="err-msg"></div>
+        </div>
+    </div>
+
+    <!-- Main Dashboard -->
+    <div id="dashView" class="wrap" style="display:none;">
+        <div class="topbar">
+            <div class="brand">
+                <div class="brand-dot"></div>
+                <div>
+                    <div class="brand-title">ValutaBot Analytics</div>
+                    <div class="brand-sub" id="lastUpdated">Загрузка...</div>
+                </div>
+            </div>
+            <div class="controls">
+                <button class="btn btn-ghost period-btn" data-days="1">24ч</button>
+                <button class="btn btn-ghost period-btn active" data-days="7">7д</button>
+                <button class="btn btn-ghost period-btn" data-days="14">14д</button>
+                <button class="btn btn-ghost period-btn" data-days="30">30д</button>
+                <button class="btn btn-ghost" id="btnRefresh">🔄 Обновить</button>
+                <button class="btn btn-ghost" id="btnLogout" style="display:none;">Выйти</button>
+            </div>
+        </div>
+
+        <div class="kpi-grid">
+            <div class="kpi">
+                <div class="kpi-label">Всего в боте</div>
+                <div class="kpi-val" id="kTotalUsers">—</div>
+                <div class="kpi-sub" id="kAllowedUsers">Доступ: —</div>
+            </div>
+            <div class="kpi">
+                <div class="kpi-label">Оборот сегодня</div>
+                <div class="kpi-val" style="color:var(--cyan)" id="kDauToday">—</div>
+                <div class="kpi-sub" id="kReturningToday">Вернулись: —</div>
+            </div>
+            <div class="kpi">
+                <div class="kpi-label">Новые за период</div>
+                <div class="kpi-val" style="color:var(--green)" id="kNewUsers">—</div>
+                <div class="kpi-sub" id="kNewToday">Сегодня: —</div>
+            </div>
+            <div class="kpi">
+                <div class="kpi-label">Активные (период)</div>
+                <div class="kpi-val" id="kActivePeriod">—</div>
+                <div class="kpi-sub" id="kWau">WAU (7д): —</div>
+            </div>
+            <div class="kpi">
+                <div class="kpi-label">Запросы сигналов</div>
+                <div class="kpi-val" style="color:var(--amber)" id="kSignals">—</div>
+                <div class="kpi-sub" id="kEvents">Всего действий: —</div>
+            </div>
+            <div class="kpi">
+                <div class="kpi-label">Реги PO / FTD</div>
+                <div class="kpi-val" style="color:#34d399" id="kRegsFtd">—</div>
+                <div class="kpi-sub" id="kDeposits">Депозиты: $0</div>
+            </div>
+        </div>
+
+        <div class="grid-2">
+            <div class="panel">
+                <div class="panel-head">
+                    <div class="panel-title">Воронка конверсии</div>
+                    <div class="panel-hint">Уникальные юзеры за выбранный период</div>
+                </div>
+                <div id="funnelBox" class="funnel-list"></div>
+            </div>
+            <div class="panel">
+                <div class="panel-head">
+                    <div class="panel-title">Оборот людей по дням</div>
+                    <div class="legend">
+                        <span><i class="ldot" style="background:#22d3ee"></i>Активные (DAU)</span>
+                        <span><i class="ldot" style="background:#34d399"></i>Новые</span>
+                    </div>
+                </div>
+                <div id="dailyChart" class="daily-chart"></div>
+            </div>
+        </div>
+
+        <div class="grid-2">
+            <div class="panel">
+                <div class="panel-head">
+                    <div class="panel-title">Топ кнопок и событий</div>
+                    <div class="panel-hint">Куда чаще всего нажимают</div>
+                </div>
+                <div class="scroll-box">
+                    <table>
+                        <thead>
+                            <tr><th>Тип</th><th>Кнопка / Детали</th><th>Клики</th><th>Юзеры</th></tr>
+                        </thead>
+                        <tbody id="topActionsBody"></tbody>
+                    </table>
+                </div>
+            </div>
+
+            <div class="panel">
+                <div class="panel-head">
+                    <div class="panel-title">Живая лента событий</div>
+                    <div id="eventFilterBox"></div>
+                </div>
+                <div class="scroll-box">
+                    <table>
+                        <thead>
+                            <tr><th>Время</th><th>Юзер</th><th>Событие</th><th>Детали</th></tr>
+                        </thead>
+                        <tbody id="eventsBody"></tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+
+        <div class="panel">
+            <div class="panel-head">
+                <div>
+                    <div class="panel-title">Пользователи (CRM)</div>
+                    <div class="panel-hint">Нажмите на строку, чтобы посмотреть все действия этого человека в ленте выше</div>
+                </div>
+                <div class="search-row">
+                    <input id="userSearchInput" class="input" type="text" placeholder="Поиск: @nick, ID, Pocket ID...">
+                </div>
+            </div>
+            <div class="scroll-box" style="max-height:420px;">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Пользователь</th>
+                            <th>Статус / PO</th>
+                            <th>Сигналы</th>
+                            <th>Клики</th>
+                            <th>Язык / Источник</th>
+                            <th>Последний визит</th>
+                        </tr>
+                    </thead>
+                    <tbody id="usersBody"></tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const tg = window.Telegram && window.Telegram.WebApp ? window.Telegram.WebApp : null;
+        if (tg) { try { tg.ready(); tg.expand(); } catch (_) {} }
+
+        let currentDays = 7;
+        let filterChatId = null;
+        let searchTimer = null;
+
+        function getAdminKey() {
+            return sessionStorage.getItem('vb_admin_key') || '';
+        }
+
+        function buildHeaders() {
+            const h = { 'Accept': 'application/json' };
+            const key = getAdminKey();
+            if (key) h['X-Admin-Key'] = key;
+            if (tg && tg.initData) h['Authorization'] = `tma ${tg.initData}`;
+            return h;
+        }
+
+        function esc(s) {
+            return String(s ?? '').replace(/[&<>"']/g, m => ({
+                '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+            }[m]));
+        }
+
+        function fmtTime(iso) {
+            if (!iso) return '—';
+            const d = new Date(iso);
+            if (isNaN(d.getTime())) return esc(iso);
+            return d.toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+        }
+
+        function eventBadge(type) {
+            const map = {
+                bot_start:      ['b-start', '👋 /start'],
+                bot_click:      ['b-click', '👆 Кнопка'],
+                miniapp_open:   ['b-open',  '📱 MiniApp'],
+                signal_request: ['b-sig',   '📊 Сигнал'],
+                po_register:    ['b-reg',   '📝 Рега PO'],
+                po_ftd:         ['b-ftd',   '💰 FTD'],
+                po_deposit:     ['b-dep',   '💎 Депозит']
+            };
+            const [cls, label] = map[type] || ['b-click', esc(type)];
+            return `<span class="badge ${cls}">${label}</span>`;
+        }
+
+        function userDisplay(chatId, username, firstName) {
+            const name = username ? `@${esc(username)}` : (firstName ? esc(firstName) : `ID ${chatId}`);
+            return `<div><strong>${name}</strong><div class="muted mono">${chatId}</div></div>`;
+        }
+
+        async function apiFetch(url) {
+            const resp = await fetch(url, { headers: buildHeaders(), credentials: 'include' });
+            if (resp.status === 401 || resp.status === 403) {
+                throw new Error('UNAUTHORIZED');
+            }
+            if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+            return await resp.json();
+        }
+
+        function showLogin(msg = '') {
+            document.getElementById('dashView').style.display = 'none';
+            document.getElementById('loginView').style.display = 'flex';
+            document.getElementById('loginErr').textContent = msg;
+        }
+
+        function showDash() {
+            document.getElementById('loginView').style.display = 'none';
+            document.getElementById('dashView').style.display = 'block';
+            document.getElementById('btnLogout').style.display = getAdminKey() ? 'inline-flex' : 'none';
+        }
+
+        async function loadAll() {
+            try {
+                const search = document.getElementById('userSearchInput').value.trim();
+                const [ov, ev, us] = await Promise.all([
+                    apiFetch(`/api/admin/analytics/overview?days=${currentDays}`),
+                    apiFetch(`/api/admin/analytics/events?limit=80${filterChatId ? `&chatId=${filterChatId}` : ''}`),
+                    apiFetch(`/api/admin/analytics/users?limit=100${search ? `&search=${encodeURIComponent(search)}` : ''}`)
+                ]);
+                showDash();
+                renderOverview(ov);
+                renderEvents(ev.events || []);
+                renderUsers(us.users || []);
+                document.getElementById('lastUpdated').textContent = `Обновлено: ${new Date().toLocaleTimeString('ru-RU')}`;
+            } catch (err) {
+                if (err.message === 'UNAUTHORIZED') {
+                    sessionStorage.removeItem('vb_admin_key');
+                    showLogin('Неверный ключ или нет прав администратора');
+                } else {
+                    document.getElementById('lastUpdated').textContent = `Ошибка: ${err.message}`;
+                }
+            }
+        }
+
+        function renderOverview(ov) {
+            const k = ov.kpi || {};
+            document.getElementById('kTotalUsers').textContent = k.totalUsers ?? 0;
+            document.getElementById('kAllowedUsers').textContent = `Доступ: ${k.allowedUsers ?? 0}`;
+            document.getElementById('kDauToday').textContent = k.dauToday ?? 0;
+            document.getElementById('kReturningToday').textContent = `Вернулись: ${k.returningToday ?? 0}`;
+            document.getElementById('kNewUsers').textContent = k.newUsersPeriod ?? 0;
+            document.getElementById('kNewToday').textContent = `Сегодня: ${k.newUsersToday ?? 0}`;
+            document.getElementById('kActivePeriod').textContent = k.activeUsersPeriod ?? 0;
+            document.getElementById('kWau').textContent = `WAU (7д): ${k.wau7d ?? 0}`;
+            document.getElementById('kSignals').textContent = k.signalsPeriod ?? 0;
+            document.getElementById('kEvents').textContent = `Всего действий: ${k.eventsPeriod ?? 0}`;
+            document.getElementById('kRegsFtd').textContent = `${k.totalRegs ?? 0} / ${k.totalFtd ?? 0}`;
+            document.getElementById('kDeposits').textContent = `Депозиты: $${Number(k.totalDepositsUsd || 0).toFixed(2)}`;
+
+            // Funnel
+            const funnel = ov.funnel || [];
+            const maxUsers = Math.max(1, ...funnel.map(f => Number(f.users || 0)));
+            const baseUsers = Number((funnel[0] && funnel[0].users) || maxUsers);
+            document.getElementById('funnelBox').innerHTML = funnel.map((f, idx) => {
+                const u = Number(f.users || 0);
+                const w = Math.max(u > 0 ? 4 : 0, Math.round((u / maxUsers) * 100));
+                const pct = baseUsers > 0 ? Math.round((u / baseUsers) * 100) : 0;
+                return `
+                    <div class="funnel-row">
+                        <div class="funnel-meta">
+                            <span class="funnel-name">${idx + 1}. ${esc(f.label)}</span>
+                            <span class="funnel-nums">
+                                <strong>${u}</strong> юз. · ${f.events} соб.
+                                <span class="funnel-pct">${pct}%</span>
+                            </span>
+                        </div>
+                        <div class="bar-track"><div class="bar-fill" style="width:${w}%"></div></div>
+                    </div>`;
+            }).join('');
+
+            // Daily chart
+            const daily = ov.daily || [];
+            const maxD = Math.max(1, ...daily.map(d => Math.max(d.active_users || 0, d.new_users || 0)));
+            document.getElementById('dailyChart').innerHTML = daily.map(d => {
+                const hA = Math.round(((d.active_users || 0) / maxD) * 125);
+                const hN = Math.round(((d.new_users || 0) / maxD) * 125);
+                const tip = `${d.day}: Активных ${d.active_users}, Новых ${d.new_users}, Сигналов ${d.signals}`;
+                return `
+                    <div class="day-col" title="${esc(tip)}">
+                        <div class="day-val">${d.active_users || 0}</div>
+                        <div class="day-bars">
+                            <div class="dbar active" style="height:${Math.max(3, hA)}px"></div>
+                            <div class="dbar newu" style="height:${Math.max(3, hN)}px"></div>
+                        </div>
+                        <div class="day-lbl">${esc(d.day)}</div>
+                    </div>`;
+            }).join('');
+
+            // Top actions
+            const acts = ov.topActions || [];
+            document.getElementById('topActionsBody').innerHTML = acts.length
+                ? acts.map(a => `
+                    <tr>
+                        <td>${eventBadge(a.event_type)}</td>
+                        <td class="mono">${esc(a.event_meta)}</td>
+                        <td><strong>${a.events}</strong></td>
+                        <td class="muted">${a.unique_users}</td>
+                    </tr>`).join('')
+                : `<tr><td colspan="4" class="muted" style="text-align:center;padding:18px;">Пока нет записанных событий за этот период</td></tr>`;
+        }
+
+        function renderEvents(list) {
+            const box = document.getElementById('eventFilterBox');
+            box.innerHTML = filterChatId
+                ? `<span class="filter-pill" id="clearUserFilter">Фильтр: ID ${filterChatId} ✕</span>`
+                : `<span class="panel-hint">Последние ${list.length}</span>`;
+            const clr = document.getElementById('clearUserFilter');
+            if (clr) clr.onclick = () => { filterChatId = null; loadAll(); };
+
+            document.getElementById('eventsBody').innerHTML = list.length
+                ? list.map(e => `
+                    <tr class="clickable" onclick="selectUserFilter(${e.chat_id})">
+                        <td class="muted mono" style="white-space:nowrap">${fmtTime(e.created_at)}</td>
+                        <td>${userDisplay(e.chat_id, e.username, e.first_name)}</td>
+                        <td>${eventBadge(e.event_type)}</td>
+                        <td class="mono muted">${esc(e.event_meta || '—')}</td>
+                    </tr>`).join('')
+                : `<tr><td colspan="4" class="muted" style="text-align:center;padding:18px;">Событий пока нет</td></tr>`;
+        }
+
+        function renderUsers(list) {
+            document.getElementById('usersBody').innerHTML = list.length
+                ? list.map(u => {
+                    const badges = [];
+                    if (u.is_allowed) badges.push('<span class="badge b-reg">✅ Доступ</span>');
+                    if (u.has_deposited) badges.push(`<span class="badge b-ftd">💰 $${Number(u.deposit_amount || 0).toFixed(0)}</span>`);
+                    else if (u.pocket_id) badges.push(`<span class="badge b-start">PO ${esc(u.pocket_id)}</span>`);
+                    if (!badges.length) badges.push('<span class="muted">Без доступа</span>');
+                    return `
+                        <tr class="clickable" onclick="selectUserFilter(${u.chat_id})">
+                            <td>${userDisplay(u.chat_id, u.username, u.first_name)}</td>
+                            <td>${badges.join(' ')}</td>
+                            <td><strong>${u.total_signals || 0}</strong></td>
+                            <td class="muted">${u.total_events || 0}</td>
+                            <td class="muted">${esc((u.lang || 'ru').toUpperCase())}${u.start_payload ? ` · <span class="mono">${esc(u.start_payload)}</span>` : ''}</td>
+                            <td class="muted mono">${fmtTime(u.last_seen_at || u.created_at)}</td>
+                        </tr>`;
+                }).join('')
+                : `<tr><td colspan="6" class="muted" style="text-align:center;padding:18px;">Пользователи не найдены</td></tr>`;
+        }
+
+        window.selectUserFilter = function(chatId) {
+            filterChatId = (filterChatId === chatId) ? null : chatId;
+            loadAll();
+        };
+
+        document.querySelectorAll('.period-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                document.querySelectorAll('.period-btn').forEach(b => b.classList.remove('active'));
+                btn.classList.add('active');
+                currentDays = Number(btn.dataset.days || 7);
+                loadAll();
+            });
+        });
+
+        document.getElementById('btnRefresh').addEventListener('click', loadAll);
+        document.getElementById('btnLogout').addEventListener('click', () => {
+            sessionStorage.removeItem('vb_admin_key');
+            showLogin();
+        });
+        document.getElementById('userSearchInput').addEventListener('input', () => {
+            clearTimeout(searchTimer);
+            searchTimer = setTimeout(loadAll, 300);
+        });
+        document.getElementById('btnLogin').addEventListener('click', () => {
+            const v = document.getElementById('adminKeyInput').value.trim();
+            if (!v) { document.getElementById('loginErr').textContent = 'Введите ключ'; return; }
+            sessionStorage.setItem('vb_admin_key', v);
+            loadAll();
+        });
+        document.getElementById('adminKeyInput').addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') document.getElementById('btnLogin').click();
+        });
+
+        // Try auto-auth (Telegram WebApp / saved session key) on load
+        loadAll();
+    </script>
+</body>
+</html>
