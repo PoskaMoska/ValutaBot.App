@@ -853,39 +853,56 @@
         .btn-analyze:disabled { opacity: 0.65; transform: none; box-shadow: none; animation: none; cursor: not-allowed; }
         .btn-analyze:disabled::after { animation: none; opacity: 0; }
 
-        /* ─── Results (1-Screen Fit + Signal Strength Visual Hierarchy) ─── */
+        /* ─── Results (Borderless Magical Glass Cards with Inner Glow) ─── */
         .results-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 10px; }
         .results-grid.sig-weak .res-card {
-            opacity: 0.78;
-            border-color: rgba(148, 163, 184, 0.20);
-            box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04), 0 4px 12px rgba(0, 0, 0, 0.22);
+            opacity: 0.80;
+            box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05), 0 6px 18px rgba(0, 0, 0, 0.28);
+        }
+        .results-grid.sig-weak .res-card::after {
+            background: radial-gradient(circle at 50% 108%, rgba(148, 163, 184, 0.16) 0%, transparent 66%);
         }
         .results-grid.sig-strong-buy .res-card {
-            border-color: rgba(16, 185, 129, 0.42);
-            box-shadow: inset 0 1px 0 rgba(16, 185, 129, 0.18), 0 6px 22px rgba(16, 185, 129, 0.16);
+            box-shadow: inset 0 1px 0 rgba(110, 231, 183, 0.20), 0 8px 24px rgba(0, 230, 118, 0.14);
+        }
+        .results-grid.sig-strong-buy .res-card::after {
+            background: radial-gradient(circle at 50% 108%, rgba(0, 230, 118, 0.28) 0%, rgba(16, 185, 129, 0.08) 45%, transparent 72%);
+        }
+        .results-grid.sig-strong-buy .res-card::before {
+            background: linear-gradient(90deg, transparent, rgba(110, 231, 183, 0.72), transparent);
         }
         .results-grid.sig-strong-put .res-card {
-            border-color: rgba(239, 68, 68, 0.42);
-            box-shadow: inset 0 1px 0 rgba(239, 68, 68, 0.18), 0 6px 22px rgba(239, 68, 68, 0.16);
+            box-shadow: inset 0 1px 0 rgba(253, 164, 175, 0.20), 0 8px 24px rgba(255, 23, 68, 0.14);
+        }
+        .results-grid.sig-strong-put .res-card::after {
+            background: radial-gradient(circle at 50% 108%, rgba(255, 23, 68, 0.28) 0%, rgba(225, 29, 72, 0.08) 45%, transparent 72%);
+        }
+        .results-grid.sig-strong-put .res-card::before {
+            background: linear-gradient(90deg, transparent, rgba(253, 164, 175, 0.72), transparent);
         }
         .results-grid.sig-top .res-card {
-            border-color: rgba(250, 204, 21, 0.55);
-            box-shadow: inset 0 1px 0 rgba(250, 204, 21, 0.24), 0 8px 26px rgba(250, 204, 21, 0.18);
+            box-shadow: inset 0 1px 0 rgba(253, 224, 71, 0.28), 0 10px 28px rgba(250, 204, 21, 0.16);
+        }
+        .results-grid.sig-top .res-card::after {
+            background: radial-gradient(circle at 50% 108%, rgba(250, 204, 21, 0.30) 0%, rgba(167, 139, 250, 0.10) 48%, transparent 74%);
+        }
+        .results-grid.sig-top .res-card::before {
+            background: linear-gradient(90deg, transparent, rgba(253, 224, 71, 0.80), transparent);
         }
         .res-card {
-            background: linear-gradient(160deg, rgba(18, 12, 42, 0.80) 0%, rgba(9, 6, 24, 0.86) 100%);
+            background: linear-gradient(168deg, rgba(22, 15, 52, 0.80) 0%, rgba(10, 7, 28, 0.88) 100%);
             backdrop-filter: blur(10px);
             -webkit-backdrop-filter: blur(10px);
-            border: 1px solid rgba(162, 114, 255, 0.18);
+            border: none;
             border-radius: 16px;
-            padding: 10px 6px 8px;
+            padding: 11px 6px 9px;
             text-align: center;
-            min-height: 92px;
+            min-height: 106px;
             display: flex;
             flex-direction: column;
             align-items: center;
-            justify-content: space-between;
-            box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 8px 24px rgba(0, 0, 0, 0.30);
+            justify-content: flex-start;
+            box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 8px 24px rgba(0, 0, 0, 0.34);
             transition: all 0.35s cubic-bezier(0.4, 0, 0.2, 1);
             position: relative;
             overflow: hidden;
@@ -893,15 +910,27 @@
         .res-card::before {
             content: '';
             position: absolute;
-            top: 0; left: 16%; right: 16%;
+            top: 0; left: 18%; right: 18%;
             height: 1px;
-            background: linear-gradient(90deg, transparent, rgba(162, 114, 255, 0.65), rgba(6, 182, 212, 0.45), transparent);
+            background: linear-gradient(90deg, transparent, rgba(167, 139, 250, 0.62), rgba(34, 211, 238, 0.42), transparent);
+            pointer-events: none;
         }
-        .res-card:hover { border-color: rgba(255, 255, 255, 0.15); transform: translateY(-2px); box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.1), 0 8px 24px rgba(0, 0, 0, 0.25); }
-        .res-label { font-size: 10px; color: var(--dim); text-transform: uppercase; letter-spacing: 1px; font-weight: 700; margin-bottom: 4px; }
-        .res-value { font-size: 16px; font-weight: 800; font-family: 'Unbounded', sans-serif; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; margin: 4px 0; text-shadow: 0 2px 4px rgba(0,0,0,0.5); }
-        .res-sub { font-size: 9px; color: var(--dim); font-weight: 600; letter-spacing: 0.3px; min-height: 12px; margin: -2px 0 2px; }
-        .res-chart { margin-top: auto; width: 100%; height: 22px; display: flex; align-items: flex-end; justify-content: center; gap: 2px; }
+        .res-card::after {
+            content: '';
+            position: absolute;
+            inset: 0;
+            background: radial-gradient(circle at 50% 108%, rgba(139, 92, 246, 0.22) 0%, transparent 68%);
+            pointer-events: none;
+            z-index: 0;
+            transition: background 0.4s ease;
+        }
+        .res-card > * { position: relative; z-index: 1; }
+        .res-card:hover { transform: translateY(-2px); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 10px 26px rgba(0, 0, 0, 0.36); }
+        .res-label { font-size: 9.5px; color: var(--dim); text-transform: uppercase; letter-spacing: 0.9px; font-weight: 700; min-height: 14px; margin-bottom: 5px; padding-bottom: 0 !important; }
+        .res-value { font-size: 16px; font-weight: 800; font-family: 'Unbounded', sans-serif; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; margin: 2px 0 3px; text-shadow: 0 2px 10px rgba(0,0,0,0.55); }
+        .res-sub { font-size: 9px; color: var(--dim); font-weight: 600; letter-spacing: 0.3px; min-height: 0; margin: 0 0 2px; }
+        .res-sub:empty { display: none; }
+        .res-chart { margin-top: auto; width: 100%; height: 24px; display: flex; align-items: flex-end; justify-content: center; gap: 2px; }
         .res-chart-bar {
             width: 4px;
             border-radius: 2px 2px 0 0;
@@ -910,14 +939,14 @@
         }
         .res-chart-bar.green { background: var(--green); }
         .res-chart-bar.red { background: var(--red); }
-        /* Expiry candles (Время card): readable candle geometry + direction color */
-        #durChart { height: 40px; align-items: stretch; }
-        .exp-candle { position: relative; flex: 1 1 0; min-width: 6px; max-width: 22px; height: 40px; }
-        .exp-wick { position: absolute; left: 50%; width: 2px; transform: translateX(-50%); border-radius: 1px; opacity: 0.95; }
-        .exp-body { position: absolute; left: 14%; right: 14%; min-width: 4px; border-radius: 2px; }
-        .exp-bull { background: #00e676; box-shadow: 0 0 8px rgba(0,230,118,0.45); }
-        .exp-bear { background: #ff1744; box-shadow: 0 0 8px rgba(255,23,68,0.45); }
-        .exp-neutral { background: var(--accent); box-shadow: 0 0 8px var(--accent-glow); }
+        /* Expiry candles (Время card): luminous gradient candle geometry */
+        #durChart { height: 38px; align-items: stretch; margin-top: auto; }
+        .exp-candle { position: relative; flex: 1 1 0; min-width: 6px; max-width: 22px; height: 38px; }
+        .exp-wick { position: absolute; left: 50%; width: 2px; transform: translateX(-50%); border-radius: 1px; opacity: 0.92; }
+        .exp-body { position: absolute; left: 16%; right: 16%; min-width: 4px; border-radius: 3px; }
+        .exp-bull { background: linear-gradient(180deg, #6ee7b7 0%, #00e676 48%, #059669 100%); box-shadow: 0 0 12px rgba(0,230,118,0.58), inset 0 1px 1px rgba(255,255,255,0.42); }
+        .exp-bear { background: linear-gradient(180deg, #fda4af 0%, #ff1744 48%, #be123c 100%); box-shadow: 0 0 12px rgba(255,23,68,0.58), inset 0 1px 1px rgba(255,255,255,0.38); }
+        .exp-neutral { background: linear-gradient(180deg, #d8b4fe 0%, #8b5cf6 50%, #5b21b6 100%); box-shadow: 0 0 12px rgba(139,92,246,0.52), inset 0 1px 1px rgba(255,255,255,0.35); }
         .exp-candle.forming .exp-body, .exp-candle.forming .exp-wick { animation: expPulse 1.6s ease-in-out infinite; }
         @keyframes expPulse {
             0%, 100% { opacity: 1; }
@@ -1580,9 +1609,74 @@
     touch-action: pan-y;
 }
 
-/* Market Weather stays 4 columns in 1 horizontal row across mobile viewports */
+/* Market Weather — unified seamless magical glass capsule (stays 4 columns in 1 horizontal row) */
+#marketWeatherCard {
+    border: none !important;
+    background: linear-gradient(135deg, rgba(22, 16, 52, 0.76) 0%, rgba(10, 7, 28, 0.86) 100%) !important;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 8px 22px rgba(0, 0, 0, 0.30) !important;
+    border-radius: 16px !important;
+    padding: 8px 6px !important;
+    position: relative;
+    overflow: hidden;
+}
+#marketWeatherCard::before {
+    content: '';
+    position: absolute;
+    top: 0; left: 15%; right: 15%;
+    height: 1px;
+    background: linear-gradient(90deg, transparent, rgba(167, 139, 250, 0.55), rgba(34, 211, 238, 0.45), transparent);
+    pointer-events: none;
+}
 #marketWeatherCard > div {
     grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+    gap: 0 !important;
+}
+#marketWeatherCard > div > div {
+    background: transparent !important;
+    border-radius: 0 !important;
+    position: relative;
+    padding: 4px 5px !important;
+}
+#marketWeatherCard > div > div:not(:last-child)::after {
+    content: '';
+    position: absolute;
+    right: 0;
+    top: 16%;
+    bottom: 16%;
+    width: 1px;
+    background: linear-gradient(180deg, transparent, rgba(167, 139, 250, 0.24), transparent);
+    pointer-events: none;
+}
+
+/* Neural Network Compact Strip — refined borderless glass pill */
+#consensusRadarCard {
+    border: none !important;
+    background: linear-gradient(135deg, rgba(20, 14, 48, 0.74) 0%, rgba(10, 7, 28, 0.86) 100%) !important;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 6px 20px rgba(0, 0, 0, 0.28) !important;
+    border-radius: 14px !important;
+    padding: 8px 12px !important;
+    position: relative;
+    overflow: hidden;
+}
+#consensusRadarCard .news-badge {
+    background: rgba(139, 92, 246, 0.18) !important;
+    color: #e9d5ff !important;
+    border: 1px solid rgba(167, 139, 250, 0.26);
+    border-radius: 8px;
+    padding: 3px 8px !important;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    box-shadow: 0 0 12px rgba(139, 92, 246, 0.18);
+}
+#consensusRadarCard .news-badge::before {
+    content: '';
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    background: #a78bfa;
+    box-shadow: 0 0 8px rgba(167, 139, 250, 0.95);
+    animation: pulse 1.8s infinite;
 }
 #marketWeatherCard #weatherSession,
 #marketWeatherCard #weatherPhase,
