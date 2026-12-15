@@ -32,7 +32,6 @@ export const DICT = {
     ru: {
         welcome_badge: 'TRADEAI ORACLE',
         welcome_html: 'AI-Оракул<br>рынка',
-        welcome_sub: 'Магия точных сигналов',
         menu_lang_label: 'Язык интерфейса',
         btn_add_home: '📲 На главный экран',
         btn_add_home_title: 'Добавить на главный экран',
@@ -71,7 +70,6 @@ export const DICT = {
     uk: {
         welcome_badge: 'TRADEAI ORACLE',
         welcome_html: 'AI-Оракул<br>ринку',
-        welcome_sub: 'Магія точних сигналів',
         menu_lang_label: 'Мова інтерфейсу',
         btn_add_home: '📲 На головний екран',
         btn_add_home_title: 'Додати на головний екран',
@@ -110,7 +108,6 @@ export const DICT = {
     en: {
         welcome_badge: 'TRADEAI ORACLE',
         welcome_html: 'AI Market<br>Oracle',
-        welcome_sub: 'Precision neural signals',
         menu_lang_label: 'Interface language',
         btn_add_home: '📲 Add to Home Screen',
         btn_add_home_title: 'Add to Home Screen',
