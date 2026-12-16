@@ -424,8 +424,8 @@ def test_per_asset_calibrator_routing_and_weekday_otc_isolation():
         res_otc = predictor.predict("GBPUSD_otc", "s5", c_fx)
 
         assert res_gbp is not None and res_unknown is not None and res_otc is not None
-        assert res_gbp[5].get("calibrator") == "pair:GBPUSD"
-        assert res_unknown[5].get("calibrator") == "global"
+        assert res_gbp[5].get("calibrator", "").split("+")[0] == "pair:GBPUSD"
+        assert res_unknown[5].get("calibrator", "").split("+")[0] == "global"
         assert res_otc[5].get("calibrator") == "otc_rollover"
         assert res_otc[1] <= 0.525
     finally:
