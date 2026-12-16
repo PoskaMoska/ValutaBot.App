@@ -30,7 +30,8 @@ namespace ValutaBot.MiniApp.Features.MarketAnalysis.Engines
         double BasketSync5sScore = 0.5,
         double PeerDxyMomentum1mBps = 0.0,
         double PeerDxyMomentum5mBps = 0.0,
-        double BasketDispersion1mBps = 0.0
+        double BasketDispersion1mBps = 0.0,
+        double TriangularDevBps = 0.0
     );
 
     /// <summary>
@@ -170,7 +171,93 @@ namespace ValutaBot.MiniApp.Features.MarketAnalysis.Engines
                 ValutaBot.MiniApp.PriceFeed.UsePocketOption && ValutaBot.MiniApp.PocketOptionWebSocketStream.LastBrokerTickUtc != DateTime.MinValue
                     ? ValutaBot.MiniApp.PocketOptionWebSocketStream.GetBrokerTimeUtc()
                     : DateTime.UtcNow);
-            return ComputeMetricsFromSnapshots(refNow, snapshots, excludeAsset);
+            var metrics = ComputeMetricsFromSnapshots(refNow, snapshots, excludeAsset);
+            if (!string.IsNullOrWhiteSpace(excludeAsset))
+            {
+                double triDev = ComputeTriangularCrossDevBps(excludeAsset, refNow);
+                if (Math.Abs(triDev) > 1e-6)
+                {
+                    metrics = metrics with { TriangularDevBps = triDev };
+                }
+            }
+            return metrics;
+        }
+
+        /// <summary>
+        /// Computes real-time Triangular Cross Parity discrepancy (in bps, demeaned by rolling 5-min median)
+        /// for EURJPY, GBPJPY, AUDJPY, and EURGBP against their two liquid USD legs.
+        /// Positive value = cross is overpriced relative to synthetic legs (expect mean-reversion PUT).
+        /// Negative value = cross is underpriced relative to synthetic legs (expect mean-reversion BUY).
+        /// </summary>
+        public static double ComputeTriangularCrossDevBps(string asset, DateTime refNow)
+        {
+            string clean = ValutaBot.MiniApp.PriceFeed.BaseAsset(asset);
+            string legA, legB;
+            bool divide;
+            if (string.Equals(clean, "EURJPY", StringComparison.OrdinalIgnoreCase)) { legA = "EURUSD"; legB = "USDJPY"; divide = false; }
+            else if (string.Equals(clean, "GBPJPY", StringComparison.OrdinalIgnoreCase)) { legA = "GBPUSD"; legB = "USDJPY"; divide = false; }
+            else if (string.Equals(clean, "AUDJPY", StringComparison.OrdinalIgnoreCase)) { legA = "AUDUSD"; legB = "USDJPY"; divide = false; }
+            else if (string.Equals(clean, "EURGBP", StringComparison.OrdinalIgnoreCase)) { legA = "EURUSD"; legB = "GBPUSD"; divide = true; }
+            else return 0.0;
+
+            (DateTime time, double price)[]? crossArr = null, aArr = null, bArr = null;
+            lock (_basketLock)
+            {
+                if (_priceHistory.TryGetValue(clean, out var qC) && qC.Count >= 10) crossArr = qC.ToArray();
+                if (_priceHistory.TryGetValue(legA, out var qA) && qA.Count >= 10) aArr = qA.ToArray();
+                if (_priceHistory.TryGetValue(legB, out var qB) && qB.Count >= 10) bArr = qB.ToArray();
+            }
+            if (crossArr == null || aArr == null || bArr == null) return 0.0;
+
+            static bool TryPriceAt((DateTime time, double price)[] arr, DateTime t, double maxStaleSec, out double price)
+            {
+                price = 0.0;
+                int lo = 0, hi = arr.Length - 1, best = -1;
+                while (lo <= hi)
+                {
+                    int mid = (lo + hi) >> 1;
+                    if (arr[mid].time <= t) { best = mid; lo = mid + 1; }
+                    else hi = mid - 1;
+                }
+                if (best < 0 || arr[best].price <= 0) return false;
+                if ((t - arr[best].time).TotalSeconds > maxStaleSec) return false;
+                price = arr[best].price;
+                return true;
+            }
+
+            if (!TryPriceAt(crossArr, refNow, 12.0, out double pCross)
+                || !TryPriceAt(aArr, refNow, 12.0, out double pA)
+                || !TryPriceAt(bArr, refNow, 12.0, out double pB))
+                return 0.0;
+
+            double synthNow = divide ? (pA / pB) : (pA * pB);
+            if (synthNow <= 0 || !double.IsFinite(synthNow)) return 0.0;
+            double discNow = Math.Log(pCross / synthNow) * 10000.0;
+
+            // Sample rolling 5-minute baseline (every 5 seconds, up to 60 points) to remove broker markup bias
+            var samples = new List<double>(60);
+            for (int sec = 5; sec <= 300; sec += 5)
+            {
+                DateTime ts = refNow.AddSeconds(-sec);
+                if (TryPriceAt(crossArr, ts, 15.0, out double cS)
+                    && TryPriceAt(aArr, ts, 15.0, out double aS)
+                    && TryPriceAt(bArr, ts, 15.0, out double bS))
+                {
+                    double sS = divide ? (aS / bS) : (aS * bS);
+                    if (sS > 0 && double.IsFinite(sS))
+                        samples.Add(Math.Log(cS / sS) * 10000.0);
+                }
+            }
+            if (samples.Count < 12) return 0.0;
+
+            samples.Sort();
+            double median = (samples.Count % 2 == 1)
+                ? samples[samples.Count / 2]
+                : 0.5 * (samples[samples.Count / 2 - 1] + samples[samples.Count / 2]);
+
+            double dev = discNow - median;
+            if (!double.IsFinite(dev)) return 0.0;
+            return Math.Round(Math.Clamp(dev, -15.0, 15.0), 3);
         }
 
         internal static DollarBasketMetrics ComputeMetricsFromSnapshots(

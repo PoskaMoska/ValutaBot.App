@@ -542,12 +542,25 @@ namespace ValutaBot.MiniApp
                     }
                     else
                     {
-                        if (tick.Price > agg.High) agg.High = tick.Price;
-                        if (tick.Price < agg.Low) agg.Low = tick.Price;
-                        agg.Close = tick.Price;
-                        agg.Volume++;
-                        agg.CrowdSentiment = tick.CrowdSentiment;
-                        agg.IsOtc = tick.IsOtc;
+                        if (agg.IsOtc != tick.IsOtc)
+                        {
+                            // Never mix live FX and OTC prices inside the same candle across rollover switches
+                            agg.Open = tick.Price;
+                            agg.High = tick.Price;
+                            agg.Low = tick.Price;
+                            agg.Close = tick.Price;
+                            agg.Volume = 1;
+                            agg.CrowdSentiment = tick.CrowdSentiment;
+                            agg.IsOtc = tick.IsOtc;
+                        }
+                        else
+                        {
+                            if (tick.Price > agg.High) agg.High = tick.Price;
+                            if (tick.Price < agg.Low) agg.Low = tick.Price;
+                            agg.Close = tick.Price;
+                            agg.Volume++;
+                            agg.CrowdSentiment = tick.CrowdSentiment;
+                        }
                     }
                 }
 
@@ -565,10 +578,11 @@ namespace ValutaBot.MiniApp
                     INSERT INTO subminute_candles (asset, interval, open_time, open_price, high_price, low_price, close_price, volume, crowd_sentiment, is_otc)
                     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
                     ON CONFLICT (asset, interval, open_time) DO UPDATE SET
-                        high_price      = GREATEST(subminute_candles.high_price,  EXCLUDED.high_price),
-                        low_price       = LEAST(subminute_candles.low_price,      EXCLUDED.low_price),
+                        open_price      = CASE WHEN subminute_candles.is_otc = EXCLUDED.is_otc THEN subminute_candles.open_price ELSE EXCLUDED.open_price END,
+                        high_price      = CASE WHEN subminute_candles.is_otc = EXCLUDED.is_otc THEN GREATEST(subminute_candles.high_price, EXCLUDED.high_price) ELSE EXCLUDED.high_price END,
+                        low_price       = CASE WHEN subminute_candles.is_otc = EXCLUDED.is_otc THEN LEAST(subminute_candles.low_price, EXCLUDED.low_price) ELSE EXCLUDED.low_price END,
                         close_price     = EXCLUDED.close_price,
-                        volume          = subminute_candles.volume + EXCLUDED.volume,
+                        volume          = CASE WHEN subminute_candles.is_otc = EXCLUDED.is_otc THEN subminute_candles.volume + EXCLUDED.volume ELSE EXCLUDED.volume END,
                         crowd_sentiment = EXCLUDED.crowd_sentiment,
                         is_otc          = EXCLUDED.is_otc;";
                 // Long-retention OTC s5 archive (weekend archive + parallel weekday *_OTC research stream)

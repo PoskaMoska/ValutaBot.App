@@ -739,6 +739,14 @@ export async function executeAnalysis() {
                 resultsGrid.classList.add('sig-weak');
             }
         }
+        const weakHint = document.getElementById('weakSignalHint');
+        if (weakHint) {
+            const isWeak = !(displayProbNum >= 60 && (normDir === 'BUY' || normDir === 'PUT'));
+            weakHint.style.display = isWeak ? 'flex' : 'none';
+            if (isWeak) {
+                weakHint.innerText = _tr('weak_signal_skip', '⚠️ Слабый сигнал — лучше пропустить');
+            }
+        }
 
         // Measured fact vs model score
         const factEl = document.getElementById('resProbFact');

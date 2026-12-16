@@ -257,13 +257,28 @@ namespace ValutaBot.App.MiniApp.Data.Repositories
                             '1 day'::interval
                         ) AS d
                     ),
-                    ev AS (
+                    ev_combined AS (
                         SELECT date_trunc('day', created_at AT TIME ZONE 'UTC') AS d,
-                               COUNT(DISTINCT chat_id)::bigint AS active_users,
-                               COUNT(*)::bigint AS events,
-                               COUNT(*) FILTER (WHERE event_type = 'signal_request')::bigint AS signals
+                               chat_id,
+                               1 AS is_ev,
+                               CASE WHEN event_type = 'signal_request' THEN 1 ELSE 0 END AS is_sig
                         FROM user_events
                         WHERE created_at >= date_trunc('day', NOW() AT TIME ZONE 'UTC') - (@chartDays || ' days')::interval
+                        UNION ALL
+                        SELECT date_trunc('day', created_at AT TIME ZONE 'UTC') AS d,
+                               chat_id,
+                               1 AS is_ev,
+                               1 AS is_sig
+                        FROM user_signal_history
+                        WHERE created_at >= date_trunc('day', NOW() AT TIME ZONE 'UTC') - (@chartDays || ' days')::interval
+                          AND created_at < COALESCE((SELECT MIN(created_at) FROM user_events), NOW())
+                    ),
+                    ev AS (
+                        SELECT d,
+                               COUNT(DISTINCT chat_id)::bigint AS active_users,
+                               COUNT(*)::bigint AS events,
+                               SUM(is_sig)::bigint AS signals
+                        FROM ev_combined
                         GROUP BY 1
                     ),
                     nu AS (
