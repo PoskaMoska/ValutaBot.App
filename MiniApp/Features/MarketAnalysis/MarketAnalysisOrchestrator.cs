@@ -1434,6 +1434,49 @@ public class MarketAnalysisOrchestrator(
                 }
             }
             var subsec = sensors.SubsecMetrics;
+
+            // Physical flow sensors: Kaufman Efficiency Ratio (12 bars) + local Hurst proxy (lag-1 return autocorrelation, 20 bars)
+            double kaufmanEr = 0.5;
+            double hurstAc1 = 0.0;
+            if (prep.ClosedCandles is { Length: >= 14 } cc)
+            {
+                int n = cc.Length;
+                int erWin = Math.Min(12, n - 1);
+                double netDisp = Math.Abs(cc[n - 1].Close - cc[n - 1 - erWin].Close);
+                double pathSum = 0.0;
+                for (int i = n - erWin; i < n; i++)
+                    pathSum += Math.Abs(cc[i].Close - cc[i - 1].Close);
+                kaufmanEr = pathSum > 1e-12 ? Math.Round(Math.Clamp(netDisp / pathSum, 0.0, 1.0), 4) : 0.0;
+
+                int acWin = Math.Min(20, n - 1);
+                if (acWin >= 6)
+                {
+                    var rets = new double[acWin];
+                    int validRets = 0;
+                    for (int i = 0; i < acWin; i++)
+                    {
+                        double p0 = cc[n - acWin - 1 + i].Close;
+                        double p1 = cc[n - acWin + i].Close;
+                        if (p0 > 0 && p1 > 0) rets[validRets++] = Math.Log(p1 / p0);
+                    }
+                    if (validRets >= 6)
+                    {
+                        double mean = 0.0;
+                        for (int i = 0; i < validRets; i++) mean += rets[i];
+                        mean /= validRets;
+                        double num = 0.0, den = 0.0;
+                        for (int i = 0; i < validRets; i++)
+                        {
+                            double d0 = rets[i] - mean;
+                            den += d0 * d0;
+                            if (i > 0) num += d0 * (rets[i - 1] - mean);
+                        }
+                        if (den > 1e-18)
+                            hurstAc1 = Math.Round(Math.Clamp(num / den, -1.0, 1.0), 4);
+                    }
+                }
+            }
+
             var telemetry = new
             {
                 raw_uncapped_prob = ml.Prediction.RawUncappedProb is double r && double.IsFinite(r) ? Math.Round(r, 4) : (double?)null,
@@ -1456,6 +1499,8 @@ public class MarketAnalysisOrchestrator(
                 subsec_ret_5s_bps = subsec.Ret5sBps,
                 subsec_purity_5s = subsec.DirPurity5s,
                 subsec_last_tick_age_ms = subsec.LastTickAgeMs,
+                kaufman_er = kaufmanEr,
+                hurst_ac1 = hurstAc1,
                 dxy_5s = S(sensors.DxyMetrics.DxyMomentum5sBps),
                 triangular_dev_bps = S(sensors.DxyMetrics.TriangularDevBps),
                 dxy_15s = S(sensors.DxyMetrics.DxyMomentum15sBps),

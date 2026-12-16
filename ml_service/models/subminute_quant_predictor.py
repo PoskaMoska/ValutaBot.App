@@ -1934,6 +1934,33 @@ class SubminuteQuantPredictor:
                         cal_conf = 0.50 + 0.35 * (cal_conf - 0.50)
                         calibrator_scope = f"{calibrator_scope}+jpy_cross_shrink"
 
+                # Leak Guards (3-day forensic audit on 18,673 leader signals >=60%):
+                # 1) BUY into channel ceiling (ppos >= 0.85) dropped to 50.00% (-17.59pp);
+                #    PUT into channel floor (ppos <= 0.15) dropped to 61.86% (-5.73pp).
+                # 2) Ensemble disagreement (expert_agreement < 1.0) dropped to 59.79% (-7.81pp).
+                ppos_raw = None
+                if isinstance(macro_context, dict):
+                    ppos_raw = macro_context.get("PricePositionPct")
+                    if ppos_raw is None:
+                        ppos_raw = macro_context.get("price_position_pct")
+                try:
+                    ppos_val = float(ppos_raw) if ppos_raw is not None else 0.5
+                    if not math.isfinite(ppos_val):
+                        ppos_val = 0.5
+                except (TypeError, ValueError):
+                    ppos_val = 0.5
+
+                if is_buy and ppos_val >= 0.85:
+                    cal_conf = min(cal_conf, 0.56)
+                    calibrator_scope = f"{calibrator_scope}+ceil_buy_guard"
+                elif (not is_buy) and ppos_val <= 0.15:
+                    cal_conf = 0.50 + 0.72 * (cal_conf - 0.50)
+                    calibrator_scope = f"{calibrator_scope}+floor_put_guard"
+
+                if expert_agreement < 0.99:
+                    cal_conf = 0.50 + 0.65 * (cal_conf - 0.50)
+                    calibrator_scope = f"{calibrator_scope}+exp_split_guard"
+
             if is_buy:
                 direction = "BUY"
                 signed_raw = cal_conf
