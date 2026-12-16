@@ -220,6 +220,24 @@ namespace ValutaBot.App.MiniApp.Data.Repositories
                       AND CASE WHEN u.created_at ~ '^\d{4}-\d{2}-\d{2}' THEN u.created_at::timestamptz ELSE NULL END < @todayUtc",
                     new { todayUtc }, commandTimeout: 8);
 
+                var returningReasons = (await conn.QueryAsync<(string event_type, string event_meta, long users)>(@"
+                    WITH first_ev AS (
+                        SELECT DISTINCT ON (e.chat_id)
+                               e.chat_id, e.event_type, COALESCE(NULLIF(e.event_meta, ''), '') AS event_meta
+                        FROM user_events e
+                        JOIN all_users u ON u.chat_id = e.chat_id
+                        WHERE e.created_at >= @todayUtc
+                          AND CASE WHEN u.created_at ~ '^\d{4}-\d{2}-\d{2}' THEN u.created_at::timestamptz ELSE NULL END < @todayUtc
+                        ORDER BY e.chat_id, e.created_at ASC
+                    )
+                    SELECT event_type, event_meta, COUNT(*)::bigint AS users
+                    FROM first_ev
+                    GROUP BY event_type, event_meta
+                    ORDER BY users DESC
+                    LIMIT 6", new { todayUtc }, commandTimeout: 8))
+                    .Select(r => new { event_type = r.event_type, event_meta = r.event_meta, users = r.users })
+                    .ToList();
+
                 long eventsPeriod = await conn.ExecuteScalarAsync<long>(
                     "SELECT COUNT(*) FROM user_events WHERE created_at >= @sinceUtc",
                     new { sinceUtc }, commandTimeout: 8);
@@ -333,7 +351,8 @@ namespace ValutaBot.App.MiniApp.Data.Repositories
                     },
                     funnel,
                     daily,
-                    topActions
+                    topActions,
+                    returningReasons
                 };
             });
         }
