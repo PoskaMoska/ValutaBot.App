@@ -41,6 +41,8 @@ public static partial class MiniAppController
 
     #region Domain Group 1: Core & Health Endpoints
 
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<long, DateTime> _lastMiniAppOpenTrackedUtc = new();
+
     private static void RegisterCoreAndHealthRoutes(WebApplication app)
     {
         app.MapGet("/", async (HttpContext context) =>
@@ -92,8 +94,15 @@ public static partial class MiniAppController
                 : "ru";
             if (auth.UserId > 0)
             {
-                _ = ValutaBot.App.MiniApp.Data.Repositories.UserEventRepository.TrackEventAsync(
-                    auth.UserId, "miniapp_open", userLang);
+                DateTime nowUtc = DateTime.UtcNow;
+                bool shouldTrackOpen = !_lastMiniAppOpenTrackedUtc.TryGetValue(auth.UserId, out var prevTracked)
+                    || (nowUtc - prevTracked).TotalMinutes >= 10.0;
+                if (shouldTrackOpen)
+                {
+                    _lastMiniAppOpenTrackedUtc[auth.UserId] = nowUtc;
+                    _ = ValutaBot.App.MiniApp.Data.Repositories.UserEventRepository.TrackEventAsync(
+                        auth.UserId, "miniapp_open", userLang);
+                }
             }
             return Results.Json(new
             {

@@ -267,56 +267,98 @@ namespace ValutaBot.App.MiniApp.Data.Repositories
                 };
 
                 int chartDays = Math.Min(days, 30);
-                var daily = (await conn.QueryAsync<DailyTurnoverPoint>(@"
-                    WITH days AS (
-                        SELECT generate_series(
-                            date_trunc('day', NOW() AT TIME ZONE 'UTC') - ((@chartDays - 1) || ' days')::interval,
-                            date_trunc('day', NOW() AT TIME ZONE 'UTC'),
-                            '1 day'::interval
-                        ) AS d
-                    ),
-                    ev_combined AS (
-                        SELECT date_trunc('day', created_at AT TIME ZONE 'UTC') AS d,
-                               chat_id,
-                               1 AS is_ev,
-                               CASE WHEN event_type = 'signal_request' THEN 1 ELSE 0 END AS is_sig
-                        FROM user_events
-                        WHERE created_at >= date_trunc('day', NOW() AT TIME ZONE 'UTC') - (@chartDays || ' days')::interval
-                        UNION ALL
-                        SELECT date_trunc('day', created_at AT TIME ZONE 'UTC') AS d,
-                               chat_id,
-                               1 AS is_ev,
-                               1 AS is_sig
-                        FROM user_signal_history
-                        WHERE created_at >= date_trunc('day', NOW() AT TIME ZONE 'UTC') - (@chartDays || ' days')::interval
-                          AND created_at < COALESCE((SELECT MIN(created_at) FROM user_events), NOW())
-                    ),
-                    ev AS (
-                        SELECT d,
-                               COUNT(DISTINCT chat_id)::bigint AS active_users,
-                               COUNT(*)::bigint AS events,
-                               SUM(is_sig)::bigint AS signals
-                        FROM ev_combined
-                        GROUP BY 1
-                    ),
-                    nu AS (
-                        SELECT date_trunc('day', (created_at::timestamptz) AT TIME ZONE 'UTC') AS d,
-                               COUNT(*)::bigint AS new_users
-                        FROM all_users
-                        WHERE created_at ~ '^\d{4}-\d{2}-\d{2}'
-                          AND created_at::timestamptz >= date_trunc('day', NOW() AT TIME ZONE 'UTC') - (@chartDays || ' days')::interval
-                        GROUP BY 1
-                    )
-                    SELECT
-                        to_char(days.d, 'DD.MM') AS day,
-                        COALESCE(ev.active_users, 0)::bigint AS active_users,
-                        COALESCE(nu.new_users, 0)::bigint AS new_users,
-                        COALESCE(ev.events, 0)::bigint AS events,
-                        COALESCE(ev.signals, 0)::bigint AS signals
-                    FROM days
-                    LEFT JOIN ev ON ev.d = days.d
-                    LEFT JOIN nu ON nu.d = days.d
-                    ORDER BY days.d ASC", new { chartDays }, commandTimeout: 10)).ToList();
+                List<DailyTurnoverPoint> daily;
+                if (days == 1)
+                {
+                    daily = (await conn.QueryAsync<DailyTurnoverPoint>(@"
+                        WITH hrs AS (
+                            SELECT generate_series(
+                                date_trunc('hour', NOW() AT TIME ZONE 'UTC') - interval '23 hours',
+                                date_trunc('hour', NOW() AT TIME ZONE 'UTC'),
+                                '1 hour'::interval
+                            ) AS h
+                        ),
+                        ev AS (
+                            SELECT date_trunc('hour', created_at AT TIME ZONE 'UTC') AS h,
+                                   COUNT(DISTINCT chat_id)::bigint AS active_users,
+                                   COUNT(*)::bigint AS events,
+                                   COUNT(*) FILTER (WHERE event_type = 'signal_request')::bigint AS signals
+                            FROM user_events
+                            WHERE created_at >= date_trunc('hour', NOW() AT TIME ZONE 'UTC') - interval '23 hours'
+                            GROUP BY 1
+                        ),
+                        nu AS (
+                            SELECT date_trunc('hour', (created_at::timestamptz) AT TIME ZONE 'UTC') AS h,
+                                   COUNT(*)::bigint AS new_users
+                            FROM all_users
+                            WHERE created_at ~ '^\d{4}-\d{2}-\d{2}'
+                              AND created_at::timestamptz >= date_trunc('hour', NOW() AT TIME ZONE 'UTC') - interval '23 hours'
+                            GROUP BY 1
+                        )
+                        SELECT
+                            to_char(hrs.h, 'HH24:00') AS day,
+                            COALESCE(ev.active_users, 0)::bigint AS active_users,
+                            COALESCE(nu.new_users, 0)::bigint AS new_users,
+                            COALESCE(ev.events, 0)::bigint AS events,
+                            COALESCE(ev.signals, 0)::bigint AS signals
+                        FROM hrs
+                        LEFT JOIN ev ON ev.h = hrs.h
+                        LEFT JOIN nu ON nu.h = hrs.h
+                        ORDER BY hrs.h ASC", commandTimeout: 10)).ToList();
+                }
+                else
+                {
+                    daily = (await conn.QueryAsync<DailyTurnoverPoint>(@"
+                        WITH days AS (
+                            SELECT generate_series(
+                                date_trunc('day', NOW() AT TIME ZONE 'UTC') - ((@chartDays - 1) || ' days')::interval,
+                                date_trunc('day', NOW() AT TIME ZONE 'UTC'),
+                                '1 day'::interval
+                            ) AS d
+                        ),
+                        ev_combined AS (
+                            SELECT date_trunc('day', created_at AT TIME ZONE 'UTC') AS d,
+                                   chat_id,
+                                   1 AS is_ev,
+                                   CASE WHEN event_type = 'signal_request' THEN 1 ELSE 0 END AS is_sig
+                            FROM user_events
+                            WHERE created_at >= date_trunc('day', NOW() AT TIME ZONE 'UTC') - (@chartDays || ' days')::interval
+                            UNION ALL
+                            SELECT date_trunc('day', created_at AT TIME ZONE 'UTC') AS d,
+                                   chat_id,
+                                   1 AS is_ev,
+                                   1 AS is_sig
+                            FROM user_signal_history
+                            WHERE created_at >= date_trunc('day', NOW() AT TIME ZONE 'UTC') - (@chartDays || ' days')::interval
+                              AND created_at < COALESCE((SELECT MIN(created_at) FROM user_events), NOW())
+                        ),
+                        ev AS (
+                            SELECT d,
+                                   COUNT(DISTINCT chat_id)::bigint AS active_users,
+                                   COUNT(*)::bigint AS events,
+                                   SUM(is_sig)::bigint AS signals
+                            FROM ev_combined
+                            GROUP BY 1
+                        ),
+                        nu AS (
+                            SELECT date_trunc('day', (created_at::timestamptz) AT TIME ZONE 'UTC') AS d,
+                                   COUNT(*)::bigint AS new_users
+                            FROM all_users
+                            WHERE created_at ~ '^\d{4}-\d{2}-\d{2}'
+                              AND created_at::timestamptz >= date_trunc('day', NOW() AT TIME ZONE 'UTC') - (@chartDays || ' days')::interval
+                            GROUP BY 1
+                        )
+                        SELECT
+                            to_char(days.d, 'DD.MM') AS day,
+                            COALESCE(ev.active_users, 0)::bigint AS active_users,
+                            COALESCE(nu.new_users, 0)::bigint AS new_users,
+                            COALESCE(ev.events, 0)::bigint AS events,
+                            COALESCE(ev.signals, 0)::bigint AS signals
+                        FROM days
+                        LEFT JOIN ev ON ev.d = days.d
+                        LEFT JOIN nu ON nu.d = days.d
+                        ORDER BY days.d ASC", new { chartDays }, commandTimeout: 10)).ToList();
+                }
 
                 var topActions = (await conn.QueryAsync<TopActionRow>(@"
                     SELECT event_type,
