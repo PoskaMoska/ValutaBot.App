@@ -952,9 +952,14 @@
 
             const ctx = canvas.getContext('2d');
             const areaGrad = ctx.createLinearGradient(0, 0, 0, 210);
-            areaGrad.addColorStop(0, 'rgba(34, 211, 238, 0.30)');
-            areaGrad.addColorStop(0.65, 'rgba(139, 92, 246, 0.08)');
+            areaGrad.addColorStop(0, 'rgba(34, 211, 238, 0.36)');
+            areaGrad.addColorStop(0.55, 'rgba(139, 92, 246, 0.14)');
             areaGrad.addColorStop(1, 'rgba(139, 92, 246, 0.0)');
+
+            const lineGrad = ctx.createLinearGradient(0, 0, canvas.parentElement.clientWidth || 600, 0);
+            lineGrad.addColorStop(0, '#a78bfa');
+            lineGrad.addColorStop(0.5, '#6366f1');
+            lineGrad.addColorStop(1, '#22d3ee');
 
             if (dailyChartInstance) {
                 dailyChartInstance.destroy();
@@ -970,16 +975,18 @@
                             type: 'line',
                             label: 'Активные',
                             data: activeVals,
-                            borderColor: '#22d3ee',
+                            borderColor: lineGrad,
                             backgroundColor: areaGrad,
-                            borderWidth: 2.2,
+                            borderWidth: 2.5,
                             fill: true,
-                            tension: 0.42,
-                            pointRadius: activeVals.length > 16 ? 2 : 3.2,
+                            cubicInterpolationMode: 'monotone',
+                            tension: 0.38,
+                            pointRadius: 0,
+                            pointHitRadius: 14,
                             pointHoverRadius: 5,
-                            pointBackgroundColor: '#22d3ee',
-                            pointBorderColor: '#0c0820',
-                            pointBorderWidth: 1.5,
+                            pointHoverBackgroundColor: '#22d3ee',
+                            pointHoverBorderColor: '#ffffff',
+                            pointHoverBorderWidth: 2,
                             order: 1
                         },
                         {
@@ -989,7 +996,7 @@
                             backgroundColor: 'rgba(52, 211, 153, 0.72)',
                             hoverBackgroundColor: '#34d399',
                             borderRadius: 5,
-                            maxBarThickness: 18,
+                            maxBarThickness: 16,
                             order: 2
                         }
                     ]
