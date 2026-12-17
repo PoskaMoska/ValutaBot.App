@@ -149,6 +149,17 @@ namespace ValutaBot.App.MiniApp.Data.Repositories
             public DateTime created_at { get; set; }
         }
 
+        public sealed class TrafficSourceRow
+        {
+            public string source { get; set; } = "";
+            public long users { get; set; }
+            public long allowed { get; set; }
+            public long signals { get; set; }
+            public long regs { get; set; }
+            public long ftd { get; set; }
+            public double deposits_usd { get; set; }
+        }
+
         public sealed class AdminUserRow
         {
             public long chat_id { get; set; }
@@ -371,6 +382,38 @@ namespace ValutaBot.App.MiniApp.Data.Repositories
                     ORDER BY events DESC
                     LIMIT 14", new { sinceUtc }, commandTimeout: 8)).ToList();
 
+                var sources = (await conn.QueryAsync<TrafficSourceRow>(@"
+                    WITH reg_u AS (
+                        SELECT chat_id,
+                               BOOL_OR(has_registered) AS has_reg,
+                               BOOL_OR(has_deposited) AS has_ftd,
+                               COALESCE(SUM(deposit_amount), 0)::double precision AS dep_usd
+                        FROM registrations
+                        WHERE chat_id > 0
+                        GROUP BY chat_id
+                    ),
+                    sig_u AS (
+                        SELECT chat_id, COUNT(*)::bigint AS sigs
+                        FROM user_events
+                        WHERE event_type = 'signal_request'
+                        GROUP BY chat_id
+                    )
+                    SELECT
+                        COALESCE(NULLIF(LOWER(TRIM(u.start_payload)), ''), 'direct') AS source,
+                        COUNT(*)::bigint AS users,
+                        COUNT(a.chat_id)::bigint AS allowed,
+                        COALESCE(SUM(s.sigs), 0)::bigint AS signals,
+                        COUNT(*) FILTER (WHERE COALESCE(r.has_reg, FALSE))::bigint AS regs,
+                        COUNT(*) FILTER (WHERE COALESCE(r.has_ftd, FALSE))::bigint AS ftd,
+                        ROUND(COALESCE(SUM(r.dep_usd), 0)::numeric, 2)::double precision AS deposits_usd
+                    FROM all_users u
+                    LEFT JOIN allowed_users a ON a.chat_id = u.chat_id
+                    LEFT JOIN reg_u r ON r.chat_id = u.chat_id
+                    LEFT JOIN sig_u s ON s.chat_id = u.chat_id
+                    GROUP BY 1
+                    ORDER BY ftd DESC, regs DESC, users DESC
+                    LIMIT 25", commandTimeout: 10)).ToList();
+
                 return (object)new
                 {
                     days,
@@ -394,7 +437,8 @@ namespace ValutaBot.App.MiniApp.Data.Repositories
                     funnel,
                     daily,
                     topActions,
-                    returningReasons
+                    returningReasons,
+                    sources
                 };
             });
         }

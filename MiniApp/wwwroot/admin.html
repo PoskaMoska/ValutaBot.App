@@ -402,6 +402,22 @@
         .t-cyan   { background: rgba(34, 211, 238, 0.15); color: #67e8f9; }
         .t-green  { background: rgba(52, 211, 153, 0.16); color: #6ee7b7; }
         .t-amber  { background: rgba(251, 191, 36, 0.16); color: #fcd34d; }
+        .access-btn {
+            border: none;
+            border-radius: 7px;
+            padding: 4px 10px;
+            font-size: 11px;
+            font-weight: 600;
+            cursor: pointer;
+            white-space: nowrap;
+            transition: opacity 0.15s, transform 0.12s;
+        }
+        .access-btn:active { transform: scale(0.95); }
+        .access-btn:disabled { opacity: 0.45; cursor: wait; }
+        .access-btn.grant { background: rgba(52, 211, 153, 0.18); color: #6ee7b7; }
+        .access-btn.grant:hover { background: rgba(52, 211, 153, 0.28); }
+        .access-btn.revoke { background: rgba(251, 113, 133, 0.16); color: #fda4af; }
+        .access-btn.revoke:hover { background: rgba(251, 113, 133, 0.26); }
 
         .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 11px; }
         .muted { color: var(--sub); font-size: 11px; }
@@ -593,6 +609,32 @@
             </div>
         </div>
 
+        <div class="panel" style="margin-bottom:12px;">
+            <div class="panel-head">
+                <div class="panel-title-wrap">
+                    <div class="panel-title">Источники трафика (UTM / Рефералки)</div>
+                    <button type="button" class="info-btn" data-tip="traffic_sources" aria-label="Справка">i</button>
+                </div>
+                <div class="panel-hint">?start=tiktok · ?start=insta · ?start=ref</div>
+            </div>
+            <div class="scroll-box" style="max-height:260px;">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Источник</th>
+                            <th>Юзеры</th>
+                            <th>Доступ</th>
+                            <th>Сигналы</th>
+                            <th>Реги PO</th>
+                            <th>FTD</th>
+                            <th>Депозиты</th>
+                        </tr>
+                    </thead>
+                    <tbody id="sourcesBody"></tbody>
+                </table>
+            </div>
+        </div>
+
         <div class="panel">
             <div class="panel-head">
                 <div class="panel-title-wrap">
@@ -613,6 +655,7 @@
                             <th>Клики</th>
                             <th>Язык / Источник</th>
                             <th>Последний визит</th>
+                            <th>Доступ</th>
                         </tr>
                     </thead>
                     <tbody id="usersBody"></tbody>
@@ -748,9 +791,13 @@
                     'Живая лента событий',
                     'Хронология всех последних действий в реальном времени. Нажмите на любую строку (или на пользователя в таблице ниже), чтобы увидеть историю конкретного человека.'
                 ],
+                traffic_sources: [
+                    'Источники трафика (UTM)',
+                    'Автоматически группирует всех пользователей по метке из ссылки запуска бота (например, t.me/бот?start=tiktok, ?start=insta, ?start=youtube). Показывает, какой канал реально даёт регистрации и депозиты (FTD).'
+                ],
                 users_crm: [
                     'База пользователей',
-                    'Все пользователи бота с их статусом доступа, Pocket ID, суммой депозита, числом сигналов и датой последнего визита. Клик по строке фильтрует ленту событий выше.'
+                    'Все пользователи бота с их статусом доступа, Pocket ID, суммой депозита и активностью. Клик по строке фильтрует ленту выше; кнопка справа открывает или закрывает доступ к MiniApp в 1 клик.'
                 ]
             };
             const [title, desc] = dict[key] || ['Справка', ''];
@@ -899,6 +946,24 @@
                         <td class="muted num">${a.unique_users}</td>
                     </tr>`).join('')
                 : `<tr><td colspan="4" class="muted" style="text-align:center;padding:18px;">Нет событий за период</td></tr>`;
+
+            const sources = ov.sources || [];
+            document.getElementById('sourcesBody').innerHTML = sources.length
+                ? sources.map(s => {
+                    const isDirect = !s.source || s.source === 'direct';
+                    const label = isDirect ? '<span class="tag">Прямой вход</span>' : `<span class="tag t-violet">${esc(s.source)}</span>`;
+                    return `
+                        <tr>
+                            <td>${label}</td>
+                            <td class="num"><strong>${s.users}</strong></td>
+                            <td class="num muted">${s.allowed}</td>
+                            <td class="num muted">${s.signals}</td>
+                            <td class="num">${s.regs}</td>
+                            <td class="num" style="color:${s.ftd > 0 ? '#6ee7b7' : 'var(--sub)'}"><strong>${s.ftd}</strong></td>
+                            <td class="num muted">$${Number(s.deposits_usd || 0).toFixed(2)}</td>
+                        </tr>`;
+                }).join('')
+                : `<tr><td colspan="7" class="muted" style="text-align:center;padding:18px;">Пока нет данных по источникам</td></tr>`;
         }
 
         function renderEvents(list) {
@@ -928,18 +993,39 @@
                     if (u.has_deposited) tags.push(`<span class="tag t-green">$${Number(u.deposit_amount || 0).toFixed(0)}</span>`);
                     else if (u.pocket_id) tags.push(`<span class="tag t-cyan">PO ${esc(u.pocket_id)}</span>`);
                     if (!tags.length) tags.push('<span class="muted">Без доступа</span>');
+                    const toggleBtn = u.is_allowed
+                        ? `<button type="button" class="access-btn revoke" onclick="toggleUserAccess(event, ${u.chat_id}, false, this)">Закрыть</button>`
+                        : `<button type="button" class="access-btn grant" onclick="toggleUserAccess(event, ${u.chat_id}, true, this)">Открыть</button>`;
                     return `
                         <tr class="clickable" onclick="selectUserFilter(${u.chat_id})">
                             <td>${userDisplay(u.chat_id, u.username, u.first_name)}</td>
                             <td>${tags.join(' ')}</td>
-                            <td><strong>${u.total_signals || 0}</strong></td>
-                            <td class="muted">${u.total_events || 0}</td>
+                            <td class="num"><strong>${u.total_signals || 0}</strong></td>
+                            <td class="muted num">${u.total_events || 0}</td>
                             <td class="muted">${esc((u.lang || 'ru').toUpperCase())}${u.start_payload ? ` · <span class="mono">${esc(u.start_payload)}</span>` : ''}</td>
-                            <td class="muted mono">${fmtTime(u.last_seen_at || u.created_at)}</td>
+                            <td class="muted mono" style="white-space:nowrap">${fmtTime(u.last_seen_at || u.created_at)}</td>
+                            <td>${toggleBtn}</td>
                         </tr>`;
                 }).join('')
-                : `<tr><td colspan="6" class="muted" style="text-align:center;padding:18px;">Пользователи не найдены</td></tr>`;
+                : `<tr><td colspan="7" class="muted" style="text-align:center;padding:18px;">Пользователи не найдены</td></tr>`;
         }
+
+        window.toggleUserAccess = async function(ev, chatId, allow, btn) {
+            if (ev) ev.stopPropagation();
+            if (btn) btn.disabled = true;
+            try {
+                const resp = await fetch(`/api/admin/users/${chatId}/access?allow=${allow ? 'true' : 'false'}`, {
+                    method: 'POST',
+                    headers: buildHeaders(),
+                    credentials: 'include'
+                });
+                if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+                await loadAll();
+            } catch (err) {
+                if (btn) btn.disabled = false;
+                alert(`Не удалось изменить доступ: ${err.message}`);
+            }
+        };
 
         function renderDailyChart(daily) {
             const canvas = document.getElementById('dailyChartCanvas');

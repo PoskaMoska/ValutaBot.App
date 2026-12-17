@@ -894,6 +894,32 @@ public static partial class MiniAppController
             }
         }).RequireRateLimiting("Global");
 
+        app.MapPost("/api/admin/users/{chatId:long}/access", async (HttpContext context, long chatId, bool allow) =>
+        {
+            context.Response.Headers.CacheControl = "no-cache, no-store, must-revalidate";
+            if (!await HasInternalSecretOrAuthAsync(context))
+                return Results.Json(new { error = "Unauthorized" }, statusCode: StatusCodes.Status401Unauthorized);
+
+            if (chatId <= 0)
+                return Results.BadRequest(new { error = "Invalid chatId" });
+
+            try
+            {
+                if (allow)
+                    await ValutaBot.App.MiniApp.Data.Repositories.UserRepository.AddAllowedUserAsync(chatId);
+                else
+                    await ValutaBot.App.MiniApp.Data.Repositories.UserRepository.RemoveAllowedUserAsync(chatId);
+
+                bool nowAllowed = await ValutaBot.App.MiniApp.Data.Repositories.UserRepository.IsUserAllowedAsync(chatId);
+                BotLogger.Info($"[AdminPanel] Access updated for {chatId}: requested={allow}, actual={nowAllowed}");
+                return Results.Json(new { ok = true, chatId, isAllowed = nowAllowed });
+            }
+            catch (Exception ex)
+            {
+                return SafeErrorResponse(context, ex);
+            }
+        }).RequireRateLimiting("Global");
+
         app.MapGet("/api/admin/clock-skew", async (HttpContext context) =>
         {
             if (!await HasInternalSecretOrAuthAsync(context))
