@@ -798,6 +798,16 @@ function handleGlobalInteraction(e) {
     const btnGet = target.closest('#btnGet');
     if (btnGet) {
         hapticImpact('medium');
+        const wrap = btnGet.closest('.btn-analyze-wrap');
+        if (wrap) {
+            const rect = wrap.getBoundingClientRect();
+            const wave = document.createElement('span');
+            wave.className = 'btn-pulse-wave';
+            wave.style.left = `${(e.clientX ? e.clientX - rect.left : rect.width / 2)}px`;
+            wave.style.top = `${(e.clientY ? e.clientY - rect.top : rect.height / 2)}px`;
+            wrap.appendChild(wave);
+            setTimeout(() => wave.remove(), 580);
+        }
         executeAnalysis();
         return;
     }
