@@ -4,16 +4,52 @@ export { tg, getCustomInitData, currentAsset, currentTf };
 import { switchResultTab, updateTrafficLight, showNetworkBanner, hideNetworkBanner, renderError, updateCanvasDimensions, hapticImpact, hapticSelection } from './ui.js?v=20261216_magic3d2';
 import { initLanguage, setCurrentLang, getCurrentLang, applyStaticTranslations, t } from './i18n.js?v=20261216_tri';
 
-function formatTfHuman(tf) {
-    const code = String(tf || currentTf || 'm1').toUpperCase();
+const FLAG_SVGS = {
+    EU: `<svg class="flag-svg" viewBox="0 0 18 12"><rect width="18" height="12" fill="#003399"/><circle cx="9" cy="6" r="3.4" fill="none" stroke="#FFCC00" stroke-width="1.1" stroke-dasharray="0.9 1.05"/></svg>`,
+    US: `<svg class="flag-svg" viewBox="0 0 18 12"><rect width="18" height="12" fill="#fff"/><path d="M0 0h18v1.7H0zm0 3.4h18v1.7H0zm0 3.4h18v1.7H0zm0 3.5h18V12H0z" fill="#B22234"/><rect width="8.5" height="6.8" fill="#3C3B6E"/></svg>`,
+    GB: `<svg class="flag-svg" viewBox="0 0 18 12"><rect width="18" height="12" fill="#012169"/><path d="M0 0l18 12M18 0L0 12" stroke="#fff" stroke-width="2.4"/><path d="M0 0l18 12M18 0L0 12" stroke="#C8102E" stroke-width="1.1"/><path d="M9 0v12M0 6h18" stroke="#fff" stroke-width="3.6"/><path d="M9 0v12M0 6h18" stroke="#C8102E" stroke-width="2"/></svg>`,
+    JP: `<svg class="flag-svg" viewBox="0 0 18 12"><rect width="18" height="12" fill="#fff"/><circle cx="9" cy="6" r="3.4" fill="#BC002D"/></svg>`,
+    AU: `<svg class="flag-svg" viewBox="0 0 18 12"><rect width="18" height="12" fill="#00008B"/><rect width="8.5" height="6" fill="#012169"/><path d="M4.25 0v6M0 3h8.5" stroke="#fff" stroke-width="1.6"/><path d="M4.25 0v6M0 3h8.5" stroke="#C8102E" stroke-width="0.9"/><circle cx="13.5" cy="3.5" r="0.9" fill="#fff"/><circle cx="12.5" cy="8.2" r="1.0" fill="#fff"/><circle cx="15.2" cy="6.8" r="0.7" fill="#fff"/></svg>`,
+    CH: `<svg class="flag-svg" viewBox="0 0 18 12"><rect width="18" height="12" fill="#D52B1E"/><path d="M9 2.6v6.8M5.6 6h6.8" stroke="#fff" stroke-width="2.2"/></svg>`,
+    CA: `<svg class="flag-svg" viewBox="0 0 18 12"><rect width="18" height="12" fill="#fff"/><rect width="4.5" height="12" fill="#D80621"/><rect x="13.5" width="4.5" height="12" fill="#D80621"/><polygon points="9,2.8 10.4,6 12,5.6 10.6,7.4 11.2,9 9,8.2 6.8,9 7.4,7.4 6,5.6 7.6,6" fill="#D80621"/></svg>`
+};
+
+const PAIR_FLAG_CODES = {
+    EURUSD: ['EU', 'US'],
+    GBPUSD: ['GB', 'US'],
+    USDJPY: ['US', 'JP'],
+    AUDUSD: ['AU', 'US'],
+    USDCHF: ['US', 'CH'],
+    USDCAD: ['US', 'CA'],
+    EURJPY: ['EU', 'JP'],
+    GBPJPY: ['GB', 'JP'],
+    EURGBP: ['EU', 'GB'],
+    AUDJPY: ['AU', 'JP']
+};
+
+function getPairFlagsHtml(code) {
+    const pair = PAIR_FLAG_CODES[code];
+    if (!pair) return '';
+    return (FLAG_SVGS[pair[0]] || '') + (FLAG_SVGS[pair[1]] || '');
+}
+
+function formatTfRulerLabel(tf) {
+    const code = String(tf || 'M1').toUpperCase();
     const lang = (typeof getCurrentLang === 'function' ? getCurrentLang() : 'ru') || 'ru';
     const maps = {
-        ru: { S5: '5 сек', S10: '10 сек', S15: '15 сек', S30: '30 сек', M1: '1 мин', M3: '3 мин', M5: '5 мин', M30: '30 мин', H1: '1 час', H4: '4 часа' },
-        uk: { S5: '5 сек', S10: '10 сек', S15: '15 сек', S30: '30 сек', M1: '1 хв', M3: '3 хв', M5: '5 хв', M30: '30 хв', H1: '1 год', H4: '4 год' },
-        en: { S5: '5 sec', S10: '10 sec', S15: '15 sec', S30: '30 sec', M1: '1 min', M3: '3 min', M5: '5 min', M30: '30 min', H1: '1 hour', H4: '4 hours' }
+        ru: { S5: '5с', S10: '10с', S15: '15с', S30: '30с', M1: '1м', M3: '3м', M5: '5м', M30: '30м', H1: '1ч', H4: '4ч' },
+        uk: { S5: '5с', S10: '10с', S15: '15с', S30: '30с', M1: '1хв', M3: '3хв', M5: '5хв', M30: '30хв', H1: '1г', H4: '4г' },
+        en: { S5: '5s', S10: '10s', S15: '15s', S30: '30s', M1: '1m', M3: '3m', M5: '5m', M30: '30m', H1: '1h', H4: '4h' }
     };
     const dict = maps[lang] || maps.ru;
     return dict[code] || code;
+}
+
+function updateTfRulerLabels() {
+    document.querySelectorAll('.tf-btn[data-tf]').forEach(btn => {
+        const lbl = btn.querySelector('.tf-lbl');
+        if (lbl) lbl.textContent = formatTfRulerLabel(btn.getAttribute('data-tf'));
+    });
 }
 
 function updateAssetTriggerBadge(assetLabel) {
@@ -21,9 +57,9 @@ function updateAssetTriggerBadge(assetLabel) {
     const code = normalizeAssetCode(label);
     const flagEl = document.getElementById('selectedAssetFlag');
     if (flagEl) {
-        const flag = PAIR_FLAGS[code] || '';
-        flagEl.textContent = flag;
-        flagEl.style.display = flag ? 'inline' : 'none';
+        const html = getPairFlagsHtml(code);
+        flagEl.innerHTML = html;
+        flagEl.style.display = html ? 'inline-flex' : 'none';
     }
     const hotEl = document.getElementById('selectedAssetHot');
     if (hotEl) {
@@ -37,8 +73,7 @@ if (typeof window !== 'undefined') {
         if (userPickedLangManually) return;
         const norm = setCurrentLang(serverLang, true);
         applyStaticTranslations(norm);
-        const selTfEl = document.getElementById('selectedTf');
-        if (selTfEl) selTfEl.innerText = formatTfHuman(currentTf);
+        updateTfRulerLabels();
     };
 }
 
@@ -228,8 +263,7 @@ function applyRestoredPrefs(parsed, shouldReconnect = false) {
     const selAssetEl = document.getElementById('selectedAsset');
     if (selAssetEl) selAssetEl.innerText = currentAsset;
     updateAssetTriggerBadge(currentAsset);
-    const selTfEl = document.getElementById('selectedTf');
-    if (selTfEl) selTfEl.innerText = formatTfHuman(currentTf);
+    updateTfRulerLabels();
     document.querySelectorAll('.tf-btn').forEach(btn => {
         const btf = String(btn.getAttribute('data-tf') || '').toLowerCase();
         btn.classList.toggle('active', btf === String(currentTf || 'm1').toLowerCase());
@@ -393,26 +427,14 @@ async function refreshHotPairs() {
     } catch (_) {}
 }
 
-const PAIR_FLAGS = {
-    EURUSD: '🇪🇺🇺🇸',
-    GBPUSD: '🇬🇧🇺🇸',
-    USDJPY: '🇺🇸🇯🇵',
-    AUDUSD: '🇦🇺🇺🇸',
-    USDCHF: '🇺🇸🇨🇭',
-    USDCAD: '🇺🇸🇨🇦',
-    EURJPY: '🇪🇺🇯🇵',
-    GBPJPY: '🇬🇧🇯🇵',
-    EURGBP: '🇪🇺🇬🇧',
-    AUDJPY: '🇦🇺🇯🇵'
-};
-
 function renderAssets(arr) {
     const top = getTopAssets();
     const majors = getActiveAssetsList();
     return arr.map(a => {
         const safeA = escapeAttr(a);
         const code = normalizeAssetCode(a);
-        const flag = PAIR_FLAGS[code] ? `<span class="pair-flag">${PAIR_FLAGS[code]}</span>` : '';
+        const flagsHtml = getPairFlagsHtml(code);
+        const flag = flagsHtml ? `<span class="pair-flag">${flagsHtml}</span>` : '';
         const star = top.indexOf(a) !== -1 || top.indexOf(stripOtcSuffix(a)) !== -1 ? '<span class="top-star">★</span>' : '';
         const hotDot = isAssetHot(a) ? `<span class="hot-dot" title="${escapeAttr(t('hot_title'))}"></span>` : '';
         const cls = majors.indexOf(a) !== -1 ? 'asset-item major' : 'asset-item';
@@ -627,8 +649,6 @@ function setTf(el, opts = {}) {
         return;
     }
     setCurrentTf(tf);
-    const selEl = document.getElementById('selectedTf');
-    if (selEl) selEl.innerText = formatTfHuman(tf);
     document.querySelectorAll('.tf-btn').forEach(i => i.classList.remove('active'));
     el.classList.add('active');
     const sphere = document.getElementById('mainSphere');
@@ -686,8 +706,6 @@ function initTfRuler() {
                 lastPreviewTf = tf;
                 playRulerTickFeedback();
                 track.querySelectorAll('.tf-btn').forEach(b => b.classList.toggle('active', b === centered));
-                const selEl = document.getElementById('selectedTf');
-                if (selEl) selEl.innerText = formatTfHuman(tf);
             }
             if (settleTimer) clearTimeout(settleTimer);
             settleTimer = setTimeout(() => {
@@ -769,8 +787,7 @@ function handleGlobalInteraction(e) {
             userPickedLangManually = true;
             const norm = setCurrentLang(picked, true);
             applyStaticTranslations(norm);
-            const selTfEl = document.getElementById('selectedTf');
-            if (selTfEl) selTfEl.innerText = formatTfHuman(currentTf);
+            updateTfRulerLabels();
             const searchInput = document.getElementById('assetSearchInput');
             filterAssets(searchInput ? searchInput.value : '');
             syncUserLangToServer(norm);
@@ -957,10 +974,10 @@ if (netAlertEl) {
 
 initLanguage();
 applyStaticTranslations();
+updateTfRulerLabels();
 initTfRuler();
 restoreUserPrefs();
 requestAnimationFrame(() => centerTfInRuler(currentTf, false));
-initAddToHomeScreen();
 
 syncTime().finally(() => {
     syncMarketAssetLabels();
