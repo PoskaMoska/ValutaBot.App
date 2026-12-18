@@ -1,4 +1,4 @@
-import { initPriceWebSocket, closePriceWebSocket, handleWakeupReconnect, resetWebSocketBackoff, syncTime, syncSession, executeAnalysis, cancelAnalysis, resetSignalKey, fetchHotPairs, syncUserLangToServer } from './api.js?v=20261216_tri';
+import { initPriceWebSocket, closePriceWebSocket, handleWakeupReconnect, resetWebSocketBackoff, syncTime, syncSession, executeAnalysis, cancelAnalysis, resetSignalKey, fetchHotPairs, syncUserLangToServer } from './api.js?v=20261218_tactile1';
 import { tg, getCustomInitData, currentAsset, currentTf, setCurrentAsset, setCurrentTf, timeOffset, setNetworkOnlineState, clearExpiredAuthParams, getTfSeconds, getTrafficLightThresholds, getSessionMeta, setSessionMeta, stripOtcSuffix, formatAssetForMarket, getMarketAssetsList } from './state.js?v=20261215_premium4';
 export { tg, getCustomInitData, currentAsset, currentTf };
 import { switchResultTab, updateTrafficLight, showNetworkBanner, hideNetworkBanner, renderError, updateCanvasDimensions, hapticImpact, hapticSelection } from './ui.js?v=20261216_magic3d2';
@@ -204,6 +204,7 @@ function applyRestoredPrefs(parsed, shouldReconnect = false) {
         const btf = String(btn.getAttribute('data-tf') || '').toLowerCase();
         btn.classList.toggle('active', btf === String(currentTf || 'm1').toLowerCase());
     });
+    centerTfInRuler(currentTf, false);
     filterAssets('');
     if (changed && shouldReconnect) {
         throttledWsSwitch();
@@ -490,26 +491,58 @@ function setAsset(el) {
     refreshHotPairs();
 }
 
-function setTf(el) {
+function triggerRollAnim(el) {
+    if (!el || !el.classList) return;
+    el.classList.remove('digit-roll-in');
+    void el.offsetWidth;
+    el.classList.add('digit-roll-in');
+}
+
+let isProgrammaticRulerScroll = false;
+let rulerProgrammaticTimer = null;
+
+function centerTfInRuler(tf, smooth = true) {
+    const track = document.getElementById('tfRulerTrack');
+    if (!track) return;
+    const norm = String(tf || currentTf || 'm1').toUpperCase();
+    const btn = track.querySelector(`.tf-btn[data-tf="${norm}"]`);
+    if (!btn) return;
+    const targetLeft = btn.offsetLeft - (track.clientWidth - btn.offsetWidth) / 2;
+    if (!Number.isFinite(targetLeft)) return;
+    isProgrammaticRulerScroll = true;
+    if (rulerProgrammaticTimer) clearTimeout(rulerProgrammaticTimer);
+    if (typeof track.scrollTo === 'function') {
+        track.scrollTo({ left: Math.max(0, targetLeft), behavior: smooth ? 'smooth' : 'auto' });
+    } else {
+        track.scrollLeft = Math.max(0, targetLeft);
+    }
+    rulerProgrammaticTimer = setTimeout(() => { isProgrammaticRulerScroll = false; }, smooth ? 380 : 60);
+}
+
+function setTf(el, opts = {}) {
     if (!el) return;
     el = el.closest('.tf-btn') || el;
     const tf = el.getAttribute('data-tf');
     if (!tf) return;
-    hapticSelection();
-    
-    // Если таймфрейм не изменился — закрываем меню без прерывания потока
+    if (!opts.silentHaptic) hapticSelection();
+
+    // Always keep ruler centered on tap
+    if (!opts.fromScroll) {
+        centerTfInRuler(tf, true);
+    }
+
+    // Если таймфрейм не изменился — не прерываем поток
     if (tf.toLowerCase() === currentTf.toLowerCase()) {
-        const menuEl = document.getElementById('tfMenu');
-        if (menuEl) menuEl.classList.remove('show');
         return;
     }
     setCurrentTf(tf);
     const selEl = document.getElementById('selectedTf');
-    if (selEl) selEl.innerText = tf.toUpperCase();
+    if (selEl) {
+        selEl.innerText = tf.toUpperCase();
+        triggerRollAnim(selEl);
+    }
     document.querySelectorAll('.tf-btn').forEach(i => i.classList.remove('active'));
     el.classList.add('active');
-    const menuEl = document.getElementById('tfMenu');
-    if (menuEl) menuEl.classList.remove('show');
     const sphere = document.getElementById('mainSphere');
     if (sphere) sphere.classList.remove('buy-signal', 'put-signal', 'neutral-signal');
     
@@ -517,6 +550,100 @@ function setTf(el) {
     throttledWsSwitch();
     resetSignalKey();
     refreshHotPairs();
+}
+
+function initTfRuler() {
+    const track = document.getElementById('tfRulerTrack');
+    if (!track || track.dataset.rulerInit) return;
+    track.dataset.rulerInit = '1';
+
+    let rafId = null;
+    let settleTimer = null;
+    let lastPreviewTf = String(currentTf || 'm1').toUpperCase();
+
+    const findCenteredBtn = () => {
+        const btns = track.querySelectorAll('.tf-btn');
+        if (!btns.length) return null;
+        const centerX = track.scrollLeft + track.clientWidth / 2;
+        let best = null;
+        let bestDist = Infinity;
+        btns.forEach(btn => {
+            const btnCenter = btn.offsetLeft + btn.offsetWidth / 2;
+            const d = Math.abs(btnCenter - centerX);
+            if (d < bestDist) {
+                bestDist = d;
+                best = btn;
+            }
+        });
+        return best;
+    };
+
+    track.addEventListener('scroll', () => {
+        if (isProgrammaticRulerScroll) return;
+        if (rafId) return;
+        rafId = requestAnimationFrame(() => {
+            rafId = null;
+            const centered = findCenteredBtn();
+            if (!centered) return;
+            const tf = String(centered.getAttribute('data-tf') || '').toUpperCase();
+            if (tf && tf !== lastPreviewTf) {
+                lastPreviewTf = tf;
+                hapticSelection();
+                track.querySelectorAll('.tf-btn').forEach(b => b.classList.toggle('active', b === centered));
+                const selEl = document.getElementById('selectedTf');
+                if (selEl) {
+                    selEl.innerText = tf;
+                    triggerRollAnim(selEl);
+                }
+            }
+            if (settleTimer) clearTimeout(settleTimer);
+            settleTimer = setTimeout(() => {
+                const finalBtn = findCenteredBtn();
+                if (finalBtn) setTf(finalBtn, { fromScroll: true, silentHaptic: true });
+            }, 110);
+        });
+    }, { passive: true });
+
+    // Desktop mouse drag-to-scrub support (preserves 1-tap click)
+    let isPointerDown = false;
+    let startX = 0;
+    let startScroll = 0;
+    let didDrag = false;
+
+    track.addEventListener('pointerdown', (e) => {
+        if (e.pointerType === 'touch') return;
+        isPointerDown = true;
+        didDrag = false;
+        startX = e.clientX;
+        startScroll = track.scrollLeft;
+        track.classList.add('dragging');
+    });
+    window.addEventListener('pointermove', (e) => {
+        if (!isPointerDown) return;
+        const dx = e.clientX - startX;
+        if (Math.abs(dx) > 5) didDrag = true;
+        if (didDrag) {
+            track.scrollLeft = startScroll - dx;
+        }
+    });
+    window.addEventListener('pointerup', () => {
+        if (!isPointerDown) return;
+        isPointerDown = false;
+        track.classList.remove('dragging');
+        if (didDrag) {
+            const finalBtn = findCenteredBtn();
+            if (finalBtn) {
+                setTf(finalBtn, { silentHaptic: true });
+            }
+            setTimeout(() => { didDrag = false; }, 50);
+        }
+    });
+    track.addEventListener('click', (e) => {
+        if (didDrag) {
+            e.preventDefault();
+            e.stopPropagation();
+        }
+    }, true);
 }
 
 function handleGlobalInteraction(e) {
@@ -566,7 +693,7 @@ function handleGlobalInteraction(e) {
 
     const tfTrigger = target.closest('#tfBtn');
     if (tfTrigger) {
-        toggleMenu('tfMenu');
+        centerTfInRuler(currentTf, true);
         return;
     }
 
@@ -655,11 +782,6 @@ function updateCountdown() {
     const mins = Math.floor(remaining / 60);
     const secs = remaining % 60;
     const nextText = `${mins}:${secs.toString().padStart(2, '0')}`;
-    if (nextText !== lastCandleText) {
-        cachedCandleTimeEl.textContent = nextText;
-        lastCandleText = nextText;
-    }
-    
     const { greenThresh, yellowThresh } = getTrafficLightThresholds(tfSec);
     let nextClass = 'time';
     if (remaining <= greenThresh) {
@@ -674,6 +796,11 @@ function updateCountdown() {
     if (nextClass !== lastCandleClass) {
         cachedCandleTimeEl.className = nextClass;
         lastCandleClass = nextClass;
+    }
+    if (nextText !== lastCandleText) {
+        cachedCandleTimeEl.textContent = nextText;
+        triggerRollAnim(cachedCandleTimeEl);
+        lastCandleText = nextText;
     }
 }
 
@@ -722,7 +849,9 @@ if (netAlertEl) {
 
 initLanguage();
 applyStaticTranslations();
+initTfRuler();
 restoreUserPrefs();
+requestAnimationFrame(() => centerTfInRuler(currentTf, false));
 initAddToHomeScreen();
 
 syncTime().finally(() => {

@@ -26,7 +26,7 @@
             });
         }
     </script>
-    <link rel="stylesheet" href="/css/style.css?v=20261216_tri">
+    <link rel="stylesheet" href="/css/style.css?v=20261218_tactile1">
 </head>
 <body>
 
@@ -115,18 +115,11 @@
 
 
         <div class='selector-section'>
-            <div class='sel-grid'>
+            <div class='sel-grid sel-grid-single'>
                 <div class='sel-group'>
                     <span class='sel-label' data-i18n='label_asset'>Актив</span>
                     <div class='dropdown-trigger' id='assetBtn'>
                         <span class='dropdown-val' id='selectedAsset'>EUR/USD OTC</span>
-                        <span class='dropdown-arrow'>▼</span>
-                    </div>
-                </div>
-                <div class='sel-group'>
-                    <span class='sel-label' data-i18n='label_tf'>Таймфрейм</span>
-                    <div class='dropdown-trigger' id='tfBtn'>
-                        <span class='dropdown-val' id='selectedTf'>M1</span>
                         <span class='dropdown-arrow'>▼</span>
                     </div>
                 </div>
@@ -136,20 +129,29 @@
                 <div class='asset-grid' id='assetGrid'></div>
             </div>
 
-            <div class='tf-menu' id='tfMenu'>
-                <div class='tf-grid'>
-                    <button class='tf-btn' data-tf='S5'>S5</button>
-                    <button class='tf-btn' data-tf='S10'>S10</button>
-                    <button class='tf-btn' data-tf='S15'>S15</button>
-                    <button class='tf-btn' data-tf='S30'>S30</button>
-                    <button class='tf-btn active' data-tf='M1'>M1</button>
-                    <button class='tf-btn' data-tf='M3'>M3</button>
-                    <button class='tf-btn' data-tf='M5'>M5</button>
-                    <button class='tf-btn' data-tf='M30'>M30</button>
-                    <button class='tf-btn' data-tf='H1'>H1</button>
-                    <button class='tf-btn' data-tf='H4'>H4</button>
-
-
+            <!-- Tactile Precision Timeframe Ruler (hybrid swipe + 1-tap + haptics) -->
+            <div class='tf-ruler-box' id='tfMenu'>
+                <div class='tf-ruler-head' id='tfBtn'>
+                    <span class='sel-label' data-i18n='label_tf'>Таймфрейм</span>
+                    <span class='tf-ruler-readout' id='selectedTf'>M1</span>
+                </div>
+                <div class='tf-ruler-viewport'>
+                    <div class='tf-ruler-needle' aria-hidden='true'>
+                        <span class='tf-needle-dot'></span>
+                        <span class='tf-needle-line'></span>
+                    </div>
+                    <div class='tf-ruler-track' id='tfRulerTrack' role='radiogroup' aria-label='Timeframe'>
+                        <button type='button' class='tf-btn' data-tf='S5'><span class='tf-ticks'><i></i><b></b><i></i></span><span class='tf-lbl'>S5</span></button>
+                        <button type='button' class='tf-btn' data-tf='S10'><span class='tf-ticks'><i></i><b></b><i></i></span><span class='tf-lbl'>S10</span></button>
+                        <button type='button' class='tf-btn' data-tf='S15'><span class='tf-ticks'><i></i><b></b><i></i></span><span class='tf-lbl'>S15</span></button>
+                        <button type='button' class='tf-btn' data-tf='S30'><span class='tf-ticks'><i></i><b></b><i></i></span><span class='tf-lbl'>S30</span></button>
+                        <button type='button' class='tf-btn active' data-tf='M1'><span class='tf-ticks'><i></i><b></b><i></i></span><span class='tf-lbl'>M1</span></button>
+                        <button type='button' class='tf-btn' data-tf='M3'><span class='tf-ticks'><i></i><b></b><i></i></span><span class='tf-lbl'>M3</span></button>
+                        <button type='button' class='tf-btn' data-tf='M5'><span class='tf-ticks'><i></i><b></b><i></i></span><span class='tf-lbl'>M5</span></button>
+                        <button type='button' class='tf-btn' data-tf='M30'><span class='tf-ticks'><i></i><b></b><i></i></span><span class='tf-lbl'>M30</span></button>
+                        <button type='button' class='tf-btn' data-tf='H1'><span class='tf-ticks'><i></i><b></b><i></i></span><span class='tf-lbl'>H1</span></button>
+                        <button type='button' class='tf-btn' data-tf='H4'><span class='tf-ticks'><i></i><b></b><i></i></span><span class='tf-lbl'>H4</span></button>
+                    </div>
                 </div>
             </div>
 
@@ -185,9 +187,9 @@
             </div>
         </div>
 
-        <!-- Top 3 result cards (always visible after analysis) -->
+        <!-- Hero Signal Hierarchy (Probability + Direction Hero Row, Duration Strip below) -->
         <div class='results-grid' id='resultsGrid' style='display:none'>
-            <div class='res-card'>
+            <div class='res-card res-card-prob'>
                 <div class='res-label' style='display:flex; flex-direction:column; justify-content:center; align-items:center; width:100%; gap: 4px; padding-bottom: 2px;'>
                     <span id='goldenSetupBadgeMain' style='display:none;font-size:8px;color:#ffd600;font-weight:700;background:rgba(255,214,0,0.1);border:1px solid rgba(255,214,0,0.3);padding:2px 4px;border-radius:4px;letter-spacing:0.5px;text-transform:uppercase;'>⭐ Golden</span>
                     <span data-i18n='res_prob'>Вероятность</span>
@@ -196,16 +198,18 @@
                 <div class='res-sub' id='resProbFact'></div>
                 <div class='res-chart' id='probChart'></div>
             </div>
-            <div class='res-card'>
+            <div class='res-card res-card-dir'>
                 <div class='res-label' id='resDirLabel' data-i18n='res_dir'>Направление</div>
                 <div class='res-value' id='resDir' style='color:var(--subtext)'>--</div>
                 <div class='res-dir-chart' id='dirChart'>
                     <svg viewBox='0 0 80 40'><path d='M10 35 L40 5 L70 35' stroke='var(--dim)' stroke-width='2.5' fill='none' stroke-linecap='round' stroke-linejoin='round' opacity='0.3'/></svg>
                 </div>
             </div>
-            <div class='res-card'>
-                <div class='res-label' data-i18n='res_time'>Время</div>
-                <div class='res-value' id='resDur' style='color:var(--subtext)'>--</div>
+            <div class='res-card res-card-dur'>
+                <div class='res-dur-meta'>
+                    <div class='res-label' data-i18n='res_time'>Время</div>
+                    <div class='res-value' id='resDur' style='color:var(--subtext)'>--</div>
+                </div>
                 <div class='res-chart' id='durChart'></div>
             </div>
         </div>
@@ -287,6 +291,6 @@
         </div>
     </div>
     
-    <script type="module" src="/js/main.js?v=20261216_tri"></script></script>
+    <script type="module" src="/js/main.js?v=20261218_tactile1"></script>
 </body>
 </html>
