@@ -41,7 +41,8 @@
         *::-webkit-scrollbar-corner { background: transparent; }
         body {
             background:
-                radial-gradient(ellipse 68% 42% at 18% 0%, rgba(124, 58, 237, 0.14), transparent 62%),
+                radial-gradient(ellipse 65% 40% at 15% 0%, rgba(124, 58, 237, 0.14), transparent 60%),
+                radial-gradient(ellipse 50% 35% at 90% 10%, rgba(34, 211, 238, 0.07), transparent 55%),
                 var(--bg);
             color: var(--text);
             font-family: -apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', Roboto, sans-serif;
@@ -113,23 +114,23 @@
             justify-content: space-between;
             gap: 12px;
             margin-bottom: 14px;
-            padding: 13px 18px;
+            padding: 13px 16px;
             background: var(--surface);
-            border-radius: 20px;
-            box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07);
+            border-radius: 16px;
+            box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 8px 26px rgba(0, 0, 0, 0.28);
             position: relative;
         }
         .topbar::before {
             content: '';
             position: absolute;
-            top: 0; left: 16%; right: 16%;
+            top: 0; left: 12%; right: 12%;
             height: 1px;
-            background: linear-gradient(90deg, transparent, rgba(167, 139, 250, 0.45), transparent);
+            background: linear-gradient(90deg, transparent, rgba(167, 139, 250, 0.55), rgba(34, 211, 238, 0.35), transparent);
             pointer-events: none;
         }
-        .brand { display: flex; flex-direction: column; gap: 2px; }
+        .brand { display: flex; flex-direction: column; gap: 1px; }
         .brand-title { font-size: 16px; font-weight: 700; letter-spacing: -0.2px; }
-        .brand-sub { font-size: 11.5px; color: var(--sub); }
+        .brand-sub { font-size: 11px; color: var(--dim); }
 
         .controls { display: flex; align-items: center; gap: 6px; flex-wrap: nowrap; }
         .seg-group {
@@ -237,87 +238,19 @@
         }
         .tip-extra-row strong { color: #fff; }
 
-        /* Asymmetric Bento KPI Layout */
-        .kpi-bento {
+        /* KPI Grid */
+        .kpi-grid {
             display: grid;
-            grid-template-columns: minmax(310px, 1.08fr) minmax(0, 1.92fr);
-            gap: 12px;
+            grid-template-columns: repeat(6, minmax(0, 1fr));
+            gap: 10px;
             margin-bottom: 14px;
-        }
-        .kpi-hero {
-            background:
-                radial-gradient(ellipse 90% 80% at 10% 0%, rgba(139, 92, 246, 0.14), transparent 65%),
-                var(--surface);
-            border-radius: 20px;
-            padding: 18px 20px;
-            display: flex;
-            flex-direction: column;
-            justify-content: space-between;
-            gap: 14px;
-            box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 10px 28px rgba(0, 0, 0, 0.26);
-        }
-        .kpi-hero-val {
-            font-family: 'Outfit', -apple-system, BlinkMacSystemFont, sans-serif;
-            font-size: 38px;
-            line-height: 1.05;
-            font-weight: 700;
-            letter-spacing: -0.9px;
-            color: #ffffff;
-            margin-top: 6px;
-        }
-        .kpi-hero-meta {
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            gap: 10px;
-            margin-top: 4px;
-        }
-        .hero-delta {
-            font-size: 11.5px;
-            font-weight: 600;
-            color: var(--green);
-        }
-        .hero-spark {
-            width: 108px;
-            height: 28px;
-            flex-shrink: 0;
-        }
-        .kpi-hero-split {
-            display: grid;
-            grid-template-columns: repeat(3, minmax(0, 1fr));
-            gap: 10px;
-            padding-top: 12px;
-            border-top: 1px solid rgba(167, 139, 250, 0.12);
-        }
-        .hero-stat-lbl {
-            font-size: 10.5px;
-            color: var(--dim);
-            font-weight: 500;
-        }
-        .hero-stat-val {
-            font-family: 'Outfit', -apple-system, BlinkMacSystemFont, sans-serif;
-            font-size: 17px;
-            font-weight: 700;
-            color: var(--text);
-            margin-top: 2px;
-            letter-spacing: -0.2px;
-        }
-        .hero-stat-val.green { color: var(--green); }
-
-        .kpi-subgrid {
-            display: grid;
-            grid-template-columns: repeat(2, minmax(0, 1fr));
-            gap: 10px;
         }
         .kpi {
             background: var(--surface);
-            border-radius: 14px;
-            padding: 14px 16px;
+            border-radius: 15px;
+            padding: 13px 14px;
             position: relative;
-            display: flex;
-            flex-direction: column;
-            justify-content: space-between;
-            box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+            box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07), 0 6px 20px rgba(0, 0, 0, 0.24);
         }
         .kpi-top {
             display: flex;
@@ -326,21 +259,23 @@
             gap: 6px;
         }
         .kpi-label {
-            font-size: 11px;
+            font-size: 10.5px;
             color: var(--sub);
-            font-weight: 500;
-            letter-spacing: 0.1px;
+            font-weight: 600;
+            letter-spacing: 0.2px;
         }
         .kpi-val {
             font-family: 'Outfit', -apple-system, BlinkMacSystemFont, sans-serif;
-            font-size: 28px;
-            line-height: 1.1;
+            font-size: 25px;
             font-weight: 700;
-            margin-top: 6px;
-            letter-spacing: -0.5px;
-            color: #ffffff;
+            margin-top: 5px;
+            letter-spacing: -0.4px;
+            background: linear-gradient(180deg, #ffffff 0%, #dcd4ff 100%);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            background-clip: text;
         }
-        .kpi-sub { font-size: 11px; color: var(--dim); margin-top: 5px; }
+        .kpi-sub { font-size: 11px; color: var(--dim); margin-top: 3px; }
         .num {
             font-family: 'Outfit', -apple-system, BlinkMacSystemFont, sans-serif;
             font-variant-numeric: tabular-nums;
@@ -356,10 +291,10 @@
         }
         .panel {
             background: var(--surface);
-            border-radius: 20px;
-            padding: 16px 18px;
+            border-radius: 16px;
+            padding: 15px 16px;
             min-width: 0;
-            box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+            box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07), 0 8px 24px rgba(0, 0, 0, 0.25);
         }
         .panel-head {
             display: flex;
@@ -415,7 +350,7 @@
         .bar-fill {
             height: 100%;
             border-radius: 999px;
-            background: linear-gradient(90deg, #7c3aed, #a78bfa);
+            background: linear-gradient(90deg, #8b5cf6, #22d3ee);
             transition: width 0.35s ease;
         }
 
@@ -463,9 +398,10 @@
             white-space: nowrap;
         }
         .t-dot { width: 5px; height: 5px; border-radius: 50%; flex-shrink: 0; }
-        .t-violet  { background: rgba(139, 92, 246, 0.16); color: #d8b4fe; }
-        .t-neutral { background: rgba(255, 255, 255, 0.065); color: #cbd5e1; }
-        .t-green   { background: rgba(52, 211, 153, 0.15); color: #6ee7b7; }
+        .t-violet { background: rgba(139, 92, 246, 0.18); color: #d8b4fe; }
+        .t-cyan   { background: rgba(34, 211, 238, 0.15); color: #67e8f9; }
+        .t-green  { background: rgba(52, 211, 153, 0.16); color: #6ee7b7; }
+        .t-amber  { background: rgba(251, 191, 36, 0.16); color: #fcd34d; }
         .access-btn {
             border: none;
             border-radius: 7px;
@@ -491,28 +427,26 @@
             align-items: center;
             gap: 6px;
             padding: 3px 9px;
-            border-radius: 7px;
-            background: rgba(139, 92, 246, 0.18);
-            color: #d8b4fe;
+            border-radius: 8px;
+            background: rgba(34, 211, 238, 0.16);
+            color: #67e8f9;
             font-size: 11px;
             font-weight: 600;
             cursor: pointer;
         }
 
         @media (max-width: 1024px) {
-            .kpi-bento { grid-template-columns: 1fr; }
+            .kpi-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
             .grid-2 { grid-template-columns: 1fr; }
         }
         @media (max-width: 600px) {
             body { padding: 10px; }
-            .topbar { padding: 12px 14px; border-radius: 16px; }
+            .topbar { padding: 12px 13px; }
             .controls { width: 100%; justify-content: space-between; }
-            .kpi-hero { padding: 15px 16px; border-radius: 16px; }
-            .kpi-hero-val { font-size: 32px; }
-            .kpi-subgrid { gap: 8px; }
-            .kpi { padding: 12px; border-radius: 12px; }
-            .kpi-val { font-size: 24px; }
-            .panel { padding: 14px 12px; border-radius: 16px; }
+            .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+            .kpi { padding: 12px; }
+            .kpi-val { font-size: 22px; }
+            .panel { padding: 13px 12px; }
             .funnel-nums { grid-template-columns: 50px 56px 42px; gap: 4px; }
             .fn-users { font-size: 12px; }
             .fn-events { font-size: 11px; }
@@ -558,68 +492,54 @@
             </div>
         </div>
 
-        <div class="kpi-bento">
-            <div class="kpi-hero">
-                <div>
-                    <div class="kpi-top">
-                        <div class="kpi-label">Депозиты Pocket Option</div>
-                        <button type="button" class="info-btn" data-tip="regs_ftd" aria-label="Справка">i</button>
-                    </div>
-                    <div class="kpi-hero-val" id="kDepositsHero">$0.00</div>
-                    <div class="kpi-hero-meta">
-                        <span class="hero-delta" id="kHeroAccess">Доступ открыт: —</span>
-                        <svg id="heroSparkSvg" class="hero-spark" viewBox="0 0 108 28" preserveAspectRatio="none" aria-hidden="true"></svg>
-                    </div>
+        <div class="kpi-grid">
+            <div class="kpi">
+                <div class="kpi-top">
+                    <div class="kpi-label">Всего в боте</div>
+                    <button type="button" class="info-btn" data-tip="total_users" aria-label="Справка">i</button>
                 </div>
-                <div class="kpi-hero-split">
-                    <div>
-                        <div class="hero-stat-lbl">Реги PO</div>
-                        <div class="hero-stat-val" id="kRegsVal">0</div>
-                    </div>
-                    <div>
-                        <div class="hero-stat-lbl">FTD</div>
-                        <div class="hero-stat-val green" id="kFtdVal">0</div>
-                    </div>
-                    <div>
-                        <div class="hero-stat-lbl">Всего в боте</div>
-                        <div class="hero-stat-val" id="kTotalUsers">0</div>
-                    </div>
-                </div>
+                <div class="kpi-val" id="kTotalUsers">—</div>
+                <div class="kpi-sub" id="kAllowedUsers">Доступ: —</div>
             </div>
-
-            <div class="kpi-subgrid">
-                <div class="kpi">
-                    <div class="kpi-top">
-                        <div class="kpi-label">Оборот сегодня</div>
-                        <button type="button" class="info-btn" data-tip="dau_today" aria-label="Справка">i</button>
-                    </div>
-                    <div class="kpi-val" id="kDauToday">—</div>
-                    <div class="kpi-sub" id="kReturningToday">Вернулись: —</div>
+            <div class="kpi">
+                <div class="kpi-top">
+                    <div class="kpi-label">Оборот сегодня</div>
+                    <button type="button" class="info-btn" data-tip="dau_today" aria-label="Справка">i</button>
                 </div>
-                <div class="kpi">
-                    <div class="kpi-top">
-                        <div class="kpi-label">Активные за период</div>
-                        <button type="button" class="info-btn" data-tip="active_period" aria-label="Справка">i</button>
-                    </div>
-                    <div class="kpi-val" id="kActivePeriod">—</div>
-                    <div class="kpi-sub" id="kWau">За 7 дней: —</div>
+                <div class="kpi-val" id="kDauToday">—</div>
+                <div class="kpi-sub" id="kReturningToday">Вернулись: —</div>
+            </div>
+            <div class="kpi">
+                <div class="kpi-top">
+                    <div class="kpi-label">Новые за период</div>
+                    <button type="button" class="info-btn" data-tip="new_users" aria-label="Справка">i</button>
                 </div>
-                <div class="kpi">
-                    <div class="kpi-top">
-                        <div class="kpi-label">Новые за период</div>
-                        <button type="button" class="info-btn" data-tip="new_users" aria-label="Справка">i</button>
-                    </div>
-                    <div class="kpi-val" id="kNewUsers">—</div>
-                    <div class="kpi-sub" id="kNewToday">Сегодня: —</div>
+                <div class="kpi-val" id="kNewUsers">—</div>
+                <div class="kpi-sub" id="kNewToday">Сегодня: —</div>
+            </div>
+            <div class="kpi">
+                <div class="kpi-top">
+                    <div class="kpi-label">Активные</div>
+                    <button type="button" class="info-btn" data-tip="active_period" aria-label="Справка">i</button>
                 </div>
-                <div class="kpi">
-                    <div class="kpi-top">
-                        <div class="kpi-label">Запросы сигналов</div>
-                        <button type="button" class="info-btn" data-tip="signals" aria-label="Справка">i</button>
-                    </div>
-                    <div class="kpi-val" id="kSignals">—</div>
-                    <div class="kpi-sub" id="kEvents">Всего действий: —</div>
+                <div class="kpi-val" id="kActivePeriod">—</div>
+                <div class="kpi-sub" id="kWau">За 7 дней: —</div>
+            </div>
+            <div class="kpi">
+                <div class="kpi-top">
+                    <div class="kpi-label">Запросы сигналов</div>
+                    <button type="button" class="info-btn" data-tip="signals" aria-label="Справка">i</button>
                 </div>
+                <div class="kpi-val" id="kSignals">—</div>
+                <div class="kpi-sub" id="kEvents">Всего действий: —</div>
+            </div>
+            <div class="kpi">
+                <div class="kpi-top">
+                    <div class="kpi-label">Реги PO / FTD</div>
+                    <button type="button" class="info-btn" data-tip="regs_ftd" aria-label="Справка">i</button>
+                </div>
+                <div class="kpi-val" id="kRegsFtd">—</div>
+                <div class="kpi-sub" id="kDeposits">Депозиты: $0</div>
             </div>
         </div>
 
@@ -641,7 +561,7 @@
                         <button type="button" class="info-btn" data-tip="daily" aria-label="Справка">i</button>
                     </div>
                     <div class="legend">
-                        <span><i class="ldot" style="background:#a78bfa"></i>Активные</span>
+                        <span><i class="ldot" style="background:#22d3ee"></i>Активные</span>
                         <span><i class="ldot" style="background:#34d399"></i>Новые</span>
                     </div>
                 </div>
@@ -793,15 +713,15 @@
 
         function eventTag(type) {
             const map = {
-                bot_start:      ['t-neutral', 'Старт'],
-                bot_click:      ['t-neutral', 'Кнопка чата'],
-                miniapp_open:   ['t-neutral', 'Вход в бот'],
-                signal_request: ['t-violet',  'Сигнал'],
-                po_register:    ['t-green',   'Рега PO'],
-                po_ftd:         ['t-green',   'FTD'],
-                po_deposit:     ['t-green',   'Депозит']
+                bot_start:      ['t-cyan',   'Старт'],
+                bot_click:      ['t-violet', 'Кнопка чата'],
+                miniapp_open:   ['t-cyan',   'Вход в бот'],
+                signal_request: ['t-amber',  'Сигнал'],
+                po_register:    ['t-green',  'Рега PO'],
+                po_ftd:         ['t-green',  'FTD'],
+                po_deposit:     ['t-green',  'Депозит']
             };
-            const [cls, label] = map[type] || ['t-neutral', esc(type)];
+            const [cls, label] = map[type] || ['', esc(type)];
             return `<span class="tag ${cls}">${label}</span>`;
         }
 
@@ -861,7 +781,7 @@
                 ],
                 daily: [
                     'Оборот людей по дням',
-                    'Фиолетовая линия — сколько уникальных людей пользовались ботом. Зелёные столбики — сколько новых людей пришло. Наведите на точку, чтобы увидеть число сигналов.'
+                    'Голубая линия — сколько уникальных людей пользовались ботом в каждый день. Зелёные столбики — сколько новых людей пришло в этот день. Наведите на день, чтобы увидеть число сигналов.'
                 ],
                 top_actions: [
                     'Популярные действия',
@@ -949,30 +869,6 @@
             document.getElementById('btnLogout').style.display = getAdminKey() ? 'inline-flex' : 'none';
         }
 
-        function formatPeriodRange(days) {
-            const now = new Date();
-            const fmt = d => d.toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' });
-            const tm = now.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
-            if (days === 1) return `Последние 24ч · ${fmt(now)} · ${tm}`;
-            const start = new Date(now.getTime() - (days - 1) * 86400000);
-            return `${fmt(start)} — ${fmt(now)} ${now.getFullYear()} · ${tm}`;
-        }
-
-        function renderHeroSpark(daily) {
-            const svg = document.getElementById('heroSparkSvg');
-            if (!svg) return;
-            const vals = (daily || []).map(d => Number(d.signals || d.active_users || 0));
-            if (vals.length < 2) { svg.innerHTML = ''; return; }
-            const max = Math.max(1, ...vals);
-            const w = 108, h = 28, pad = 3;
-            const pts = vals.map((v, i) => {
-                const x = (i / (vals.length - 1)) * (w - pad * 2) + pad;
-                const y = h - pad - (v / max) * (h - pad * 2);
-                return `${x.toFixed(1)},${y.toFixed(1)}`;
-            }).join(' ');
-            svg.innerHTML = `<polyline fill="none" stroke="#34d399" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" points="${pts}" opacity="0.88"/>`;
-        }
-
         async function loadAll() {
             try {
                 const search = document.getElementById('userSearchInput').value.trim();
@@ -986,7 +882,7 @@
                 renderOverview(ov);
                 renderEvents(ev.events || []);
                 renderUsers(us.users || []);
-                document.getElementById('lastUpdated').textContent = formatPeriodRange(currentDays);
+                document.getElementById('lastUpdated').textContent = `Обновлено ${new Date().toLocaleTimeString('ru-RU')}`;
             } catch (err) {
                 if (err.message === 'UNAUTHORIZED') {
                     sessionStorage.removeItem('vb_admin_key');
@@ -999,11 +895,8 @@
 
         function renderOverview(ov) {
             const k = ov.kpi || {};
-            document.getElementById('kDepositsHero').textContent = `$${Number(k.totalDepositsUsd || 0).toFixed(2)}`;
-            document.getElementById('kHeroAccess').textContent = `Доступ открыт: ${k.allowedUsers ?? 0} из ${k.totalUsers ?? 0}`;
-            document.getElementById('kRegsVal').textContent = k.totalRegs ?? 0;
-            document.getElementById('kFtdVal').textContent = k.totalFtd ?? 0;
             document.getElementById('kTotalUsers').textContent = k.totalUsers ?? 0;
+            document.getElementById('kAllowedUsers').textContent = `Доступ: ${k.allowedUsers ?? 0}`;
             document.getElementById('kDauToday').textContent = k.dauToday ?? 0;
             document.getElementById('kReturningToday').textContent = `Вернулись: ${k.returningToday ?? 0}`;
             document.getElementById('kNewUsers').textContent = k.newUsersPeriod ?? 0;
@@ -1012,7 +905,8 @@
             document.getElementById('kWau').textContent = `За 7 дней: ${k.wau7d ?? 0}`;
             document.getElementById('kSignals').textContent = k.signalsPeriod ?? 0;
             document.getElementById('kEvents').textContent = `Всего действий: ${k.eventsPeriod ?? 0}`;
-            renderHeroSpark(ov.daily || []);
+            document.getElementById('kRegsFtd').textContent = `${k.totalRegs ?? 0} / ${k.totalFtd ?? 0}`;
+            document.getElementById('kDeposits').textContent = `Депозиты: $${Number(k.totalDepositsUsd || 0).toFixed(2)}`;
 
             const funnel = ov.funnel || [];
             const maxUsers = Math.max(1, ...funnel.map(f => Number(f.users || 0)));
@@ -1097,7 +991,7 @@
                     const tags = [];
                     if (u.is_allowed) tags.push('<span class="tag t-green"><i class="t-dot" style="background:var(--green)"></i>Доступ</span>');
                     if (u.has_deposited) tags.push(`<span class="tag t-green">$${Number(u.deposit_amount || 0).toFixed(0)}</span>`);
-                    else if (u.pocket_id) tags.push(`<span class="tag t-violet">PO ${esc(u.pocket_id)}</span>`);
+                    else if (u.pocket_id) tags.push(`<span class="tag t-cyan">PO ${esc(u.pocket_id)}</span>`);
                     if (!tags.length) tags.push('<span class="muted">Без доступа</span>');
                     const toggleBtn = u.is_allowed
                         ? `<button type="button" class="access-btn revoke" onclick="toggleUserAccess(event, ${u.chat_id}, false, this)">Закрыть</button>`
@@ -1144,13 +1038,14 @@
 
             const ctx = canvas.getContext('2d');
             const areaGrad = ctx.createLinearGradient(0, 0, 0, 210);
-            areaGrad.addColorStop(0, 'rgba(139, 92, 246, 0.28)');
-            areaGrad.addColorStop(0.6, 'rgba(139, 92, 246, 0.08)');
+            areaGrad.addColorStop(0, 'rgba(34, 211, 238, 0.36)');
+            areaGrad.addColorStop(0.55, 'rgba(139, 92, 246, 0.14)');
             areaGrad.addColorStop(1, 'rgba(139, 92, 246, 0.0)');
 
             const lineGrad = ctx.createLinearGradient(0, 0, canvas.parentElement.clientWidth || 600, 0);
-            lineGrad.addColorStop(0, '#c4b5fd');
-            lineGrad.addColorStop(1, '#8b5cf6');
+            lineGrad.addColorStop(0, '#a78bfa');
+            lineGrad.addColorStop(0.5, '#6366f1');
+            lineGrad.addColorStop(1, '#22d3ee');
 
             if (dailyChartInstance) {
                 dailyChartInstance.destroy();
@@ -1175,7 +1070,7 @@
                             pointRadius: 0,
                             pointHitRadius: 14,
                             pointHoverRadius: 5,
-                            pointHoverBackgroundColor: '#c4b5fd',
+                            pointHoverBackgroundColor: '#22d3ee',
                             pointHoverBorderColor: '#ffffff',
                             pointHoverBorderWidth: 2,
                             order: 1
