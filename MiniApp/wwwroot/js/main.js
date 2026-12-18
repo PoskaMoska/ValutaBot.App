@@ -1,7 +1,7 @@
-import { initPriceWebSocket, closePriceWebSocket, handleWakeupReconnect, resetWebSocketBackoff, syncTime, syncSession, executeAnalysis, cancelAnalysis, resetSignalKey, fetchHotPairs, syncUserLangToServer } from './api.js?v=20261218_tactile9';
+import { initPriceWebSocket, closePriceWebSocket, handleWakeupReconnect, resetWebSocketBackoff, syncTime, syncSession, executeAnalysis, cancelAnalysis, resetSignalKey, fetchHotPairs, syncUserLangToServer } from './api.js?v=20261218_tactile14';
 import { tg, getCustomInitData, currentAsset, currentTf, setCurrentAsset, setCurrentTf, timeOffset, setNetworkOnlineState, clearExpiredAuthParams, getTfSeconds, getTrafficLightThresholds, getSessionMeta, setSessionMeta, stripOtcSuffix, formatAssetForMarket, getMarketAssetsList } from './state.js?v=20261215_premium4';
 export { tg, getCustomInitData, currentAsset, currentTf };
-import { switchResultTab, updateTrafficLight, showNetworkBanner, hideNetworkBanner, renderError, updateCanvasDimensions, hapticImpact, hapticSelection } from './ui.js?v=20261218_tactile9';
+import { switchResultTab, updateTrafficLight, showNetworkBanner, hideNetworkBanner, renderError, updateCanvasDimensions, hapticImpact, hapticSelection } from './ui.js?v=20261218_tactile14';
 import { initLanguage, setCurrentLang, getCurrentLang, applyStaticTranslations, t } from './i18n.js?v=20261218_tactile9';
 
 const FLAG_SVGS = {
@@ -798,16 +798,6 @@ function handleGlobalInteraction(e) {
     const btnGet = target.closest('#btnGet');
     if (btnGet) {
         hapticImpact('medium');
-        const wrap = btnGet.closest('.btn-analyze-wrap');
-        if (wrap) {
-            const rect = wrap.getBoundingClientRect();
-            const wave = document.createElement('span');
-            wave.className = 'btn-pulse-wave';
-            wave.style.left = `${(e.clientX ? e.clientX - rect.left : rect.width / 2)}px`;
-            wave.style.top = `${(e.clientY ? e.clientY - rect.top : rect.height / 2)}px`;
-            wrap.appendChild(wave);
-            setTimeout(() => wave.remove(), 580);
-        }
         executeAnalysis();
         return;
     }
@@ -911,14 +901,11 @@ function updateCountdown() {
     const nextText = `${mins}:${secs.toString().padStart(2, '0')}`;
     const { greenThresh, yellowThresh } = getTrafficLightThresholds(tfSec);
     let nextClass = 'time';
-    let barState = '';
     if (remaining <= greenThresh) {
         nextClass = 'time critical';
-        barState = 'action';
         updateTrafficLight('action');
     } else if (remaining <= yellowThresh) {
         nextClass = 'time warning';
-        barState = 'prepare';
         updateTrafficLight('prepare');
     } else {
         updateTrafficLight('wait');
@@ -930,12 +917,6 @@ function updateCountdown() {
     if (nextText !== lastCandleText) {
         cachedCandleTimeEl.textContent = nextText;
         lastCandleText = nextText;
-    }
-    const barEl = document.getElementById('candleProgressFill');
-    if (barEl) {
-        const pct = Math.max(0, Math.min(100, (remaining / Math.max(1, tfSec - 1)) * 100));
-        barEl.style.width = `${pct.toFixed(1)}%`;
-        barEl.className = barState ? `candle-progress-fill ${barState}` : 'candle-progress-fill';
     }
 }
 

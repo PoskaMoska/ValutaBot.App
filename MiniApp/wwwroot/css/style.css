@@ -993,98 +993,39 @@
             transform: scale(1.1);
         }
 
-        /* ─── Analyze Button (Deep Amethyst Crystal + Conic Border Beam + Pure-CSS Spark + Tap Pulse) ─── */
-        .btn-analyze-wrap {
-            position: relative;
-            margin-top: 12px;
-            padding: 2px;
-            border-radius: calc(var(--radius) + 2px);
-            background: rgba(167, 139, 250, 0.22);
-            overflow: hidden;
-            box-shadow:
-                0 10px 30px rgba(109, 40, 217, 0.38),
-                0 0 24px rgba(139, 92, 246, 0.18);
-            transition: transform 0.18s ease, box-shadow 0.28s ease;
-        }
-        .btn-analyze-wrap::before {
-            content: '';
-            position: absolute;
-            top: 50%;
-            left: 50%;
-            width: 580px;
-            height: 580px;
-            margin-top: -290px;
-            margin-left: -290px;
-            background: conic-gradient(
-                from 0deg,
-                transparent 0deg,
-                transparent 235deg,
-                rgba(139, 92, 246, 0.65) 275deg,
-                #f5f3ff 312deg,
-                #22d3ee 336deg,
-                transparent 360deg
-            );
-            animation: arcaneBeamSpin 3.6s linear infinite;
-            pointer-events: none;
-            z-index: 0;
-        }
-        @keyframes arcaneBeamSpin {
-            from { transform: rotate(0deg); }
-            to { transform: rotate(360deg); }
-        }
-        .btn-analyze-wrap:hover {
-            box-shadow:
-                0 12px 36px rgba(124, 58, 237, 0.52),
-                0 0 30px rgba(167, 139, 250, 0.28);
-            transform: translateY(-1px);
-        }
-        .btn-analyze-wrap:active {
-            transform: scale(0.98);
-        }
-        .btn-analyze-wrap:has(.btn-analyze:disabled)::before {
-            animation-duration: 1.4s;
-        }
+        /* ─── Analyze Button ─── */
         .btn-analyze {
             width: 100%;
             height: var(--btn-h);
-            background:
-                radial-gradient(ellipse 78% 110% at 50% 115%, rgba(167, 139, 250, 0.72) 0%, rgba(109, 40, 217, 0.58) 38%, rgba(34, 15, 82, 0.96) 76%, rgba(18, 9, 46, 0.99) 100%);
+            background: linear-gradient(135deg, #9d6cff 0%, #7c3aed 45%, #4f46e5 75%, #06b6d4 100%);
+            background-size: 220% 220%;
             border: none;
-            color: #ffffff;
+            color: white;
             border-radius: var(--radius);
             font-weight: 800;
-            font-size: 14px;
+            font-size: 14.5px;
             letter-spacing: 1.4px;
             text-transform: uppercase;
             cursor: pointer;
-            margin-top: 0;
-            display: inline-flex;
-            align-items: center;
-            justify-content: center;
-            gap: 9px;
-            transition: background 0.25s ease, opacity 0.2s ease;
+            margin-top: 12px;
+            transition: all 0.35s cubic-bezier(0.4, 0, 0.2, 1);
             box-shadow:
-                inset 0 1px 1px rgba(233, 213, 255, 0.34),
-                inset 0 -14px 26px rgba(139, 92, 246, 0.36);
-            text-shadow: 0 0 14px rgba(216, 180, 254, 0.65);
+                0 8px 26px rgba(124, 58, 237, 0.46),
+                0 0 18px rgba(6, 182, 212, 0.16),
+                inset 0 1px 1px rgba(255, 255, 255, 0.45);
             position: relative;
             z-index: 1;
             overflow: hidden;
+            animation: btnShimmer 5s ease-in-out infinite;
         }
-        /* Guaranteed crisp 4-point arcane star ✦ (pure CSS clip-path, never fails in WebView) */
-        .btn-analyze::before {
-            content: '';
-            width: 14px;
-            height: 14px;
-            flex-shrink: 0;
-            background: linear-gradient(135deg, #ffffff 0%, #e9d5ff 55%, #67e8f9 100%);
-            clip-path: polygon(50% 0%, 62% 38%, 100% 50%, 62% 62%, 50% 100%, 38% 62%, 0% 50%, 38% 38%);
-            filter: drop-shadow(0 0 7px rgba(233, 213, 255, 0.95));
-            animation: sparkPulse 2.6s ease-in-out infinite;
+        .btn-analyze:hover {
+            box-shadow: 0 12px 34px rgba(124, 58, 237, 0.62), inset 0 1px 1px rgba(255, 255, 255, 0.55);
+            transform: translateY(-1px);
         }
-        @keyframes sparkPulse {
-            0%, 100% { transform: scale(0.95) rotate(0deg); opacity: 0.9; }
-            50% { transform: scale(1.18) rotate(18deg); opacity: 1; }
+        @keyframes btnShimmer {
+            0% { background-position: 0% 50%; }
+            50% { background-position: 100% 50%; }
+            100% { background-position: 0% 50%; }
         }
         .btn-analyze::after {
             content: '';
@@ -1092,9 +1033,9 @@
             top: 0;
             bottom: 0;
             left: -60%;
-            width: 48%;
-            background: linear-gradient(105deg, transparent 15%, rgba(233, 213, 255, 0.20) 50%, transparent 85%);
-            animation: btnSheenSweep 5s ease-in-out infinite;
+            width: 55%;
+            background: linear-gradient(105deg, transparent 15%, rgba(255, 255, 255, 0.26) 50%, transparent 85%);
+            animation: btnSheenSweep 4.6s ease-in-out infinite;
             pointer-events: none;
         }
         @keyframes btnSheenSweep {
@@ -1103,30 +1044,8 @@
             95% { transform: translateX(340%); opacity: 0; }
             100% { transform: translateX(340%); opacity: 0; }
         }
-        /* Expanding luminous tap pulse wave */
-        .btn-pulse-wave {
-            position: absolute;
-            width: 24px;
-            height: 24px;
-            margin-left: -12px;
-            margin-top: -12px;
-            border-radius: 50%;
-            background: radial-gradient(circle, rgba(255, 255, 255, 0.72) 0%, rgba(196, 181, 253, 0.45) 45%, transparent 72%);
-            pointer-events: none;
-            z-index: 3;
-            animation: btnTapWave 0.55s cubic-bezier(0.16, 1, 0.3, 1) forwards;
-        }
-        @keyframes btnTapWave {
-            0% { transform: scale(0.5); opacity: 0.95; }
-            100% { transform: scale(16); opacity: 0; }
-        }
-        .btn-analyze:hover {
-            background:
-                radial-gradient(ellipse 82% 115% at 50% 112%, rgba(192, 132, 252, 0.80) 0%, rgba(124, 58, 237, 0.65) 40%, rgba(42, 18, 98, 0.96) 78%, rgba(22, 11, 56, 0.99) 100%);
-        }
-        .btn-analyze:active { transform: none; }
-        .btn-analyze:disabled { opacity: 0.82; cursor: not-allowed; }
-        .btn-analyze:disabled::before { animation-duration: 1s; }
+        .btn-analyze:active { transform: scale(0.97) translateY(0); box-shadow: 0 4px 12px rgba(124, 77, 255, 0.35); }
+        .btn-analyze:disabled { opacity: 0.65; transform: none; box-shadow: none; animation: none; cursor: not-allowed; }
         .btn-analyze:disabled::after { animation: none; opacity: 0; }
 
         /* ─── Results (Borderless Magical Glass Cards with Inner Glow) ─── */
@@ -1333,38 +1252,12 @@
             background: rgba(255, 255, 255, 0.048);
             border: none;
             border-radius: 12px;
-            padding: 10px 14px 12px;
+            padding: 10px 14px;
             margin-top: 12px;
             display: flex;
             align-items: center;
             justify-content: space-between;
             position: relative;
-            overflow: hidden;
-        }
-        .candle-progress-track {
-            position: absolute;
-            left: 0;
-            right: 0;
-            bottom: 0;
-            height: 2.5px;
-            background: rgba(255, 255, 255, 0.04);
-            pointer-events: none;
-        }
-        .candle-progress-fill {
-            height: 100%;
-            width: 100%;
-            border-radius: 0 2px 2px 0;
-            background: linear-gradient(90deg, rgba(139, 92, 246, 0.45), #a78bfa);
-            box-shadow: 0 0 8px rgba(139, 92, 246, 0.55);
-            transition: width 0.85s linear, background 0.3s ease, box-shadow 0.3s ease;
-        }
-        .candle-progress-fill.prepare {
-            background: linear-gradient(90deg, rgba(245, 158, 11, 0.5), #fbbf24);
-            box-shadow: 0 0 9px rgba(251, 191, 36, 0.6);
-        }
-        .candle-progress-fill.action {
-            background: linear-gradient(90deg, rgba(16, 185, 129, 0.55), #00e676);
-            box-shadow: 0 0 10px rgba(0, 230, 118, 0.72);
         }
         .candle-countdown .label { font-size: 10px; color: var(--dim); text-transform: uppercase; letter-spacing: 0.8px; font-weight: 700; }
         .candle-countdown .time { font-size: 18px; font-weight: 800; font-family: 'Unbounded', sans-serif; color: var(--accent); min-width: 56px; text-align: right; letter-spacing: 1px; }
