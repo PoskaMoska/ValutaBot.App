@@ -507,30 +507,43 @@ function unlockRulerAudio() {
 }
 
 function playRulerTickFeedback() {
-    // 1. Crisp Telegram Haptic + Vibration API fallback
-    hapticImpact('light');
-    hapticSelection();
+    // 1. Firm Telegram Haptic (medium only — avoid trailing selectionChanged which overrides impact on mobile)
+    hapticImpact('medium');
     try {
         if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
-            navigator.vibrate(7);
+            navigator.vibrate(14);
         }
     } catch (_) {}
 
-    // 2. Subtle precision mechanical click (like iOS camera zoom / watch crown)
+    // 2. Crisp mechanical detent click tuned for both mobile speakers & desktop
     try {
         if (rulerAudioCtx && rulerAudioCtx.state === 'running') {
             const now = rulerAudioCtx.currentTime;
+            // Warm body tick (audible on tiny phone speakers)
             const osc = rulerAudioCtx.createOscillator();
             const gain = rulerAudioCtx.createGain();
             osc.type = 'triangle';
-            osc.frequency.setValueAtTime(1450, now);
-            osc.frequency.exponentialRampToValueAtTime(420, now + 0.012);
-            gain.gain.setValueAtTime(0.085, now);
-            gain.gain.exponentialRampToValueAtTime(0.0008, now + 0.014);
+            osc.frequency.setValueAtTime(1050, now);
+            osc.frequency.exponentialRampToValueAtTime(280, now + 0.018);
+            gain.gain.setValueAtTime(0.24, now);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + 0.020);
             osc.connect(gain);
             gain.connect(rulerAudioCtx.destination);
             osc.start(now);
-            osc.stop(now + 0.016);
+            osc.stop(now + 0.022);
+
+            // Short high crisp snap transient
+            const snap = rulerAudioCtx.createOscillator();
+            const snapGain = rulerAudioCtx.createGain();
+            snap.type = 'sine';
+            snap.frequency.setValueAtTime(2400, now);
+            snap.frequency.exponentialRampToValueAtTime(900, now + 0.006);
+            snapGain.gain.setValueAtTime(0.14, now);
+            snapGain.gain.exponentialRampToValueAtTime(0.001, now + 0.007);
+            snap.connect(snapGain);
+            snapGain.connect(rulerAudioCtx.destination);
+            snap.start(now);
+            snap.stop(now + 0.008);
         }
     } catch (_) {}
 
