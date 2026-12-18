@@ -55,21 +55,27 @@
             touch-action: manipulation;
         }
 
-        /* ─── Calm Obsidian-Violet Precision Canvas + Subtle Micro-Grid ─── */
+        /* ─── Animated Premium Mesh Background ─── */
         body::before {
             content: '';
             position: fixed;
             inset: 0;
             background:
-                radial-gradient(ellipse 68% 42% at 50% 8%, rgba(124, 58, 237, 0.14) 0%, transparent 62%),
-                linear-gradient(rgba(167, 139, 250, 0.032) 1px, transparent 1px),
-                linear-gradient(90deg, rgba(167, 139, 250, 0.032) 1px, transparent 1px);
-            background-size: 100% 100%, 34px 34px, 34px 34px;
+                radial-gradient(ellipse at 15% 30%, rgba(139, 92, 246, 0.15) 0%, transparent 50%),
+                radial-gradient(ellipse at 85% 20%, rgba(6, 182, 212, 0.12) 0%, transparent 45%),
+                radial-gradient(ellipse at 50% 90%, rgba(217, 70, 239, 0.1) 0%, transparent 55%);
             pointer-events: none;
             z-index: 0;
+            animation: meshPulse 12s ease-in-out infinite alternate;
         }
 
-        /* ─── Subtle Background Stardust ─── */
+        @keyframes meshPulse {
+            0% { transform: scale(1) translate(0, 0); opacity: 0.8; }
+            50% { transform: scale(1.05) translate(2%, -2%); opacity: 1; }
+            100% { transform: scale(1) translate(-2%, 2%); opacity: 0.8; }
+        }
+
+        /* ─── Animated background particles ─── */
 
         .particle-field {
             position: fixed;
@@ -77,7 +83,6 @@
             pointer-events: none;
             z-index: 0;
             overflow: hidden;
-            opacity: 0.36;
         }
         .particle-field .p {
             position: absolute;
@@ -651,36 +656,49 @@
 
         /* ─── Selector Section ─── */
         .selector-section {
-            background: linear-gradient(165deg, rgba(14, 10, 34, 0.84) 0%, rgba(7, 5, 19, 0.92) 100%);
-            backdrop-filter: blur(12px);
-            -webkit-backdrop-filter: blur(12px);
-            border: 1px solid rgba(162, 114, 255, 0.14);
-            border-radius: 22px;
-            padding: 15px 14px 14px;
+            background: linear-gradient(160deg, rgba(16, 11, 38, 0.80) 0%, rgba(8, 5, 22, 0.88) 100%);
+            backdrop-filter: blur(10px);
+            -webkit-backdrop-filter: blur(10px);
+            border: 1px solid rgba(162, 114, 255, 0.20);
+            border-radius: 20px;
+            padding: 16px;
             margin-bottom: 12px;
             position: relative;
             z-index: 50;
             box-shadow:
-                0 14px 36px rgba(0, 0, 0, 0.44),
-                inset 0 1px 0 rgba(255, 255, 255, 0.06);
+                0 12px 34px rgba(0,0,0,0.40),
+                inset 0 1px 0 rgba(255,255,255,0.08);
         }
         .selector-section::before {
             content: '';
             position: absolute;
-            top: 0; left: 18%; right: 18%;
+            top: 0; left: 14%; right: 14%;
             height: 1px;
-            background: linear-gradient(90deg, transparent, rgba(167, 139, 250, 0.45), transparent);
+            background: linear-gradient(90deg, transparent, rgba(162, 114, 255, 0.55), rgba(34, 211, 238, 0.35), transparent);
             pointer-events: none;
         }
         .sel-grid {
             display: grid;
             grid-template-columns: 1fr 1fr;
             gap: 10px;
-            margin-bottom: 10px;
+            margin-bottom: 8px;
             position: relative;
         }
         .sel-grid.sel-grid-single {
             grid-template-columns: 1fr;
+        }
+        .sel-grid.sel-grid-single .dropdown-trigger {
+            justify-content: center;
+            padding: 0 36px;
+        }
+        .sel-grid.sel-grid-single .dropdown-val {
+            text-align: center;
+        }
+        .sel-grid.sel-grid-single .dropdown-arrow {
+            position: absolute;
+            right: 14px;
+            top: 50%;
+            transform: translateY(-50%);
         }
         .sel-label { font-size: 9px; color: var(--dim); text-transform: uppercase; letter-spacing: 1px; margin-bottom: 4px; font-weight: 700; display: block; }
         .dropdown-trigger {
@@ -911,31 +929,33 @@
             text-shadow: 0 0 12px rgba(167, 139, 250, 0.65);
         }
 
-        /* ─── Analyze Button (Calm Deep-Violet Luminous Instrument CTA) ─── */
+        /* ─── Analyze Button ─── */
         .btn-analyze {
             width: 100%;
             height: var(--btn-h);
-            background: linear-gradient(135deg, #8b5cf6 0%, #6d28d9 55%, #4f46e5 100%);
-            background-size: 180% 180%;
+            background: linear-gradient(135deg, #9d6cff 0%, #7c3aed 45%, #4f46e5 75%, #06b6d4 100%);
+            background-size: 220% 220%;
             border: none;
             color: white;
             border-radius: var(--radius);
             font-weight: 800;
-            font-size: 14px;
-            letter-spacing: 1.3px;
+            font-size: 14.5px;
+            letter-spacing: 1.4px;
             text-transform: uppercase;
             cursor: pointer;
             margin-top: 12px;
-            transition: all 0.28s cubic-bezier(0.4, 0, 0.2, 1);
+            transition: all 0.35s cubic-bezier(0.4, 0, 0.2, 1);
             box-shadow:
-                0 8px 26px rgba(109, 40, 217, 0.44),
-                inset 0 1px 1px rgba(255, 255, 255, 0.34);
+                0 8px 26px rgba(124, 58, 237, 0.46),
+                0 0 18px rgba(6, 182, 212, 0.16),
+                inset 0 1px 1px rgba(255, 255, 255, 0.45);
             position: relative;
             z-index: 1;
             overflow: hidden;
+            animation: btnShimmer 5s ease-in-out infinite;
         }
         .btn-analyze:hover {
-            box-shadow: 0 12px 32px rgba(124, 58, 237, 0.58), inset 0 1px 1px rgba(255, 255, 255, 0.44);
+            box-shadow: 0 12px 34px rgba(124, 58, 237, 0.62), inset 0 1px 1px rgba(255, 255, 255, 0.55);
             transform: translateY(-1px);
         }
 
@@ -965,77 +985,8 @@
         .btn-analyze:disabled { opacity: 0.65; transform: none; box-shadow: none; animation: none; cursor: not-allowed; }
         .btn-analyze:disabled::after { animation: none; opacity: 0; }
 
-        /* ─── Results (Asymmetric Hero Signal Hierarchy + Rolling Digits) ─── */
-        .results-grid {
-            display: grid;
-            grid-template-columns: 1.12fr 0.88fr;
-            gap: 8px;
-            margin-top: 10px;
-        }
-        .res-card.res-card-prob {
-            padding: 14px 10px 10px;
-            min-height: 118px;
-            border-radius: 18px;
-        }
-        .res-card.res-card-prob .res-value {
-            font-family: 'Outfit', 'Unbounded', sans-serif;
-            font-size: 34px;
-            line-height: 1.05;
-            letter-spacing: -0.8px;
-            margin: 4px 0 3px;
-            font-variant-numeric: tabular-nums;
-        }
-        .res-card.res-card-dir {
-            padding: 14px 10px 10px;
-            min-height: 118px;
-            border-radius: 18px;
-        }
-        .res-card.res-card-dir .res-value {
-            font-size: 19px;
-            letter-spacing: 0.4px;
-            margin: 6px 0 4px;
-        }
-        .res-card.res-card-dur {
-            grid-column: 1 / -1;
-            flex-direction: row;
-            align-items: center;
-            justify-content: space-between;
-            min-height: 56px;
-            padding: 9px 16px;
-            border-radius: 14px;
-            text-align: left;
-        }
-        .res-card.res-card-dur .res-dur-meta {
-            display: flex;
-            flex-direction: column;
-            align-items: flex-start;
-            gap: 2px;
-        }
-        .res-card.res-card-dur .res-label {
-            margin-bottom: 0;
-            min-height: 0;
-        }
-        .res-card.res-card-dur .res-value {
-            font-size: 16px;
-            margin: 0;
-        }
-        .res-card.res-card-dur #durChart {
-            margin-top: 0;
-            width: auto;
-            min-width: 48px;
-            max-width: 140px;
-            height: 36px;
-            justify-content: flex-end;
-        }
-
-        /* Rolling-digit micro-animation (GPU transform + opacity) */
-        @keyframes digitRollIn {
-            0% { opacity: 0; transform: translateY(7px) scale(0.96); }
-            100% { opacity: 1; transform: translateY(0) scale(1); }
-        }
-        .digit-roll-in {
-            animation: digitRollIn 0.24s cubic-bezier(0.22, 1, 0.36, 1);
-        }
+        /* ─── Results (Borderless Magical Glass Cards with Inner Glow) ─── */
+        .results-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 10px; }
         .weak-signal-hint {
             display: none;
             align-items: center;

@@ -718,11 +718,6 @@ export async function executeAnalysis() {
                 resDir.style.color = 'var(--dim)';
                 if (sphere) sphere.classList.add('neutral-signal');
             }
-            if (resDir.classList) {
-                resDir.classList.remove('digit-roll-in');
-                void resDir.offsetWidth;
-                resDir.classList.add('digit-roll-in');
-            }
         }
 
         const probEl = document.getElementById('resProb');
@@ -730,11 +725,6 @@ export async function executeAnalysis() {
         if (probEl) {
             probEl.innerText = displayProbNum + '%';
             probEl.style.color = displayProbNum >= 68 ? '#ffd600' : displayProbNum >= 60 ? '#00e676' : displayProbNum >= 55 ? '#a78bfa' : 'var(--subtext)';
-            if (probEl.classList) {
-                probEl.classList.remove('digit-roll-in');
-                void probEl.offsetWidth;
-                probEl.classList.add('digit-roll-in');
-            }
         }
         const resultsGrid = document.getElementById('resultsGrid');
         if (resultsGrid) {

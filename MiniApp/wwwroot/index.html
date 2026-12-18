@@ -26,7 +26,7 @@
             });
         }
     </script>
-    <link rel="stylesheet" href="/css/style.css?v=20261218_tactile1">
+    <link rel="stylesheet" href="/css/style.css?v=20261218_tactile2">
 </head>
 <body>
 
@@ -187,9 +187,9 @@
             </div>
         </div>
 
-        <!-- Hero Signal Hierarchy (Probability + Direction Hero Row, Duration Strip below) -->
+        <!-- Top 3 result cards (always visible after analysis) -->
         <div class='results-grid' id='resultsGrid' style='display:none'>
-            <div class='res-card res-card-prob'>
+            <div class='res-card'>
                 <div class='res-label' style='display:flex; flex-direction:column; justify-content:center; align-items:center; width:100%; gap: 4px; padding-bottom: 2px;'>
                     <span id='goldenSetupBadgeMain' style='display:none;font-size:8px;color:#ffd600;font-weight:700;background:rgba(255,214,0,0.1);border:1px solid rgba(255,214,0,0.3);padding:2px 4px;border-radius:4px;letter-spacing:0.5px;text-transform:uppercase;'>⭐ Golden</span>
                     <span data-i18n='res_prob'>Вероятность</span>
@@ -198,18 +198,16 @@
                 <div class='res-sub' id='resProbFact'></div>
                 <div class='res-chart' id='probChart'></div>
             </div>
-            <div class='res-card res-card-dir'>
+            <div class='res-card'>
                 <div class='res-label' id='resDirLabel' data-i18n='res_dir'>Направление</div>
                 <div class='res-value' id='resDir' style='color:var(--subtext)'>--</div>
                 <div class='res-dir-chart' id='dirChart'>
                     <svg viewBox='0 0 80 40'><path d='M10 35 L40 5 L70 35' stroke='var(--dim)' stroke-width='2.5' fill='none' stroke-linecap='round' stroke-linejoin='round' opacity='0.3'/></svg>
                 </div>
             </div>
-            <div class='res-card res-card-dur'>
-                <div class='res-dur-meta'>
-                    <div class='res-label' data-i18n='res_time'>Время</div>
-                    <div class='res-value' id='resDur' style='color:var(--subtext)'>--</div>
-                </div>
+            <div class='res-card'>
+                <div class='res-label' data-i18n='res_time'>Время</div>
+                <div class='res-value' id='resDur' style='color:var(--subtext)'>--</div>
                 <div class='res-chart' id='durChart'></div>
             </div>
         </div>
@@ -291,6 +289,6 @@
         </div>
     </div>
     
-    <script type="module" src="/js/main.js?v=20261218_tactile1"></script>
+    <script type="module" src="/js/main.js?v=20261218_tactile2"></script>
 </body>
 </html>

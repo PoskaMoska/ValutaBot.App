@@ -1,4 +1,4 @@
-import { initPriceWebSocket, closePriceWebSocket, handleWakeupReconnect, resetWebSocketBackoff, syncTime, syncSession, executeAnalysis, cancelAnalysis, resetSignalKey, fetchHotPairs, syncUserLangToServer } from './api.js?v=20261218_tactile1';
+import { initPriceWebSocket, closePriceWebSocket, handleWakeupReconnect, resetWebSocketBackoff, syncTime, syncSession, executeAnalysis, cancelAnalysis, resetSignalKey, fetchHotPairs, syncUserLangToServer } from './api.js?v=20261218_tactile2';
 import { tg, getCustomInitData, currentAsset, currentTf, setCurrentAsset, setCurrentTf, timeOffset, setNetworkOnlineState, clearExpiredAuthParams, getTfSeconds, getTrafficLightThresholds, getSessionMeta, setSessionMeta, stripOtcSuffix, formatAssetForMarket, getMarketAssetsList } from './state.js?v=20261215_premium4';
 export { tg, getCustomInitData, currentAsset, currentTf };
 import { switchResultTab, updateTrafficLight, showNetworkBanner, hideNetworkBanner, renderError, updateCanvasDimensions, hapticImpact, hapticSelection } from './ui.js?v=20261216_magic3d2';
@@ -491,13 +491,6 @@ function setAsset(el) {
     refreshHotPairs();
 }
 
-function triggerRollAnim(el) {
-    if (!el || !el.classList) return;
-    el.classList.remove('digit-roll-in');
-    void el.offsetWidth;
-    el.classList.add('digit-roll-in');
-}
-
 let isProgrammaticRulerScroll = false;
 let rulerProgrammaticTimer = null;
 
@@ -537,10 +530,7 @@ function setTf(el, opts = {}) {
     }
     setCurrentTf(tf);
     const selEl = document.getElementById('selectedTf');
-    if (selEl) {
-        selEl.innerText = tf.toUpperCase();
-        triggerRollAnim(selEl);
-    }
+    if (selEl) selEl.innerText = tf.toUpperCase();
     document.querySelectorAll('.tf-btn').forEach(i => i.classList.remove('active'));
     el.classList.add('active');
     const sphere = document.getElementById('mainSphere');
@@ -591,10 +581,7 @@ function initTfRuler() {
                 hapticSelection();
                 track.querySelectorAll('.tf-btn').forEach(b => b.classList.toggle('active', b === centered));
                 const selEl = document.getElementById('selectedTf');
-                if (selEl) {
-                    selEl.innerText = tf;
-                    triggerRollAnim(selEl);
-                }
+                if (selEl) selEl.innerText = tf;
             }
             if (settleTimer) clearTimeout(settleTimer);
             settleTimer = setTimeout(() => {
@@ -799,7 +786,6 @@ function updateCountdown() {
     }
     if (nextText !== lastCandleText) {
         cachedCandleTimeEl.textContent = nextText;
-        triggerRollAnim(cachedCandleTimeEl);
         lastCandleText = nextText;
     }
 }
