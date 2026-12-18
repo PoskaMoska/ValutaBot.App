@@ -2,7 +2,34 @@ import { initPriceWebSocket, closePriceWebSocket, handleWakeupReconnect, resetWe
 import { tg, getCustomInitData, currentAsset, currentTf, setCurrentAsset, setCurrentTf, timeOffset, setNetworkOnlineState, clearExpiredAuthParams, getTfSeconds, getTrafficLightThresholds, getSessionMeta, setSessionMeta, stripOtcSuffix, formatAssetForMarket, getMarketAssetsList } from './state.js?v=20261215_premium4';
 export { tg, getCustomInitData, currentAsset, currentTf };
 import { switchResultTab, updateTrafficLight, showNetworkBanner, hideNetworkBanner, renderError, updateCanvasDimensions, hapticImpact, hapticSelection } from './ui.js?v=20261216_magic3d2';
-import { initLanguage, setCurrentLang, applyStaticTranslations, t } from './i18n.js?v=20261216_tri';
+import { initLanguage, setCurrentLang, getCurrentLang, applyStaticTranslations, t } from './i18n.js?v=20261216_tri';
+
+function formatTfHuman(tf) {
+    const code = String(tf || currentTf || 'm1').toUpperCase();
+    const lang = (typeof getCurrentLang === 'function' ? getCurrentLang() : 'ru') || 'ru';
+    const maps = {
+        ru: { S5: '5 сек', S10: '10 сек', S15: '15 сек', S30: '30 сек', M1: '1 мин', M3: '3 мин', M5: '5 мин', M30: '30 мин', H1: '1 час', H4: '4 часа' },
+        uk: { S5: '5 сек', S10: '10 сек', S15: '15 сек', S30: '30 сек', M1: '1 хв', M3: '3 хв', M5: '5 хв', M30: '30 хв', H1: '1 год', H4: '4 год' },
+        en: { S5: '5 sec', S10: '10 sec', S15: '15 sec', S30: '30 sec', M1: '1 min', M3: '3 min', M5: '5 min', M30: '30 min', H1: '1 hour', H4: '4 hours' }
+    };
+    const dict = maps[lang] || maps.ru;
+    return dict[code] || code;
+}
+
+function updateAssetTriggerBadge(assetLabel) {
+    const label = assetLabel || currentAsset;
+    const code = normalizeAssetCode(label);
+    const flagEl = document.getElementById('selectedAssetFlag');
+    if (flagEl) {
+        const flag = PAIR_FLAGS[code] || '';
+        flagEl.textContent = flag;
+        flagEl.style.display = flag ? 'inline' : 'none';
+    }
+    const hotEl = document.getElementById('selectedAssetHot');
+    if (hotEl) {
+        hotEl.style.display = isAssetHot(label) ? 'inline-block' : 'none';
+    }
+}
 
 let userPickedLangManually = false;
 if (typeof window !== 'undefined') {
@@ -10,6 +37,8 @@ if (typeof window !== 'undefined') {
         if (userPickedLangManually) return;
         const norm = setCurrentLang(serverLang, true);
         applyStaticTranslations(norm);
+        const selTfEl = document.getElementById('selectedTf');
+        if (selTfEl) selTfEl.innerText = formatTfHuman(currentTf);
     };
 }
 
@@ -198,8 +227,9 @@ function applyRestoredPrefs(parsed, shouldReconnect = false) {
     }
     const selAssetEl = document.getElementById('selectedAsset');
     if (selAssetEl) selAssetEl.innerText = currentAsset;
+    updateAssetTriggerBadge(currentAsset);
     const selTfEl = document.getElementById('selectedTf');
-    if (selTfEl) selTfEl.innerText = String(currentTf || 'm1').toUpperCase();
+    if (selTfEl) selTfEl.innerText = formatTfHuman(currentTf);
     document.querySelectorAll('.tf-btn').forEach(btn => {
         const btf = String(btn.getAttribute('data-tf') || '').toLowerCase();
         btn.classList.toggle('active', btf === String(currentTf || 'm1').toLowerCase());
@@ -249,6 +279,7 @@ function syncMarketAssetLabels() {
         setCurrentAsset(desired);
         const selEl = document.getElementById('selectedAsset');
         if (selEl) selEl.innerText = desired;
+        updateAssetTriggerBadge(desired);
         filterAssets('');
     }
 }
@@ -358,6 +389,7 @@ async function refreshHotPairs() {
         }
         const searchInput = document.getElementById('assetSearchInput');
         filterAssets(searchInput ? searchInput.value : '');
+        updateAssetTriggerBadge(currentAsset);
     } catch (_) {}
 }
 
@@ -478,6 +510,7 @@ function setAsset(el) {
     setCurrentAsset(a);
     const selEl = document.getElementById('selectedAsset');
     if (selEl) selEl.innerText = a;
+    updateAssetTriggerBadge(a);
     document.querySelectorAll('.asset-item').forEach(i => i.classList.remove('active'));
     el.classList.add('active');
     const menuEl = document.getElementById('assetMenu');
@@ -595,7 +628,7 @@ function setTf(el, opts = {}) {
     }
     setCurrentTf(tf);
     const selEl = document.getElementById('selectedTf');
-    if (selEl) selEl.innerText = tf.toUpperCase();
+    if (selEl) selEl.innerText = formatTfHuman(tf);
     document.querySelectorAll('.tf-btn').forEach(i => i.classList.remove('active'));
     el.classList.add('active');
     const sphere = document.getElementById('mainSphere');
@@ -654,7 +687,7 @@ function initTfRuler() {
                 playRulerTickFeedback();
                 track.querySelectorAll('.tf-btn').forEach(b => b.classList.toggle('active', b === centered));
                 const selEl = document.getElementById('selectedTf');
-                if (selEl) selEl.innerText = tf;
+                if (selEl) selEl.innerText = formatTfHuman(tf);
             }
             if (settleTimer) clearTimeout(settleTimer);
             settleTimer = setTimeout(() => {
@@ -736,6 +769,8 @@ function handleGlobalInteraction(e) {
             userPickedLangManually = true;
             const norm = setCurrentLang(picked, true);
             applyStaticTranslations(norm);
+            const selTfEl = document.getElementById('selectedTf');
+            if (selTfEl) selTfEl.innerText = formatTfHuman(currentTf);
             const searchInput = document.getElementById('assetSearchInput');
             filterAssets(searchInput ? searchInput.value : '');
             syncUserLangToServer(norm);
@@ -849,11 +884,14 @@ function updateCountdown() {
     const nextText = `${mins}:${secs.toString().padStart(2, '0')}`;
     const { greenThresh, yellowThresh } = getTrafficLightThresholds(tfSec);
     let nextClass = 'time';
+    let barState = '';
     if (remaining <= greenThresh) {
         nextClass = 'time critical';
+        barState = 'action';
         updateTrafficLight('action');
     } else if (remaining <= yellowThresh) {
         nextClass = 'time warning';
+        barState = 'prepare';
         updateTrafficLight('prepare');
     } else {
         updateTrafficLight('wait');
@@ -865,6 +903,12 @@ function updateCountdown() {
     if (nextText !== lastCandleText) {
         cachedCandleTimeEl.textContent = nextText;
         lastCandleText = nextText;
+    }
+    const barEl = document.getElementById('candleProgressFill');
+    if (barEl) {
+        const pct = Math.max(0, Math.min(100, (remaining / Math.max(1, tfSec - 1)) * 100));
+        barEl.style.width = `${pct.toFixed(1)}%`;
+        barEl.className = barState ? `candle-progress-fill ${barState}` : 'candle-progress-fill';
     }
 }
 

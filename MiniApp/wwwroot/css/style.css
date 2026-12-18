@@ -691,6 +691,22 @@
             justify-content: center;
             padding: 0 36px;
         }
+        .asset-trigger-inner {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 7px;
+            min-width: 0;
+        }
+        .asset-trigger-hot {
+            width: 6px;
+            height: 6px;
+            border-radius: 50%;
+            background: #22c55e;
+            box-shadow: 0 0 9px rgba(34, 197, 94, 0.95);
+            flex-shrink: 0;
+            animation: pulse 1.8s infinite;
+        }
         .sel-grid.sel-grid-single .dropdown-val {
             text-align: center;
         }
@@ -835,14 +851,13 @@
             margin-bottom: 0;
         }
         .tf-ruler-readout {
-            font-family: 'Unbounded', 'Outfit', sans-serif;
-            font-size: 15px;
-            font-weight: 800;
-            color: #ffffff;
-            letter-spacing: 0.4px;
-            text-shadow: 0 0 14px rgba(167, 139, 250, 0.55);
+            font-family: 'Outfit', sans-serif;
+            font-size: 13px;
+            font-weight: 700;
+            color: #e9d5ff;
+            letter-spacing: 0.2px;
+            text-shadow: 0 0 12px rgba(167, 139, 250, 0.45);
             display: inline-block;
-            will-change: transform, opacity;
         }
         .tf-ruler-viewport {
             position: relative;
@@ -925,14 +940,15 @@
         .tf-ticks {
             display: flex;
             align-items: flex-end;
-            justify-content: center;
-            gap: 11px;
+            justify-content: space-between;
+            width: 100%;
+            padding: 0 5px;
             height: 18px;
         }
         .tf-ticks i {
             display: block;
             width: 1px;
-            height: 8px;
+            height: 7px;
             border-radius: 1px;
             background: rgba(148, 163, 184, 0.22);
         }
@@ -1227,12 +1243,38 @@
             background: rgba(255, 255, 255, 0.048);
             border: none;
             border-radius: 12px;
-            padding: 10px 14px;
+            padding: 10px 14px 12px;
             margin-top: 12px;
             display: flex;
             align-items: center;
             justify-content: space-between;
             position: relative;
+            overflow: hidden;
+        }
+        .candle-progress-track {
+            position: absolute;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            height: 2.5px;
+            background: rgba(255, 255, 255, 0.04);
+            pointer-events: none;
+        }
+        .candle-progress-fill {
+            height: 100%;
+            width: 100%;
+            border-radius: 0 2px 2px 0;
+            background: linear-gradient(90deg, rgba(139, 92, 246, 0.45), #a78bfa);
+            box-shadow: 0 0 8px rgba(139, 92, 246, 0.55);
+            transition: width 0.85s linear, background 0.3s ease, box-shadow 0.3s ease;
+        }
+        .candle-progress-fill.prepare {
+            background: linear-gradient(90deg, rgba(245, 158, 11, 0.5), #fbbf24);
+            box-shadow: 0 0 9px rgba(251, 191, 36, 0.6);
+        }
+        .candle-progress-fill.action {
+            background: linear-gradient(90deg, rgba(16, 185, 129, 0.55), #00e676);
+            box-shadow: 0 0 10px rgba(0, 230, 118, 0.72);
         }
         .candle-countdown .label { font-size: 10px; color: var(--dim); text-transform: uppercase; letter-spacing: 0.8px; font-weight: 700; }
         .candle-countdown .time { font-size: 18px; font-weight: 800; font-family: 'Unbounded', sans-serif; color: var(--accent); min-width: 56px; text-align: right; letter-spacing: 1px; }
