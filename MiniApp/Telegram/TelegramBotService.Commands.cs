@@ -145,7 +145,7 @@ public partial class TelegramBotService
                 },
                 new object[]
                 {
-                    new { text = "👥 Всего юзеров" },
+                    new { text = "👑 Админ-панель" },
                     new { text = "👑 Добавить админа" },
                     new { text = "🚫 Удалить доступ" }
                 }
