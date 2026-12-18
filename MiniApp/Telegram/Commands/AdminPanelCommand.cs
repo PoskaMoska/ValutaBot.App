@@ -36,9 +36,6 @@ namespace ValutaBot.App.MiniApp.Telegram.Commands
             };
             string msg =
                 "👑 <b>Админ-панель ValutaBot</b>\n\n" +
-                "• Воронка конверсии и оборот людей (DAU/WAU)\n" +
-                "• Живая лента кликов и действий пользователей\n" +
-                "• Поиск по пользователям и Pocket ID\n\n" +
                 $"🌐 Ссылка для ПК: <code>{adminUrl}</code>";
 
             await TelegramBotService.SendMessageWithKeyboard(token, chatId, msg, inlineKeyboard);
