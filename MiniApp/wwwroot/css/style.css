@@ -1870,15 +1870,9 @@
     pointer-events: none;
 }
 
-/* Neural Network Compact Strip — quiet borderless footer */
+/* Neural Network Compact Strip — hidden by user request */
 #consensusRadarCard {
-    border: none !important;
-    background: linear-gradient(135deg, rgba(18, 13, 42, 0.62) 0%, rgba(10, 7, 26, 0.78) 100%) !important;
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06) !important;
-    border-radius: 13px !important;
-    padding: 8px 13px !important;
-    position: relative;
-    overflow: hidden;
+    display: none !important;
 }
 #consensusRadarCard .news-badge {
     background: transparent !important;
