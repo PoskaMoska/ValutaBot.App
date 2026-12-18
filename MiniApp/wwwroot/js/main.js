@@ -1,8 +1,8 @@
-import { initPriceWebSocket, closePriceWebSocket, handleWakeupReconnect, resetWebSocketBackoff, syncTime, syncSession, executeAnalysis, cancelAnalysis, resetSignalKey, fetchHotPairs, syncUserLangToServer } from './api.js?v=20261218_tactile3';
+import { initPriceWebSocket, closePriceWebSocket, handleWakeupReconnect, resetWebSocketBackoff, syncTime, syncSession, executeAnalysis, cancelAnalysis, resetSignalKey, fetchHotPairs, syncUserLangToServer } from './api.js?v=20261218_tactile9';
 import { tg, getCustomInitData, currentAsset, currentTf, setCurrentAsset, setCurrentTf, timeOffset, setNetworkOnlineState, clearExpiredAuthParams, getTfSeconds, getTrafficLightThresholds, getSessionMeta, setSessionMeta, stripOtcSuffix, formatAssetForMarket, getMarketAssetsList } from './state.js?v=20261215_premium4';
 export { tg, getCustomInitData, currentAsset, currentTf };
-import { switchResultTab, updateTrafficLight, showNetworkBanner, hideNetworkBanner, renderError, updateCanvasDimensions, hapticImpact, hapticSelection } from './ui.js?v=20261216_magic3d2';
-import { initLanguage, setCurrentLang, getCurrentLang, applyStaticTranslations, t } from './i18n.js?v=20261216_tri';
+import { switchResultTab, updateTrafficLight, showNetworkBanner, hideNetworkBanner, renderError, updateCanvasDimensions, hapticImpact, hapticSelection } from './ui.js?v=20261218_tactile9';
+import { initLanguage, setCurrentLang, getCurrentLang, applyStaticTranslations, t } from './i18n.js?v=20261218_tactile9';
 
 const FLAG_SVGS = {
     EU: `<svg class="flag-svg" viewBox="0 0 18 12"><rect width="18" height="12" fill="#003399"/><circle cx="9" cy="6" r="3.4" fill="none" stroke="#FFCC00" stroke-width="1.1" stroke-dasharray="0.9 1.05"/></svg>`,

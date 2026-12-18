@@ -1870,35 +1870,34 @@
     pointer-events: none;
 }
 
-/* Neural Network Compact Strip — refined borderless glass pill */
+/* Neural Network Compact Strip — quiet borderless footer */
 #consensusRadarCard {
     border: none !important;
-    background: linear-gradient(135deg, rgba(20, 14, 48, 0.74) 0%, rgba(10, 7, 28, 0.86) 100%) !important;
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 6px 20px rgba(0, 0, 0, 0.28) !important;
-    border-radius: 14px !important;
-    padding: 8px 12px !important;
+    background: linear-gradient(135deg, rgba(18, 13, 42, 0.62) 0%, rgba(10, 7, 26, 0.78) 100%) !important;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06) !important;
+    border-radius: 13px !important;
+    padding: 8px 13px !important;
     position: relative;
     overflow: hidden;
 }
 #consensusRadarCard .news-badge {
-    background: rgba(139, 92, 246, 0.18) !important;
-    color: #e9d5ff !important;
-    border: 1px solid rgba(167, 139, 250, 0.26);
-    border-radius: 8px;
-    padding: 3px 8px !important;
+    background: transparent !important;
+    color: #c4b5fd !important;
+    border: none !important;
+    border-radius: 0;
+    padding: 0 !important;
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.3px;
     display: inline-flex;
     align-items: center;
     gap: 5px;
-    box-shadow: 0 0 12px rgba(139, 92, 246, 0.18);
+    box-shadow: none !important;
 }
-#consensusRadarCard .news-badge::before {
-    content: '';
-    width: 5px;
-    height: 5px;
-    border-radius: 50%;
-    background: #a78bfa;
-    box-shadow: 0 0 8px rgba(167, 139, 250, 0.95);
-    animation: pulse 1.8s infinite;
+#consensusRadarCard .news-label {
+    color: var(--dim) !important;
+    font-size: 9.5px !important;
+    letter-spacing: 0.6px;
 }
 #marketWeatherCard #weatherSession,
 #marketWeatherCard #weatherPhase,

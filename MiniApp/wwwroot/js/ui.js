@@ -262,11 +262,11 @@ export function renderDirSvg(direction) {
     if (!chart) return;
     const norm = normalizeDirection(direction);
     if (norm === 'BUY') {
-        chart.innerHTML = `<svg viewBox='0 0 80 40'><path d='M10 35 L30 25 L45 30 L70 5' stroke='#00e676' stroke-width='3' fill='none' stroke-linecap='round' stroke-linejoin='round'/><circle cx='70' cy='5' r='3.5' fill='#00e676'/></svg>`;
+        chart.innerHTML = `<svg viewBox='0 0 80 40' style='filter:drop-shadow(0 0 7px rgba(0,230,118,0.55))'><path d='M24 27 L40 11 L56 27' stroke='#00e676' stroke-width='3.4' fill='none' stroke-linecap='round' stroke-linejoin='round'/><path d='M30 34 L40 24 L50 34' stroke='#00e676' stroke-width='2.2' fill='none' stroke-linecap='round' stroke-linejoin='round' opacity='0.45'/></svg>`;
     } else if (norm === 'PUT') {
-        chart.innerHTML = `<svg viewBox='0 0 80 40'><path d='M10 5 L30 15 L45 10 L70 35' stroke='#ff1744' stroke-width='3' fill='none' stroke-linecap='round' stroke-linejoin='round'/><circle cx='70' cy='35' r='3.5' fill='#ff1744'/></svg>`;
+        chart.innerHTML = `<svg viewBox='0 0 80 40' style='filter:drop-shadow(0 0 7px rgba(255,23,68,0.55))'><path d='M24 13 L40 29 L56 13' stroke='#ff1744' stroke-width='3.4' fill='none' stroke-linecap='round' stroke-linejoin='round'/><path d='M30 6 L40 16 L50 6' stroke='#ff1744' stroke-width='2.2' fill='none' stroke-linecap='round' stroke-linejoin='round' opacity='0.45'/></svg>`;
     } else {
-        chart.innerHTML = `<svg viewBox='0 0 80 40'><path d='M10 20 L70 20' stroke='var(--dim)' stroke-width='2.5' stroke-dasharray='4 4' fill='none' stroke-linecap='round' opacity='0.5'/><circle cx='40' cy='20' r='3.5' fill='var(--dim)'/></svg>`;
+        chart.innerHTML = `<svg viewBox='0 0 80 40'><path d='M22 20 L58 20' stroke='var(--dim)' stroke-width='2.5' stroke-dasharray='4 4' fill='none' stroke-linecap='round' opacity='0.5'/><circle cx='40' cy='20' r='3' fill='var(--dim)'/></svg>`;
     }
 }
 

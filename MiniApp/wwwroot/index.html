@@ -26,7 +26,7 @@
             });
         }
     </script>
-    <link rel="stylesheet" href="/css/style.css?v=20261218_tactile8">
+    <link rel="stylesheet" href="/css/style.css?v=20261218_tactile9">
 </head>
 <body>
 
@@ -210,7 +210,7 @@
             </div>
             <div class='res-card'>
                 <div class='res-label' data-i18n='res_time'>Время</div>
-                <div class='res-value' id='resDur' style='color:var(--subtext)'>--</div>
+                <div class='res-value' id='resDur' style='color:#f1f5f9'>--</div>
                 <div class='res-chart' id='durChart'></div>
             </div>
         </div>
@@ -219,7 +219,10 @@
         <div class='ml-card' id='marketWeatherCard' style='display:none;margin-bottom:8px;background:rgba(14, 165, 233, 0.05);border:1px solid rgba(14, 165, 233, 0.2); padding: 8px;'>
             <div style='display:grid;grid-template-columns:1fr 1fr 1fr 1fr;gap:4px;width:100%'>
                 <div style='background:rgba(255,255,255,0.03);padding:4px;border-radius:6px;text-align:center;display:flex;flex-direction:column;justify-content:center;align-items:center'>
-                    <div style='font-size:10px;font-weight:800;color:var(--subtext);line-height:1.2' id='weatherTitle' data-i18n-html='weather_title'>🌍<br>РЫНОК</div>
+                    <div style='font-size:10px;font-weight:800;color:var(--subtext);line-height:1.2;display:flex;flex-direction:column;align-items:center;gap:3px' id='weatherTitle'>
+                        <svg viewBox='0 0 24 24' width='14' height='14' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><circle cx='12' cy='12' r='9'/><path d='M3.6 9h16.8M3.6 15h16.8M12 3a13.5 13.5 0 0 1 0 18M12 3a13.5 13.5 0 0 0 0 18'/></svg>
+                        <span data-i18n='weather_title'>РЫНОК</span>
+                    </div>
                 </div>
                 <div style='background:rgba(255,255,255,0.03);padding:4px;border-radius:6px;text-align:center;display:flex;flex-direction:column;justify-content:center'>
                     <div style='font-size:8px;color:var(--subtext);line-height:1.1;text-transform:uppercase' data-i18n='weather_session'>Сессия</div>
@@ -236,10 +239,13 @@
             </div>
         </div>
 
-        <!-- 3. Neural Network Card (Sole AI Brain, indicators removed) -->
-        <div class='news-card nn-compact-strip' id='consensusRadarCard' style='display:none;margin-top:0;margin-bottom:6px;padding:7px 11px;'>
-            <div class='news-header' style='margin-bottom:0;gap:6px;'>
-                <span class='news-badge' style='background:linear-gradient(135deg,#8b5cf6,#6d28d9);padding:2px 7px;font-size:9.5px;' data-i18n='nn_badge'>🧠 Нейросеть</span>
+        <!-- 3. Neural Network Card (Sole AI Brain, quiet refined footer strip) -->
+        <div class='news-card nn-compact-strip' id='consensusRadarCard' style='display:none;margin-top:0;margin-bottom:6px;padding:7px 12px;'>
+            <div class='news-header' style='margin-bottom:0;gap:7px;'>
+                <span class='news-badge'>
+                    <svg viewBox='0 0 24 24' width='11' height='11' fill='none' stroke='currentColor' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><path d='M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z'/></svg>
+                    <span data-i18n='nn_badge'>Нейросеть</span>
+                </span>
                 <span class='news-label' id='mlModelLabel' style='font-size:9.5px;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;'>PatchTST Brain</span>
                 <div id='radarMl' style='font-size:10.5px; font-weight:700; flex-shrink:0;'>--</div>
             </div>
@@ -291,6 +297,6 @@
         </div>
     </div>
     
-    <script type="module" src="/js/main.js?v=20261218_tactile8"></script>
+    <script type="module" src="/js/main.js?v=20261218_tactile9"></script>
 </body>
 </html>
