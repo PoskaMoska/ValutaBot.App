@@ -493,6 +493,55 @@ function setAsset(el) {
 
 let isProgrammaticRulerScroll = false;
 let rulerProgrammaticTimer = null;
+let rulerAudioCtx = null;
+let needlePulseTimer = null;
+
+function unlockRulerAudio() {
+    try {
+        if (typeof window === 'undefined') return;
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (!AC) return;
+        if (!rulerAudioCtx) rulerAudioCtx = new AC();
+        if (rulerAudioCtx.state === 'suspended') rulerAudioCtx.resume().catch(() => {});
+    } catch (_) {}
+}
+
+function playRulerTickFeedback() {
+    // 1. Crisp Telegram Haptic + Vibration API fallback
+    hapticImpact('light');
+    hapticSelection();
+    try {
+        if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+            navigator.vibrate(7);
+        }
+    } catch (_) {}
+
+    // 2. Subtle precision mechanical click (like iOS camera zoom / watch crown)
+    try {
+        if (rulerAudioCtx && rulerAudioCtx.state === 'running') {
+            const now = rulerAudioCtx.currentTime;
+            const osc = rulerAudioCtx.createOscillator();
+            const gain = rulerAudioCtx.createGain();
+            osc.type = 'triangle';
+            osc.frequency.setValueAtTime(1450, now);
+            osc.frequency.exponentialRampToValueAtTime(420, now + 0.012);
+            gain.gain.setValueAtTime(0.085, now);
+            gain.gain.exponentialRampToValueAtTime(0.0008, now + 0.014);
+            osc.connect(gain);
+            gain.connect(rulerAudioCtx.destination);
+            osc.start(now);
+            osc.stop(now + 0.016);
+        }
+    } catch (_) {}
+
+    // 3. Visual pulse on central needle dot
+    const needle = document.querySelector('.tf-ruler-needle');
+    if (needle) {
+        needle.classList.add('tick-pulse');
+        if (needlePulseTimer) clearTimeout(needlePulseTimer);
+        needlePulseTimer = setTimeout(() => needle.classList.remove('tick-pulse'), 110);
+    }
+}
 
 function centerTfInRuler(tf, smooth = true) {
     const track = document.getElementById('tfRulerTrack');
@@ -517,7 +566,10 @@ function setTf(el, opts = {}) {
     el = el.closest('.tf-btn') || el;
     const tf = el.getAttribute('data-tf');
     if (!tf) return;
-    if (!opts.silentHaptic) hapticSelection();
+    if (!opts.silentHaptic) {
+        unlockRulerAudio();
+        playRulerTickFeedback();
+    }
 
     // Always keep ruler centered on tap
     if (!opts.fromScroll) {
@@ -554,11 +606,13 @@ function initTfRuler() {
     const findCenteredBtn = () => {
         const btns = track.querySelectorAll('.tf-btn');
         if (!btns.length) return null;
-        const centerX = track.scrollLeft + track.clientWidth / 2;
+        const trackRect = track.getBoundingClientRect();
+        const centerX = trackRect.left + trackRect.width / 2;
         let best = null;
         let bestDist = Infinity;
         btns.forEach(btn => {
-            const btnCenter = btn.offsetLeft + btn.offsetWidth / 2;
+            const r = btn.getBoundingClientRect();
+            const btnCenter = r.left + r.width / 2;
             const d = Math.abs(btnCenter - centerX);
             if (d < bestDist) {
                 bestDist = d;
@@ -567,6 +621,12 @@ function initTfRuler() {
         });
         return best;
     };
+
+    // Unlock subtle click sound on first touch/pointer gesture on the ruler
+    track.addEventListener('touchstart', () => {
+        unlockRulerAudio();
+        lastPreviewTf = String(currentTf || 'm1').toUpperCase();
+    }, { passive: true });
 
     track.addEventListener('scroll', () => {
         if (isProgrammaticRulerScroll) return;
@@ -578,7 +638,7 @@ function initTfRuler() {
             const tf = String(centered.getAttribute('data-tf') || '').toUpperCase();
             if (tf && tf !== lastPreviewTf) {
                 lastPreviewTf = tf;
-                hapticSelection();
+                playRulerTickFeedback();
                 track.querySelectorAll('.tf-btn').forEach(b => b.classList.toggle('active', b === centered));
                 const selEl = document.getElementById('selectedTf');
                 if (selEl) selEl.innerText = tf;
@@ -586,7 +646,10 @@ function initTfRuler() {
             if (settleTimer) clearTimeout(settleTimer);
             settleTimer = setTimeout(() => {
                 const finalBtn = findCenteredBtn();
-                if (finalBtn) setTf(finalBtn, { fromScroll: true, silentHaptic: true });
+                if (finalBtn) {
+                    lastPreviewTf = String(finalBtn.getAttribute('data-tf') || '').toUpperCase();
+                    setTf(finalBtn, { fromScroll: true, silentHaptic: true });
+                }
             }, 110);
         });
     }, { passive: true });
@@ -598,6 +661,8 @@ function initTfRuler() {
     let didDrag = false;
 
     track.addEventListener('pointerdown', (e) => {
+        unlockRulerAudio();
+        lastPreviewTf = String(currentTf || 'm1').toUpperCase();
         if (e.pointerType === 'touch') return;
         isPointerDown = true;
         didDrag = false;

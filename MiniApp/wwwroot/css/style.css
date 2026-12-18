@@ -868,6 +868,12 @@
             border-radius: 50%;
             background: #c4b5fd;
             box-shadow: 0 0 10px rgba(167, 139, 250, 0.98), 0 0 18px rgba(139, 92, 246, 0.75);
+            transition: transform 0.1s ease, background 0.1s ease, box-shadow 0.1s ease;
+        }
+        .tf-ruler-needle.tick-pulse .tf-needle-dot {
+            transform: scale(1.45);
+            background: #ffffff;
+            box-shadow: 0 0 14px rgba(255, 255, 255, 0.95), 0 0 24px rgba(167, 139, 250, 0.95);
         }
         .tf-needle-line {
             width: 2px;
@@ -878,6 +884,7 @@
             box-shadow: 0 0 10px rgba(139, 92, 246, 0.75);
         }
         .tf-ruler-track {
+            position: relative;
             display: flex;
             align-items: flex-end;
             height: 100%;
