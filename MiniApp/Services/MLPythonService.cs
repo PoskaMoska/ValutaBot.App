@@ -119,6 +119,8 @@ public static class MLPythonService
         [property: JsonPropertyName("raw_uncapped_prob")] double? RawUncappedProb = null,
         [property: JsonPropertyName("meta_calibrated")] bool MetaCalibrated = false,
         [property: JsonPropertyName("base_ml_prob")] double? BaseMlProb = null,
+        [property: JsonPropertyName("shadow_challenger_dir")] string? ShadowChallengerDir = null,
+        [property: JsonPropertyName("shadow_challenger_prob")] double? ShadowChallengerProb = null,
         [property: JsonPropertyName("expert_std")] double? ExpertStd = null,
         [property: JsonPropertyName("expert_agreement")] double? ExpertAgreement = null
     );
@@ -474,6 +476,8 @@ public static class MLPythonService
                     RawUncappedProb:  result.RawUncappedProb,
                     MetaCalibrated:   result.MetaCalibrated,
                     BaseMlProb:       result.BaseMlProb,
+                    ShadowChallengerDir:  result.ShadowChallengerDir,
+                    ShadowChallengerProb: result.ShadowChallengerProb,
                     ExpertStd:        result.ExpertStd,
                     ExpertAgreement:  result.ExpertAgreement
                 );

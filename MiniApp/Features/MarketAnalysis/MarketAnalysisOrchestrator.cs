@@ -1482,6 +1482,8 @@ public class MarketAnalysisOrchestrator(
                 raw_uncapped_prob = ml.Prediction.RawUncappedProb is double r && double.IsFinite(r) ? Math.Round(r, 4) : (double?)null,
                 raw_confidence = Math.Round(S(ml.RawConfidence, 0.5), 4),
                 base_ml_prob = ml.Prediction.BaseMlProb is double bp && double.IsFinite(bp) ? Math.Round(bp, 4) : (double?)null,
+                shadow_challenger_dir = ml.Prediction.ShadowChallengerDir,
+                shadow_challenger_prob = ml.Prediction.ShadowChallengerProb is double scp && double.IsFinite(scp) ? Math.Round(scp, 4) : (double?)null,
                 meta_calibrated = ml.Prediction.MetaCalibrated,
                 expert_std = ml.Prediction.ExpertStd is double es && double.IsFinite(es) ? Math.Round(es, 5) : (double?)null,
                 expert_agreement = ml.Prediction.ExpertAgreement is double ea && double.IsFinite(ea) ? Math.Round(ea, 4) : (double?)null,

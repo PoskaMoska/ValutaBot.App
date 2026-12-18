@@ -54,7 +54,7 @@ from models.meta_calibrator import (  # noqa: E402
     MetaCalibrator,
     eval_meta_tree_single,
 )
-from models.subminute_quant_predictor import normalize_interval  # noqa: E402
+from models.subminute_quant_predictor import normalize_interval, usd_basket_sign  # noqa: E402
 
 warnings.filterwarnings("ignore")
 
@@ -155,7 +155,7 @@ def build_training_features(df: pd.DataFrame) -> Tuple[pd.DataFrame, np.ndarray,
     """Builds strictly causal confidence-mode feature matrix matching `build_live_meta_feature_map` 1:1."""
     clean_dir = df["direction"].str.replace("SHADOW_", "", regex=False)
     dir_sign = np.where(clean_dir == "BUY", 1.0, -1.0)
-    usd_sign = np.where(df["asset"].str.upper().str.startswith("USD"), 1.0, -1.0)
+    usd_sign = np.array([usd_basket_sign(a) for a in df["asset"]], dtype=np.float64)
     is_jpy = df["asset"].str.upper().str.contains("JPY").astype(float).values
 
     mlp = df["ml_prob"].astype(float).values
@@ -267,7 +267,7 @@ def build_training_features(df: pd.DataFrame) -> Tuple[pd.DataFrame, np.ndarray,
 
 def build_directional_training_features(df: pd.DataFrame) -> Tuple[pd.DataFrame, np.ndarray, np.ndarray, np.ndarray]:
     """Builds directional + regime features matching `build_live_directional_meta_feature_map` 1:1."""
-    usd_sign = np.where(df["asset"].str.upper().str.startswith("USD"), 1.0, -1.0)
+    usd_sign = np.array([usd_basket_sign(a) for a in df["asset"]], dtype=np.float64)
     is_jpy = df["asset"].str.upper().str.contains("JPY").astype(float).values
 
     raw_p = df["raw_uncapped_prob"].astype(float).values
@@ -589,9 +589,20 @@ def main() -> None:
     parser.add_argument("--input-parquet", default="", help="Optional cached outcomes parquet")
     parser.add_argument("--output", default=DEFAULT_META_CAL_PATH, help="Output JSON artifact path")
     parser.add_argument("--trees-output", default=DEFAULT_META_TREES_PATH, help="Output NPZ flat-trees path")
+    parser.add_argument("--exclude-assets", default="", help="Comma-separated canonical assets to exclude from training (e.g. GBPJPY,EURJPY,AUDJPY)")
+    parser.add_argument("--max-date", default="", help="Optional exclusive UTC timestamp cutoff for strict OOS holdout")
     args = parser.parse_args()
 
     df = load_outcomes(args.dsn or None, args.input_parquet or None)
+    if args.max_date:
+        cutoff = pd.to_datetime(args.max_date, utc=True)
+        df = df[df["created_at"] < cutoff].reset_index(drop=True)
+    if args.exclude_assets:
+        excl = {a.strip().upper().replace("/", "") for a in args.exclude_assets.split(",") if a.strip()}
+        norm_assets = df["asset"].astype(str).str.upper().str.replace("/", "", regex=False).str.replace("_PO", "", regex=False).str.replace("_OTC", "", regex=False)
+        before_n = len(df)
+        df = df[~norm_assets.isin(excl)].reset_index(drop=True)
+        print(f"[MetaCal v3] Excluded {sorted(excl)}: {before_n:,} -> {len(df):,} rows.", flush=True)
     print(f"[MetaCal v3] Loaded {len(df):,} clean FX outcomes with live subsec telemetry.", flush=True)
 
     df["canon_tf"] = df["timeframe"].map(normalize_interval)

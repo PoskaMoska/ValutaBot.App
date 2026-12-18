@@ -307,6 +307,8 @@ async def predict(request: Request):
                 "expert_agreement": q_det.get("expert_agreement"),
                 "meta_calibrated": bool(q_det.get("meta_calibrated", False)),
                 "base_ml_prob": q_det.get("base_ml_prob"),
+                "shadow_challenger_dir": q_det.get("shadow_challenger_dir"),
+                "shadow_challenger_prob": q_det.get("shadow_challenger_prob"),
                 "raw_confidence": round(float(q_raw), 4),
                 "raw_uncapped_prob": q_det.get("raw_uncapped_prob"),
                 "ml_score": round(float((q_raw - 0.5) * 2.0), 4),

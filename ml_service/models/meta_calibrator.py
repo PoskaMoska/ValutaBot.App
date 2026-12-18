@@ -32,6 +32,8 @@ import numpy as np
 MODEL_DIR = os.path.dirname(os.path.abspath(__file__))
 DEFAULT_META_CAL_PATH = os.path.join(MODEL_DIR, "meta_calibrator_v1.json")
 DEFAULT_META_TREES_PATH = os.path.join(MODEL_DIR, "meta_calibrator_v3_trees.npz")
+DEFAULT_CHALLENGER_CAL_PATH = os.path.join(MODEL_DIR, "meta_calibrator_challenger.json")
+DEFAULT_CHALLENGER_TREES_PATH = os.path.join(MODEL_DIR, "meta_calibrator_challenger_trees.npz")
 
 # Compact 7-feature core subset (confidence mode)
 META_CAL_CORE_FEATURES: List[str] = [
@@ -610,6 +612,8 @@ class MetaCalibrator:
         self.tree_arrays: Dict[str, np.ndarray] = {}
         self._load()
 
+    _challenger_instance: Optional["MetaCalibrator"] = None
+
     @classmethod
     def get_instance(cls) -> "MetaCalibrator":
         with cls._lock:
@@ -618,9 +622,20 @@ class MetaCalibrator:
             return cls._instance
 
     @classmethod
+    def get_challenger_instance(cls) -> "MetaCalibrator":
+        with cls._lock:
+            if cls._challenger_instance is None:
+                cls._challenger_instance = cls(
+                    config_path=DEFAULT_CHALLENGER_CAL_PATH,
+                    trees_path=DEFAULT_CHALLENGER_TREES_PATH,
+                )
+            return cls._challenger_instance
+
+    @classmethod
     def reset_instance(cls) -> None:
         with cls._lock:
             cls._instance = None
+            cls._challenger_instance = None
 
     def _load(self) -> None:
         if not os.path.exists(self.config_path):

@@ -1886,6 +1886,9 @@ class SubminuteQuantPredictor:
 
             base_cal_conf = float(cal_conf)
             base_signed_raw = base_cal_conf if is_buy else (1.0 - base_cal_conf)
+            shadow_chall_dir: Optional[str] = None
+            shadow_chall_prob: Optional[float] = None
+            shadow_chall_model: Optional[str] = None
 
             # Confidence 2.0: smooth OOS-validated second-stage meta-calibration on live Clean FX
             if not (weekend_otc or rollover_otc or is_explicit_otc):
@@ -1906,6 +1909,26 @@ class SubminuteQuantPredictor:
                         meta_calibrated = True
                         meta_info = m_info
                         calibrator_scope = f"{calibrator_scope}+{m_info.get('meta_model', 'meta_v1')}"
+
+                # Rule 7 Parallel Live Shadow Exam: evaluate Challenger alongside Champion (<0.1ms, zero user impact)
+                try:
+                    chall_cal = MetaCalibrator.get_challenger_instance()
+                    if chall_cal.is_active_for(canon):
+                        c_dir, c_conf, c_applied, c_info = chall_cal.calibrate_directional(
+                            canon,
+                            base_cal_conf,
+                            "BUY" if (p_raw_up >= 0.50) else "PUT",
+                            symbol,
+                            macro_context,
+                            raw_p_up=raw_uncapped_prob,
+                            expert_agreement=expert_agreement,
+                        )
+                        if c_applied:
+                            shadow_chall_dir = c_dir
+                            shadow_chall_prob = round(float(max(0.50, min(0.80, c_conf))), 4)
+                            shadow_chall_model = str(c_info.get("meta_model", "challenger"))
+                except Exception:
+                    pass
 
                 # Triangular Cross Parity Engine for JPY crosses (GBPJPY/EURJPY/AUDJPY) on s5/s10/s15:
                 # 3-day OOS verified (Mon-Wed Dec 14-16): USD-trained base model had 48-54% WR at >=60%
@@ -2025,6 +2048,9 @@ class SubminuteQuantPredictor:
             "meta_delta_pp": meta_info.get("meta_delta_pp"),
             "calibrator": calibrator_scope,
             "raw_uncapped_prob": round(float(raw_uncapped_prob), 4),
+            "shadow_challenger_dir": shadow_chall_dir if (not (not gate_passed or tie_rate20_val >= 0.75)) else None,
+            "shadow_challenger_prob": shadow_chall_prob if (not (not gate_passed or tie_rate20_val >= 0.75)) else None,
+            "shadow_challenger_model": shadow_chall_model if (not (not gate_passed or tie_rate20_val >= 0.75)) else None,
             "top_features": top_features,
         }
         return (direction, float(cal_conf), MODEL_VERSION, 1, float(signed_raw), details)

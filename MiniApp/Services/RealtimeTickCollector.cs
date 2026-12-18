@@ -241,6 +241,43 @@ namespace ValutaBot.MiniApp
 
         private static readonly ConcurrentDictionary<string, LiveTickRingBuffer> _liveTickHistory = new(StringComparer.OrdinalIgnoreCase);
 
+        /// <summary>
+        /// Looks up the latest live broker tick price at or before <paramref name="targetUtc"/>
+        /// from the in-memory ring buffer (zero DB I/O). Used to measure realistic user click-delay
+        /// execution decay (+1s, +2s, +3s, +5s) during trade verification.
+        /// </summary>
+        public static double? TryGetTickPriceAtOrBefore(string asset, DateTime targetUtc, double maxAgeSeconds = 10.0)
+        {
+            if (string.IsNullOrWhiteSpace(asset)) return null;
+            string key = PriceFeed.CandleKey(asset);
+            if (!_liveTickHistory.TryGetValue(key, out var ring)) return null;
+
+            var snap = ring.Snapshot();
+            if (snap.Length == 0) return null;
+
+            long targetTicks = (targetUtc.Kind == DateTimeKind.Utc ? targetUtc : targetUtc.ToUniversalTime()).Ticks;
+            long minTicks = targetTicks - TimeSpan.FromSeconds(Math.Max(1.0, maxAgeSeconds)).Ticks;
+
+            int lo = 0, hi = snap.Length - 1, best = -1;
+            while (lo <= hi)
+            {
+                int mid = lo + ((hi - lo) >> 1);
+                if (snap[mid].BrokerUtcTicks <= targetTicks)
+                {
+                    best = mid;
+                    lo = mid + 1;
+                }
+                else
+                {
+                    hi = mid - 1;
+                }
+            }
+
+            if (best < 0 || snap[best].BrokerUtcTicks < minTicks) return null;
+            double price = snap[best].Price;
+            return (price > 1e-8 && double.IsFinite(price)) ? price : null;
+        }
+
         // FIX 4 (2026-09-13): Bounded channel prevents unbounded memory growth during DB outages.
         // With CreateUnbounded, a PostgreSQL outage at ~100 ticks/sec fills ~30k events in 5min → OOM.
         // DropOldest: gaps in subminute_candles are acceptable; OOM is not.

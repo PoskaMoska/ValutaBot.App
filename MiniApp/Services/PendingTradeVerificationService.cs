@@ -391,6 +391,13 @@ public class PendingTradeVerificationService : BackgroundService
             PairRegimeMemory.RecordOutcome(record.Asset, record.Timeframe, record.WasCorrect.Value);
         }
 
+        // Rule 1 Click-Delay Telemetry: capture exact broker prices at +1s/+2s/+3s/+5s after signal
+        // from the in-memory tick ring buffer to measure real-world user reaction decay without DB overhead.
+        if (isBuy || isPut)
+        {
+            EnrichClickDelayTelemetry(record, isBuy, exitPrice.Value);
+        }
+
         await TradeOutcomeTracker.OnTradeVerifiedAsync(record);
         // Note: SaveTradeOutcomeAsync already deletes pending trade by ID atomically in the same SQL batch
 
@@ -398,6 +405,59 @@ public class PendingTradeVerificationService : BackgroundService
             ? (record.WasCorrect.Value ? "WIN" : "LOSS") 
             : (isExactDoji ? "TIE(REFUND)" : "HOLD");
         BotLogger.Info($"[PendingVerifier] {record.Id}: {record.Direction} {record.Asset}/{record.Timeframe} -> {resultStr} @ {exitPrice.Value} (Target: {record.VerifyAt:HH:mm:ss}, PnL: {record.PnlBps:+#0.00;-#0.00;0.00} bps)");
+    }
+
+    private static void EnrichClickDelayTelemetry(SignalTracker.PredictionRecord record, bool isBuy, double baseExitPrice)
+    {
+        try
+        {
+            var createdUtc = record.CreatedAt.Kind == DateTimeKind.Utc ? record.CreatedAt : record.CreatedAt.ToUniversalTime();
+            var verifyUtc = record.VerifyAt.Kind == DateTimeKind.Utc ? record.VerifyAt : record.VerifyAt.ToUniversalTime();
+            if (verifyUtc <= createdUtc) return;
+
+            var delays = new Dictionary<string, object>(8);
+            int[] lags = [1, 2, 3, 5];
+            foreach (int lag in lags)
+            {
+                if (createdUtc.AddSeconds(lag) >= verifyUtc) continue;
+                var delayedEntry = RealtimeTickCollector.TryGetTickPriceAtOrBefore(record.Asset, createdUtc.AddSeconds(lag), maxAgeSeconds: 6.0);
+                if (!delayedEntry.HasValue || delayedEntry.Value <= 1e-8) continue;
+
+                // Fixed-expiry PnL (same expiry timestamp as signal)
+                double fixedDiff = (baseExitPrice - delayedEntry.Value) / delayedEntry.Value;
+                if (Math.Abs(fixedDiff) >= 1e-8)
+                {
+                    bool fixedWin = isBuy ? baseExitPrice > delayedEntry.Value : baseExitPrice < delayedEntry.Value;
+                    delays[$"fix_{lag}s"] = fixedWin ? 1 : 0;
+                }
+                // Rolling-expiry PnL (PO style: entry = T0+lag, expiry = VerifyAt+lag, when tick already arrived)
+                if (DateTime.UtcNow >= verifyUtc.AddSeconds(lag))
+                {
+                    var delayedExit = RealtimeTickCollector.TryGetTickPriceAtOrBefore(record.Asset, verifyUtc.AddSeconds(lag), maxAgeSeconds: 6.0);
+                    if (delayedExit.HasValue && delayedExit.Value > 1e-8)
+                    {
+                        double rollDiff = (delayedExit.Value - delayedEntry.Value) / delayedEntry.Value;
+                        if (Math.Abs(rollDiff) >= 1e-8)
+                        {
+                            bool rollWin = isBuy ? delayedExit.Value > delayedEntry.Value : delayedExit.Value < delayedEntry.Value;
+                            delays[$"roll_{lag}s"] = rollWin ? 1 : 0;
+                        }
+                    }
+                }
+            }
+
+            if (delays.Count == 0) return;
+
+            var root = string.IsNullOrWhiteSpace(record.MlTelemetry)
+                ? new Dictionary<string, object?>()
+                : (System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, object?>>(record.MlTelemetry) ?? new Dictionary<string, object?>());
+            root["click_delay"] = delays;
+            record.MlTelemetry = System.Text.Json.JsonSerializer.Serialize(root);
+        }
+        catch
+        {
+            // Best-effort telemetry: never block trade verification
+        }
     }
 
     internal static async Task<double?> FindStrictS5ClosePriceAsync(
