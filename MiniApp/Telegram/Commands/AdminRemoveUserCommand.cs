@@ -14,7 +14,7 @@ namespace ValutaBot.App.MiniApp.Telegram.Commands
         {
             if (!isAdmin) return;
             TelegramBotService.UserStates[chatId] = TelegramBotService.UserState.AwaitingDeleteId;
-            await TelegramBotService.SendMessage(token, chatId, "✍️ <b>Пожалуйста, введите Telegram Chat ID пользователя, доступ которого нужно аннулировать:</b>\n\n(Вы можете скопировать Chat ID из логов регистраций в 👥 Всего юзеров)");
+            await TelegramBotService.SendMessage(token, chatId, "✍️ <b>Пожалуйста, введите Telegram Chat ID пользователя, доступ которого нужно аннулировать:</b>\n\n(Вы можете скопировать Chat ID в 👑 Админ-панели)");
         }
     }
 }
