@@ -7,7 +7,7 @@ namespace ValutaBot.App.MiniApp.Telegram.Commands
     {
         public bool CanHandle(long chatId, string command, string cleanText)
         {
-            return cleanText == "🚫 Удалить доступ";
+            return cleanText == "🚫 Доступ" || cleanText == "🚫 Удалить доступ";
         }
 
         public async Task ExecuteAsync(long chatId, string command, string cleanText, bool isAdmin, string token, string webAppUrl)

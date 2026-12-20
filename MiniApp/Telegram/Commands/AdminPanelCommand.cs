@@ -8,7 +8,7 @@ namespace ValutaBot.App.MiniApp.Telegram.Commands
     {
         public bool CanHandle(long chatId, string command, string cleanText)
         {
-            return command == "/admin" || cleanText == "👑 Админ-панель";
+            return command == "/admin" || cleanText == "👑 Админка" || cleanText == "👑 Админ-панель";
         }
 
         public async Task ExecuteAsync(long chatId, string command, string cleanText, bool isAdmin, string token, string webAppUrl)

@@ -145,12 +145,9 @@ public partial class TelegramBotService
                 },
                 new object[]
                 {
-                    new { text = "👑 Админ-панель" }
-                },
-                new object[]
-                {
-                    new { text = "➕ Добавить админа" },
-                    new { text = "🚫 Удалить доступ" }
+                    new { text = "👑 Админка" },
+                    new { text = "➕ Админ" },
+                    new { text = "🚫 Доступ" }
                 }
             },
             resize_keyboard = true,

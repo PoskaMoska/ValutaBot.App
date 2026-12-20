@@ -8,7 +8,7 @@ namespace ValutaBot.App.MiniApp.Telegram.Commands
     {
         public bool CanHandle(long chatId, string command, string cleanText)
         {
-            return cleanText == "👑 Добавить админа" || cleanText == "➕ Добавить админа" || 
+            return cleanText == "➕ Админ" || cleanText == "👑 Добавить админа" || cleanText == "➕ Добавить админа" || 
                    (TelegramBotService.UserStates.TryGetValue(0, out _) == false && false); // just for structure, we handle state in CanHandle differently
         }
 
