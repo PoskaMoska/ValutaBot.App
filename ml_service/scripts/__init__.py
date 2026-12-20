@@ -1,1 +1,0 @@
-# ValutaBot scripts package
