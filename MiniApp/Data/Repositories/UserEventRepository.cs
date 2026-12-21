@@ -113,6 +113,29 @@ namespace ValutaBot.App.MiniApp.Data.Repositories
             }
         }
 
+        public static async Task<(bool IsNew, long TotalUsers)> CheckIsNewUserAsync(long chatId)
+        {
+            if (chatId <= 0 || string.IsNullOrEmpty(DbConnectionFactory.GetConnectionString()))
+                return (false, 0);
+            try
+            {
+                return await DbConnectionFactory.WithRetryAsync(async conn =>
+                {
+                    bool exists = await conn.ExecuteScalarAsync<bool>(
+                        "SELECT EXISTS (SELECT 1 FROM all_users WHERE chat_id = @chatId);",
+                        new { chatId }, commandTimeout: 5);
+                    if (exists) return (false, 0L);
+                    long total = await conn.ExecuteScalarAsync<long>(
+                        "SELECT COUNT(*) FROM all_users;", commandTimeout: 5);
+                    return (true, total + 1);
+                });
+            }
+            catch
+            {
+                return (false, 0);
+            }
+        }
+
         public sealed class FunnelStep
         {
             public string key { get; set; } = "";

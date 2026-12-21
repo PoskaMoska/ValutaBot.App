@@ -491,13 +491,36 @@ public partial class TelegramBotService : BackgroundService
                             {
                                 try
                                 {
-                                    await ValutaBot.App.MiniApp.Data.Repositories.UserRepository.EnsureDetectedLanguageAsync(chatId, langCode);
                                     string trimmedMsg = text.Trim();
-                                    if (trimmedMsg.StartsWith("/start", StringComparison.OrdinalIgnoreCase))
+                                    bool isStartCmd = trimmedMsg.StartsWith("/start", StringComparison.OrdinalIgnoreCase);
+                                    (bool isNewUser, long newTotalUsers) = isStartCmd
+                                        ? await ValutaBot.App.MiniApp.Data.Repositories.UserEventRepository.CheckIsNewUserAsync(chatId)
+                                        : (false, 0L);
+
+                                    await ValutaBot.App.MiniApp.Data.Repositories.UserRepository.EnsureDetectedLanguageAsync(chatId, langCode);
+                                    if (isStartCmd)
                                     {
                                         string? payload = trimmedMsg.Length > 6 ? trimmedMsg[6..].Trim() : null;
                                         _ = ValutaBot.App.MiniApp.Data.Repositories.UserEventRepository.TrackEventAsync(
                                             chatId, "bot_start", payload, username, firstName, payload);
+
+                                        if (isNewUser && !await ValutaBot.App.MiniApp.Data.Repositories.UserRepository.IsAdminAsync(chatId))
+                                        {
+                                            string dispUser = !string.IsNullOrWhiteSpace(username)
+                                                ? "@" + System.Net.WebUtility.HtmlEncode(username.TrimStart('@'))
+                                                : (!string.IsNullOrWhiteSpace(firstName) ? System.Net.WebUtility.HtmlEncode(firstName) : "Без имени");
+                                            string nameExtra = !string.IsNullOrWhiteSpace(username) && !string.IsNullOrWhiteSpace(firstName)
+                                                ? $" ({System.Net.WebUtility.HtmlEncode(firstName)})"
+                                                : "";
+                                            string normLang = BotI18n.NormalizeFromTelegramCode(langCode).ToUpperInvariant();
+                                            string pushMsg =
+                                                $"🆕 <b>Новый пользователь в боте!</b>\n" +
+                                                $"• Telegram: {dispUser}{nameExtra}\n" +
+                                                $"• Chat ID: <code>{chatId}</code>\n" +
+                                                $"• Язык: <b>{normLang}</b>\n" +
+                                                $"• Всего в боте: <b>{newTotalUsers}</b>";
+                                            _ = SendMessageToAdmins(pushMsg);
+                                        }
                                     }
                                     else if (!string.IsNullOrEmpty(trimmedMsg))
                                     {
