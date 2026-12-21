@@ -609,32 +609,6 @@
             </div>
         </div>
 
-        <div class="panel" style="margin-bottom:12px;">
-            <div class="panel-head">
-                <div class="panel-title-wrap">
-                    <div class="panel-title">Источники трафика (UTM / Рефералки)</div>
-                    <button type="button" class="info-btn" data-tip="traffic_sources" aria-label="Справка">i</button>
-                </div>
-                <div class="panel-hint">За всё время</div>
-            </div>
-            <div class="scroll-box" style="max-height:260px;">
-                <table>
-                    <thead>
-                        <tr>
-                            <th>Источник</th>
-                            <th>Юзеры</th>
-                            <th>Доступ</th>
-                            <th>Сигналы</th>
-                            <th>Реги PO</th>
-                            <th>FTD</th>
-                            <th>Депозиты</th>
-                        </tr>
-                    </thead>
-                    <tbody id="sourcesBody"></tbody>
-                </table>
-            </div>
-        </div>
-
         <div class="panel">
             <div class="panel-head">
                 <div class="panel-title-wrap">
@@ -653,7 +627,7 @@
                             <th>Статус / PO</th>
                             <th>Сигналы</th>
                             <th>Клики</th>
-                            <th>Язык / Источник</th>
+                            <th>Язык</th>
                             <th>Последний визит</th>
                             <th>Доступ</th>
                         </tr>
@@ -790,10 +764,6 @@
                 live_feed: [
                     'Живая лента событий',
                     'Хронология всех последних действий в реальном времени. Нажмите на любую строку (или на пользователя в таблице ниже), чтобы увидеть историю конкретного человека.'
-                ],
-                traffic_sources: [
-                    'Источники трафика (UTM)',
-                    'Автоматически группирует всех пользователей по метке из ссылки запуска бота (например, t.me/бот?start=tiktok, ?start=insta, ?start=youtube). Показывает, какой канал реально даёт регистрации и депозиты (FTD).'
                 ],
                 users_crm: [
                     'База пользователей',
@@ -946,24 +916,6 @@
                         <td class="muted num">${a.unique_users}</td>
                     </tr>`).join('')
                 : `<tr><td colspan="4" class="muted" style="text-align:center;padding:18px;">Нет событий за период</td></tr>`;
-
-            const sources = ov.sources || [];
-            document.getElementById('sourcesBody').innerHTML = sources.length
-                ? sources.map(s => {
-                    const isDirect = !s.source || s.source === 'direct';
-                    const label = isDirect ? '<span class="tag">Прямой вход</span>' : `<span class="tag t-violet">${esc(s.source)}</span>`;
-                    return `
-                        <tr>
-                            <td>${label}</td>
-                            <td class="num"><strong>${s.users}</strong></td>
-                            <td class="num muted">${s.allowed}</td>
-                            <td class="num muted">${s.signals}</td>
-                            <td class="num">${s.regs}</td>
-                            <td class="num" style="color:${s.ftd > 0 ? '#6ee7b7' : 'var(--sub)'}"><strong>${s.ftd}</strong></td>
-                            <td class="num muted">$${Number(s.deposits_usd || 0).toFixed(2)}</td>
-                        </tr>`;
-                }).join('')
-                : `<tr><td colspan="7" class="muted" style="text-align:center;padding:18px;">Пока нет данных по источникам</td></tr>`;
         }
 
         function renderEvents(list) {
@@ -1002,7 +954,7 @@
                             <td>${tags.join(' ')}</td>
                             <td class="num"><strong>${u.total_signals || 0}</strong></td>
                             <td class="muted num">${u.total_events || 0}</td>
-                            <td class="muted">${esc((u.lang || 'ru').toUpperCase())}${u.start_payload ? ` · <span class="mono">${esc(u.start_payload)}</span>` : ''}</td>
+                            <td class="muted">${esc((u.lang || 'ru').toUpperCase())}</td>
                             <td class="muted mono" style="white-space:nowrap">${fmtTime(u.last_seen_at || u.created_at)}</td>
                             <td>${toggleBtn}</td>
                         </tr>`;
