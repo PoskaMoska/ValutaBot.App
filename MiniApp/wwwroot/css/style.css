@@ -530,7 +530,7 @@
         /* Pedestal — 3-tier glossy obsidian-amethyst stand */
         .base-stand {
             position: absolute;
-            bottom: 3px;
+            bottom: -2px;
             left: 50%;
             transform: translateX(-50%);
             width: 102px;
@@ -546,20 +546,22 @@
             width: 102px;
             height: 46px;
             display: block;
-            filter: drop-shadow(0 6px 14px rgba(4, 1, 14, 0.78));
+            filter: drop-shadow(0 6px 14px rgba(4, 1, 14, 0.82));
             z-index: 1;
         }
-        /* Luminous orb-to-cradle reflection pool (adapts to idle / buy / put signals) */
+        /* Soft luminous orb-to-cradle reflection pool (adapts to idle / buy / put signals) */
         .base-top {
             position: absolute;
-            top: 4px;
+            top: 5px;
             left: 50%;
             transform: translateX(-50%);
-            width: 62px;
-            height: 11px;
+            width: 58px;
+            height: 10px;
             border-radius: 50%;
-            background: radial-gradient(ellipse at center, rgba(216, 180, 254, 0.78) 0%, rgba(139, 92, 246, 0.48) 52%, transparent 100%);
-            box-shadow: 0 0 18px rgba(139, 92, 246, 0.65), 0 -2px 12px rgba(192, 132, 252, 0.45);
+            border: none;
+            background: radial-gradient(ellipse at center, rgba(216, 180, 254, 0.72) 0%, rgba(139, 92, 246, 0.42) 55%, transparent 100%);
+            box-shadow: 0 0 16px rgba(139, 92, 246, 0.60), 0 -2px 10px rgba(192, 132, 252, 0.38);
+            filter: blur(2px);
             z-index: 2;
             pointer-events: none;
             transition: background 0.4s ease, box-shadow 0.4s ease;
