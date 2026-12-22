@@ -243,6 +243,7 @@
             transform: translateX(-50%);
             width: 88px;
             height: 88px;
+            z-index: 3;
             transform-style: preserve-3d;
             overflow: visible;
             animation: floatBall 4s ease-in-out infinite;
@@ -530,7 +531,7 @@
         /* Pedestal — 3-tier glossy obsidian-amethyst stand */
         .base-stand {
             position: absolute;
-            bottom: -2px;
+            bottom: -5px;
             left: 50%;
             transform: translateX(-50%);
             width: 102px;
