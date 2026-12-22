@@ -527,53 +527,50 @@
         }
 
 
-        /* Pedestal вЂ” 3-layer hi-tech stand */
+        /* Pedestal — 3-tier glossy obsidian-amethyst stand */
         .base-stand {
             position: absolute;
-            bottom: 8px;
+            bottom: 3px;
             left: 50%;
             transform: translateX(-50%);
+            width: 102px;
+            height: 46px;
             display: flex;
-            flex-direction: column;
-            align-items: center;
+            align-items: flex-end;
+            justify-content: center;
+            z-index: 1;
+            pointer-events: none;
+        }
+        .base-pedestal-svg {
+            position: relative;
+            width: 102px;
+            height: 46px;
+            display: block;
+            filter: drop-shadow(0 6px 14px rgba(4, 1, 14, 0.78));
             z-index: 1;
         }
+        /* Luminous orb-to-cradle reflection pool (adapts to idle / buy / put signals) */
         .base-top {
-            width: 72px;
-            height: 13px;
-            background: radial-gradient(ellipse at center, rgba(167, 139, 250, 0.42) 0%, #3b1c78 52%, #1e0b42 100%);
+            position: absolute;
+            top: 4px;
+            left: 50%;
+            transform: translateX(-50%);
+            width: 62px;
+            height: 11px;
             border-radius: 50%;
-            border: 1px solid rgba(167, 139, 250, 0.52);
-            box-shadow: 0 0 16px rgba(139, 92, 246, 0.42), inset 0 0 8px rgba(216, 180, 254, 0.32);
-            transition: background 0.4s ease, border-color 0.4s ease, box-shadow 0.4s ease;
+            background: radial-gradient(ellipse at center, rgba(216, 180, 254, 0.78) 0%, rgba(139, 92, 246, 0.48) 52%, transparent 100%);
+            box-shadow: 0 0 18px rgba(139, 92, 246, 0.65), 0 -2px 12px rgba(192, 132, 252, 0.45);
+            z-index: 2;
+            pointer-events: none;
+            transition: background 0.4s ease, box-shadow 0.4s ease;
         }
         .sphere-container.buy-signal .base-top {
-            background: radial-gradient(ellipse at center, rgba(0, 230, 118, 0.45) 0%, #0d4a2d 55%, #071e15 100%);
-            border-color: rgba(0, 230, 118, 0.62);
-            box-shadow: 0 0 18px rgba(0, 230, 118, 0.48), inset 0 0 8px rgba(167, 243, 208, 0.35);
+            background: radial-gradient(ellipse at center, rgba(167, 243, 208, 0.82) 0%, rgba(0, 230, 118, 0.52) 55%, transparent 100%);
+            box-shadow: 0 0 20px rgba(0, 230, 118, 0.65), 0 -2px 12px rgba(110, 231, 183, 0.45);
         }
         .sphere-container.put-signal .base-top {
-            background: radial-gradient(ellipse at center, rgba(255, 23, 68, 0.45) 0%, #581124 55%, #230610 100%);
-            border-color: rgba(255, 23, 68, 0.62);
-            box-shadow: 0 0 18px rgba(255, 23, 68, 0.48), inset 0 0 8px rgba(254, 202, 202, 0.32);
-        }
-        .base-mid {
-            width: 80px;
-            height: 20px;
-            background: linear-gradient(to right, #1d0940, #36176e, #1d0940);
-            border-radius: 10px;
-            margin-top: -6px;
-            box-shadow: 0 4px 12px rgba(0,0,0,0.5);
-            border: 1px solid rgba(74,33,150,0.3);
-        }
-        .base-bot {
-            width: 90px;
-            height: 14px;
-            background: linear-gradient(to right, #11042b, #240d4f, #11042b);
-            border-radius: 50%;
-            margin-top: -7px;
-            box-shadow: 0 6px 20px rgba(0,0,0,0.6);
-            border: 1px solid rgba(74,33,150,0.15);
+            background: radial-gradient(ellipse at center, rgba(254, 202, 202, 0.80) 0%, rgba(255, 23, 68, 0.52) 55%, transparent 100%);
+            box-shadow: 0 0 20px rgba(255, 23, 68, 0.65), 0 -2px 12px rgba(252, 165, 165, 0.45);
         }
 
         /* в”Ђв”Ђв”Ђ Ornate divider в”Ђв”Ђв”Ђ */

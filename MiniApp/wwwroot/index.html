@@ -105,8 +105,72 @@
                 </div>
                 <div class='base-stand'>
                     <div class='base-top'></div>
-                    <div class='base-mid'></div>
-                    <div class='base-bot'></div>
+                    <svg class='base-pedestal-svg' viewBox='0 0 102 46' fill='none' xmlns='http://www.w3.org/2000/svg' aria-hidden='true'>
+                        <defs>
+                            <radialGradient id='pedShadow' cx='50%' cy='50%' r='50%'>
+                                <stop offset='0%' stop-color='#03010a' stop-opacity='0.92'/>
+                                <stop offset='65%' stop-color='#060214' stop-opacity='0.65'/>
+                                <stop offset='100%' stop-color='#060214' stop-opacity='0'/>
+                            </radialGradient>
+                            <linearGradient id='pedMetalCollar' x1='0%' y1='0%' x2='100%' y2='0%'>
+                                <stop offset='0%' stop-color='#352068'/>
+                                <stop offset='16%' stop-color='#7b5cd6'/>
+                                <stop offset='30%' stop-color='#583ba8'/>
+                                <stop offset='54%' stop-color='#271654'/>
+                                <stop offset='78%' stop-color='#12082b'/>
+                                <stop offset='93%' stop-color='#2d1a5e'/>
+                                <stop offset='100%' stop-color='#190d38'/>
+                            </linearGradient>
+                            <linearGradient id='pedMetalBody' x1='0%' y1='0%' x2='100%' y2='0%'>
+                                <stop offset='0%' stop-color='#2c1959'/>
+                                <stop offset='18%' stop-color='#694bc2'/>
+                                <stop offset='33%' stop-color='#472d91'/>
+                                <stop offset='58%' stop-color='#1f1047'/>
+                                <stop offset='80%' stop-color='#0f0624'/>
+                                <stop offset='94%' stop-color='#2a1759'/>
+                                <stop offset='100%' stop-color='#160a33'/>
+                            </linearGradient>
+                            <linearGradient id='pedMetalPlinth' x1='0%' y1='0%' x2='100%' y2='0%'>
+                                <stop offset='0%' stop-color='#38226e'/>
+                                <stop offset='15%' stop-color='#7d5fd9'/>
+                                <stop offset='29%' stop-color='#4d3299'/>
+                                <stop offset='56%' stop-color='#1f1045'/>
+                                <stop offset='80%' stop-color='#0d0520'/>
+                                <stop offset='93%' stop-color='#301c66'/>
+                                <stop offset='100%' stop-color='#170b36'/>
+                            </linearGradient>
+                            <linearGradient id='pedRimBright' x1='0%' y1='0%' x2='100%' y2='0%'>
+                                <stop offset='0%' stop-color='#7c5ce0' stop-opacity='0.55'/>
+                                <stop offset='22%' stop-color='#d8c4ff' stop-opacity='0.95'/>
+                                <stop offset='48%' stop-color='#9b7af0' stop-opacity='0.78'/>
+                                <stop offset='78%' stop-color='#4c318f' stop-opacity='0.45'/>
+                                <stop offset='100%' stop-color='#7c5ce0' stop-opacity='0.65'/>
+                            </linearGradient>
+                            <linearGradient id='pedRimSoft' x1='0%' y1='0%' x2='100%' y2='0%'>
+                                <stop offset='0%' stop-color='#6a4bc9' stop-opacity='0.45'/>
+                                <stop offset='20%' stop-color='#c4afff' stop-opacity='0.88'/>
+                                <stop offset='50%' stop-color='#7d5cd4' stop-opacity='0.55'/>
+                                <stop offset='82%' stop-color='#37216b' stop-opacity='0.35'/>
+                                <stop offset='100%' stop-color='#6c4ec4' stop-opacity='0.55'/>
+                            </linearGradient>
+                            <radialGradient id='pedCradle' cx='50%' cy='45%' r='54%'>
+                                <stop offset='0%' stop-color='#c4b5fd' stop-opacity='0.65'/>
+                                <stop offset='48%' stop-color='#5b2fa8' stop-opacity='0.92'/>
+                                <stop offset='100%' stop-color='#1d0d42' stop-opacity='1'/>
+                            </radialGradient>
+                        </defs>
+                        <ellipse cx='51' cy='40.5' rx='48' ry='5.2' fill='url(#pedShadow)'/>
+                        <path d='M 6 32.5 C 6 37.8 26 41.2 51 41.2 C 76 41.2 96 37.8 96 32.5 L 95 29.2 C 95 34.0 75.5 37.2 51 37.2 C 26.5 37.2 7 34.0 7 29.2 Z' fill='url(#pedMetalPlinth)'/>
+                        <ellipse cx='51' cy='29.2' rx='44' ry='5.6' fill='#281554' stroke='url(#pedRimSoft)' stroke-width='1.1'/>
+                        <path d='M 8.5 34.8 C 16 38.6 32 40.4 51 40.4 C 70 40.4 86 38.6 93.5 34.8' stroke='url(#pedRimSoft)' stroke-width='0.75' stroke-opacity='0.45' stroke-linecap='round'/>
+                        <ellipse cx='51' cy='28.6' rx='39.5' ry='4.6' fill='#090318' opacity='0.88'/>
+                        <path d='M 18.5 15.8 L 12.2 27.6 C 12.2 31.6 29.6 34.4 51 34.4 C 72.4 34.4 89.8 31.6 89.8 27.6 L 83.5 15.8 C 83.5 19.3 69.0 21.8 51 21.8 C 33.0 21.8 18.5 19.3 18.5 15.8 Z' fill='url(#pedMetalBody)'/>
+                        <path d='M 18.5 16.0 C 24 19.4 36.5 21.4 51 21.4 C 65.5 21.4 78 19.4 83.5 16.0' stroke='url(#pedRimSoft)' stroke-width='0.95' stroke-opacity='0.72' stroke-linecap='round'/>
+                        <path d='M 18.8 14.3 C 24 17.6 36.5 19.6 51 19.6 C 65.5 19.6 78 17.6 83.2 14.3' stroke='#090318' stroke-width='2.1' stroke-linecap='round'/>
+                        <path d='M 18.5 9.2 L 18.5 13.8 C 18.5 17.2 33.0 19.6 51 19.6 C 69.0 19.6 83.5 17.2 83.5 13.8 L 83.5 9.2 C 83.5 12.6 69.0 15.0 51 15.0 C 33.0 15.0 18.5 12.6 18.5 9.2 Z' fill='url(#pedMetalCollar)'/>
+                        <ellipse cx='51' cy='9.2' rx='32.5' ry='5.0' fill='url(#pedCradle)' stroke='url(#pedRimBright)' stroke-width='1.25'/>
+                        <path d='M 21 10.6 C 27.5 13.4 38.5 14.5 51 14.5 C 63.5 14.5 74.5 13.4 81 10.6' stroke='#e9d5ff' stroke-width='0.85' stroke-opacity='0.75' stroke-linecap='round'/>
+                    </svg>
                 </div>
             </div>
         </div>
