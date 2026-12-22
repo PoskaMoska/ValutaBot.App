@@ -51,6 +51,12 @@ Push-Location ml_service; py -m pytest tests/ -q; Pop-Location
 ---
 
 ## 3. Engineering & Trading Rules
+- **Verify Before Proposing (MANDATORY)**: Before proposing any new feature, ML indicator, guard, endpoint, background service, or UI element, ALWAYS check the codebase first (`git grep` / read the relevant file from Section 1) to confirm it (or an equivalent) is not already implemented.
+- **Already Implemented (do not re-propose)**:
+  - Live 24/7 PO WebSocket tick ingestion, `+1s..+5s` click-delay telemetry, and parallel Shadow Challenger scoring (`ml_telemetry`).
+  - ML features: `er20/er60`, `autocorr1_24`, `vr`, volatility/entropy/session/USD-basket/candle-CNN features.
+  - Telegram bot: RU/UA/EN i18n, tactile MiniApp timeframe ruler with haptics + SVG flags, `/admin` analytics dashboard with 1-click access toggle, instant admin push alerts on PO postbacks and first-time `/start`.
+  - Separate `weekday` FX vs `weekend_sim` OTC tracking (`PaperTradingService`, `WeekendShadowExperimentService`).
 - **Git & Environment (Windows PowerShell 5.1)**:
   - Python via `py`; push via `git -c http.sslBackend=openssl push origin main`.
   - **NEVER commit** local media/artifacts (`*.mp4`, `tiktok_scenes*/`, `*.parquet`) or DB secrets/credentials.
