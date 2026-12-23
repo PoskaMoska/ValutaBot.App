@@ -750,7 +750,8 @@ public class MarketAnalysisOrchestrator(
             decisionUtc,
             sensors.DxyMetrics.DxyMomentum1mBps,
             sensors.DxyMetrics.BasketSync5sScore,
-            CusumRegimeAlarm: cusumAlarm);
+            CusumRegimeAlarm: cusumAlarm,
+            IsOtc: isOtcNow);
         var consensus = await _cmEngine.EvaluateMatrixAsync(
             prep.CleanAsset, timeframe, prep.TfLower.StartsWith("s"), conflictPenalty, 
             taSignal, smcSignal, mlSignal, stateSignal, mtfResult, 

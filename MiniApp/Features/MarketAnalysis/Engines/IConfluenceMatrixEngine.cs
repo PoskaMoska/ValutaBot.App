@@ -35,7 +35,8 @@ public sealed record MatrixMicroContext(
     DateTime? UtcNow = null,
     double DxyMomentum1mBps = 0.0,
     double BasketSync5sScore = 0.5,
-    bool CusumRegimeAlarm = false);
+    bool CusumRegimeAlarm = false,
+    bool IsOtc = false);
 
 public interface IConfluenceMatrixEngine
 {

@@ -60,5 +60,13 @@ public class CusumRegimeGuardTests
             new MatrixMicroContext(CusumRegimeAlarm: true));
         Assert.Equal(CusumRegimeGuard.AlarmMaxProbabilityPct, decAlarm.Probability);
         Assert.Contains("CUSUM Regime Guard", decAlarm.CombinedReasoningText);
+
+        // Synthetic OTC must always be capped at <= 52% even if ML or TA returns higher confidence
+        var decOtc = await engine.EvaluateMatrixAsync(
+            "EURUSD_OTC", "s15", isSubMinute: true, conflictPenalty: 1.0,
+            ta, smc, mlStrong, state, mtf, 0, 1.0, null, 50.0,
+            new MatrixMicroContext(IsOtc: true));
+        Assert.True(decOtc.Probability <= 52, $"Expected OTC cap <= 52%, got {decOtc.Probability}%");
+        Assert.Contains("OTC", decOtc.CombinedReasoningText);
     }
 }

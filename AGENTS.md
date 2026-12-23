@@ -71,7 +71,8 @@ Push-Location ml_service; py -m pytest tests/ -q; Pop-Location
 - **Completed (Dec 23)**:
   - Evaluated 3-day live Shadow Exam (67.2h, 52,153 clean FX rows, 9,869 tradable Core-7): Challenger passed **7/7** checks (`+27.23% EV` at `>=65%`, `3/3` days won, `+1.83% EV` on `roll +2s`, `+40.24% EV` at `>=70%`) and was **promoted to Champion**.
   - Removed legacy `PatchTST` (`v3/v4`, `patch_tst_*.py`, `sequence_brain.py`, `train_brain.py`) and `DualStreamOnnxService` (`dual_stream_brain_v5.onnx/.json`, `Microsoft.ML.OnnxRuntime`, `onnx`/`onnxruntime`). Kept `res_quant_net.py` (active trainer for `subminute_quant_v7.npz`).
-  - Completed Confluence & guard ablation: `ConfluenceMatrixEngine` already bypasses Stage 1.5/2/2.5 for `isMetaCalibrated`; the `−1.2pp` Prod vs ML gap came from `Math.Round` rounding `64.5–64.99%` up to `65%` (`N=429`, `roll +2s = −2.98%`).
+  - Verified 21-day multi-week Core-7 stability (`USDCHF` is `+19.11% EV` over 21d, kept), switched `MetaCalibrated` confidence to `Math.Floor` (removing `−4.68%` `roll +2s` borderline `[64.5%, 65%)` round-ups), and deployed strictly causal global `CUSUM` regime guard (`CusumRegimeGuard.cs`, `k=0.08, h=4.0, 5m`, OOS MaxDD `−31%`, `roll +2s` Kept `+3.00%` vs Cut `−5.62%`).
+  - Audited 1.21M weekday `*_OTC` bars, 173k weekend `*_PO` bars, and 80k OTC `trade_outcomes`: OOS AUC = `0.500` across all horizons (`s5..m5`). Enforced honest `<= 52%` OTC cap across both Python (`subminute_quant_predictor.py`) and C# (`ConfluenceMatrixEngine.cs`) while keeping `PaperTradingService` & `WeekendShadowExperimentService` passive.
+  - Added `--target roll_2s` (and `roll_1s/roll_3s/fix_2s`) support to `ml_service/train_meta_calibrator.py`; 3-day OOS dry-run already reached `57.8–62.1%` Top-10% WR on real `roll +2s`.
 - **Planned Next**:
-  1. Test `CUSUM` regime-change detector on OOS (and evaluate `Math.Floor` vs `Math.Round` + `USDCHF` multi-week check).
-  2. Design dedicated standalone OTC contour (keeping `PaperTradingService` & `WeekendShadowExperimentService`).
+  1. After 4–5 more days of live `click_delay` collection (~80k–100k Core-7 rows), train `MetaCalibrator --target roll_2s` and launch it in the parallel **Shadow Challenger** slot (`meta_calibrator_challenger.json`) to optimize real human-clickable `+2s` EV.

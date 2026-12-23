@@ -87,7 +87,11 @@ SELECT
     (ml_telemetry->>'subsec_last_tick_age_ms')::float AS subsec_last_tick_age_ms,
     (ml_telemetry->>'dxy_5s')::float AS dxy_5s,
     (ml_telemetry->>'sg_vel_bps')::float AS sg_vel_bps,
-    (ml_telemetry->>'expert_agreement')::float AS expert_agreement
+    (ml_telemetry->>'expert_agreement')::float AS expert_agreement,
+    (ml_telemetry->'click_delay'->>'roll_1s')::float AS cd_roll_1s,
+    (ml_telemetry->'click_delay'->>'roll_2s')::float AS cd_roll_2s,
+    (ml_telemetry->'click_delay'->>'roll_3s')::float AS cd_roll_3s,
+    (ml_telemetry->'click_delay'->>'fix_2s')::float AS cd_fix_2s
 FROM trade_outcomes
 WHERE is_otc = false
   AND EXTRACT(DOW FROM created_at AT TIME ZONE 'UTC') BETWEEN 1 AND 5
@@ -265,7 +269,10 @@ def build_training_features(df: pd.DataFrame) -> Tuple[pd.DataFrame, np.ndarray,
     return F, base_conf, y
 
 
-def build_directional_training_features(df: pd.DataFrame) -> Tuple[pd.DataFrame, np.ndarray, np.ndarray, np.ndarray]:
+def build_directional_training_features(
+    df: pd.DataFrame,
+    use_was_win_label: bool = False,
+) -> Tuple[pd.DataFrame, np.ndarray, np.ndarray, np.ndarray]:
     """Builds directional + regime features matching `build_live_directional_meta_feature_map` 1:1."""
     usd_sign = np.array([usd_basket_sign(a) for a in df["asset"]], dtype=np.float64)
     is_jpy = df["asset"].str.upper().str.contains("JPY").astype(float).values
@@ -384,10 +391,16 @@ def build_directional_training_features(df: pd.DataFrame) -> Tuple[pd.DataFrame,
         },
         index=df.index,
     )
-    ep = df["entry_price"].astype(float).values
-    xp = df["exit_price"].astype(float).values
-    decided = np.isfinite(ep) & np.isfinite(xp) & (ep > 0) & (xp > 0) & (ep != xp)
-    y_up = (xp > ep).astype(int)
+    if use_was_win_label:
+        is_buy = df["direction"].astype(str).str.upper().str.endswith("BUY").values
+        y_win = df["was_win"].astype(int).values
+        y_up = np.where(is_buy, y_win, 1 - y_win).astype(int)
+        decided = np.ones(len(df), dtype=bool)
+    else:
+        ep = df["entry_price"].astype(float).values
+        xp = df["exit_price"].astype(float).values
+        decided = np.isfinite(ep) & np.isfinite(xp) & (ep > 0) & (xp > 0) & (ep != xp)
+        y_up = (xp > ep).astype(int)
     return F_dir, raw_p, y_up, decided
 
 
@@ -591,12 +604,29 @@ def main() -> None:
     parser.add_argument("--trees-output", default=DEFAULT_META_TREES_PATH, help="Output NPZ flat-trees path")
     parser.add_argument("--exclude-assets", default="", help="Comma-separated canonical assets to exclude from training (e.g. GBPJPY,EURJPY,AUDJPY)")
     parser.add_argument("--max-date", default="", help="Optional exclusive UTC timestamp cutoff for strict OOS holdout")
+    parser.add_argument(
+        "--target",
+        default="was_win",
+        choices=["was_win", "roll_1s", "roll_2s", "roll_3s", "fix_2s"],
+        help="Training label target: 'was_win' (+0s) or click-delay outcome ('roll_2s', etc.)",
+    )
     args = parser.parse_args()
 
     df = load_outcomes(args.dsn or None, args.input_parquet or None)
     if args.max_date:
         cutoff = pd.to_datetime(args.max_date, utc=True)
         df = df[df["created_at"] < cutoff].reset_index(drop=True)
+    if args.target != "was_win":
+        cd_col = f"cd_{args.target}"
+        if cd_col not in df.columns:
+            raise RuntimeError(f"Column '{cd_col}' not found in outcomes dataset.")
+        before_cd = len(df)
+        df = df[df[cd_col].notna()].reset_index(drop=True)
+        df["was_win"] = (df[cd_col].astype(float) >= 0.5).astype(bool)
+        print(
+            f"[MetaCal v3] Target='{args.target}': filtered to {len(df):,} / {before_cd:,} rows with click-delay telemetry.",
+            flush=True,
+        )
     if args.exclude_assets:
         excl = {a.strip().upper().replace("/", "") for a in args.exclude_assets.split(",") if a.strip()}
         norm_assets = df["asset"].astype(str).str.upper().str.replace("/", "", regex=False).str.replace("_PO", "", regex=False).str.replace("_OTC", "", regex=False)
@@ -607,10 +637,13 @@ def main() -> None:
 
     df["canon_tf"] = df["timeframe"].map(normalize_interval)
     F_conf, base_conf_all, y_win_all = build_training_features(df)
-    F_dir, raw_p_up_all, y_up_all, decided_all = build_directional_training_features(df)
+    F_dir, raw_p_up_all, y_up_all, decided_all = build_directional_training_features(
+        df, use_was_win_label=(args.target != "was_win")
+    )
 
     artifact: Dict[str, Any] = {
         "schema_version": "meta_calibrator_v3",
+        "target": args.target,
         "trained_at_utc": datetime.now(timezone.utc).isoformat(),
         "n_total_clean_fx": int(len(df)),
         "intervals": {},

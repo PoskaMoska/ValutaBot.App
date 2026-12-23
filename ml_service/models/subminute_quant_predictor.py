@@ -1852,7 +1852,7 @@ class SubminuteQuantPredictor:
         uncapped_conf = float(np.clip(fx_cal_conf, 0.50, 0.80))
         raw_uncapped_prob = uncapped_conf if p_raw_up >= 0.50 else (1.0 - uncapped_conf)
 
-        if weekend_otc:
+        if weekend_otc or is_explicit_otc:
             cal_conf = min(cal_conf, 0.52)
 
         cal_conf = float(np.clip(cal_conf, 0.50, 0.80))
@@ -1881,7 +1881,7 @@ class SubminuteQuantPredictor:
                 is_buy = tie_mom >= 0.0
 
             cal_conf = max(0.51, cal_conf)
-            if weekend_otc:
+            if weekend_otc or is_explicit_otc:
                 cal_conf = min(cal_conf, 0.52)
 
             base_cal_conf = float(cal_conf)

@@ -839,6 +839,16 @@ public class ConfluenceMatrixEngine(
 
         finalProbPct = Math.Min(finalProbPct, probCeiling);
 
+        // Honest OTC isolation: synthetic Pocket Option OTC verified at OOS AUC=0.500 (1.21M bars).
+        // Enforce <= 52% ceiling on OTC pairs across both ML and fallback paths without altering FX.
+        bool isExplicitOtcAsset = microContext?.IsOtc == true
+            || (!string.IsNullOrEmpty(asset) && asset.Contains("OTC", StringComparison.OrdinalIgnoreCase));
+        if (isExplicitOtcAsset && finalProbPct > 52)
+        {
+            finalProbPct = 52;
+            safetyNotes.Add("ℹ️ Синтетический OTC: честный потолок уверенности 52% (FX и OTC разделены)");
+        }
+
         var coPilot = new System.Text.StringBuilder();
         coPilot.AppendLine($"--- Сигнальный анализ ({asset} {timeframe}) ---");
         if (hasMlVerdict)
