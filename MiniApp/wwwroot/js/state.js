@@ -73,33 +73,59 @@ export function setNetworkOnlineState(isOnline) {
     if (typeof window !== 'undefined') window.isNetworkOnline = isNetworkOnline;
 }
 
-// Consistent OTC-labeled asset list in UI (10 active pairs: 6 core USD majors + 4 top Pocket Option crosses)
+// 10 active pairs: 6 core USD majors + 4 top Pocket Option crosses
 export const BASE_ASSETS = [
     'EUR/USD', 'GBP/USD', 'USD/JPY', 'AUD/USD', 'USD/CHF', 'USD/CAD',
     'EUR/JPY', 'GBP/JPY', 'EUR/GBP', 'AUD/JPY'
 ];
 
+// Matches backend IsWeekendOtcWindowUtc (Fri 20:44Z - Sun 21:00Z) + weekday rollover (>= 21:00Z)
+export function isFxMarketOpenUtc(nowMs = Date.now()) {
+    const d = new Date(nowMs);
+    const dow = d.getUTCDay(); // 0=Sun, 1=Mon, ..., 5=Fri, 6=Sat
+    const h = d.getUTCHours();
+    const m = d.getUTCMinutes();
+    if (dow === 6) return false;
+    if (dow === 0) return h >= 21;
+    if (dow === 5) return h < 20 || (h === 20 && m < 44);
+    return h < 21;
+}
+
 export function isOtcMarketWindowUtc(nowMs = Date.now()) {
-    return true;
+    return !isFxMarketOpenUtc(nowMs);
+}
+
+export function isOtcAssetLabel(assetLabel) {
+    return /\b(OTC|ОТС)\b/i.test(String(assetLabel || ''));
 }
 
 export function stripOtcSuffix(assetLabel) {
     return String(assetLabel || 'EUR/USD').replace(/\s*(OTC|ОТС)\s*$/i, '').trim() || 'EUR/USD';
 }
 
-export function formatAssetForMarket(assetLabel) {
+export function formatAssetForMarket(assetLabel, nowMs = Date.now()) {
     const base = stripOtcSuffix(assetLabel);
-    return `${base} OTC`;
+    const wantsOtc = isOtcAssetLabel(assetLabel);
+    if (!isFxMarketOpenUtc(nowMs)) return `${base} OTC`;
+    return wantsOtc ? `${base} OTC` : base;
 }
 
-export function getMarketAssetsList() {
+export function getFxAssetsList() {
+    return [...BASE_ASSETS];
+}
+
+export function getOtcAssetsList() {
     return BASE_ASSETS.map(a => `${a} OTC`);
 }
 
-// Active Asset & Timeframe selection
+export function getMarketAssetsList() {
+    return [...getFxAssetsList(), ...getOtcAssetsList()];
+}
+
+// Active Asset & Timeframe selection (defaults to live FX when open, OTC when FX closed)
 export let currentAsset = (typeof window !== 'undefined' && window.currentAsset)
     ? window.currentAsset
-    : 'EUR/USD OTC';
+    : (isFxMarketOpenUtc() ? 'EUR/USD' : 'EUR/USD OTC');
 export let currentTf = (typeof window !== 'undefined' && window.currentTf) ? window.currentTf : 'm1';
 
 export const TF_SECONDS_MAP = {

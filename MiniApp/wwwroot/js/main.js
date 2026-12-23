@@ -1,5 +1,5 @@
 import { initPriceWebSocket, closePriceWebSocket, handleWakeupReconnect, resetWebSocketBackoff, syncTime, syncSession, executeAnalysis, cancelAnalysis, resetSignalKey, fetchHotPairs, syncUserLangToServer } from './api.js?v=20261218_tactile14';
-import { tg, getCustomInitData, currentAsset, currentTf, setCurrentAsset, setCurrentTf, timeOffset, setNetworkOnlineState, clearExpiredAuthParams, getTfSeconds, getTrafficLightThresholds, getSessionMeta, setSessionMeta, stripOtcSuffix, formatAssetForMarket, getMarketAssetsList } from './state.js?v=20261215_premium4';
+import { tg, getCustomInitData, currentAsset, currentTf, setCurrentAsset, setCurrentTf, timeOffset, setNetworkOnlineState, clearExpiredAuthParams, getTfSeconds, getTrafficLightThresholds, getSessionMeta, setSessionMeta, stripOtcSuffix, formatAssetForMarket, getMarketAssetsList, getFxAssetsList, getOtcAssetsList, isFxMarketOpenUtc, isOtcAssetLabel } from './state.js?v=20261223_fx_otc_cols';
 export { tg, getCustomInitData, currentAsset, currentTf };
 import { switchResultTab, updateTrafficLight, showNetworkBanner, hideNetworkBanner, renderError, updateCanvasDimensions, hapticImpact, hapticSelection } from './ui.js?v=20261218_tactile14';
 import { initLanguage, setCurrentLang, getCurrentLang, applyStaticTranslations, t } from './i18n.js?v=20261218_tactile9';
@@ -226,8 +226,10 @@ function getUserPrefsStorageKey() {
 }
 
 function saveUserPrefs(assetLabel, tf) {
+    const chosen = assetLabel || currentAsset;
     const payload = JSON.stringify({
-        baseAsset: stripOtcSuffix(assetLabel || currentAsset),
+        baseAsset: stripOtcSuffix(chosen),
+        isOtc: isOtcAssetLabel(chosen),
         tf: String(tf || currentTf || 'm1').toLowerCase(),
         updatedAt: Date.now()
     });
@@ -245,7 +247,8 @@ function applyRestoredPrefs(parsed, shouldReconnect = false) {
     if (!parsed || typeof parsed !== 'object') return;
     let changed = false;
     if (parsed.baseAsset) {
-        const formatted = formatAssetForMarket(parsed.baseAsset);
+        const rawPref = parsed.isOtc ? `${stripOtcSuffix(parsed.baseAsset)} OTC` : stripOtcSuffix(parsed.baseAsset);
+        const formatted = formatAssetForMarket(rawPref);
         const validList = getActiveAssetsList();
         if (validList.includes(formatted) && formatted !== currentAsset) {
             setCurrentAsset(formatted);
@@ -427,35 +430,58 @@ async function refreshHotPairs() {
     } catch (_) {}
 }
 
-function renderAssets(arr) {
+function renderAssetCell(a, { disabled = false, isOtc = false } = {}) {
     const top = getTopAssets();
-    const majors = getActiveAssetsList();
-    return arr.map(a => {
-        const safeA = escapeAttr(a);
-        const code = normalizeAssetCode(a);
-        const flagsHtml = getPairFlagsHtml(code);
-        const flag = flagsHtml ? `<span class="pair-flag">${flagsHtml}</span>` : '';
-        const star = top.indexOf(a) !== -1 || top.indexOf(stripOtcSuffix(a)) !== -1 ? '<span class="top-star">★</span>' : '';
-        const hotDot = isAssetHot(a) ? `<span class="hot-dot" title="${escapeAttr(t('hot_title'))}"></span>` : '';
-        const cls = majors.indexOf(a) !== -1 ? 'asset-item major' : 'asset-item';
-        return `<div class="${cls}" data-asset="${safeA}">${hotDot}${flag}<span>${safeA}</span>${star}</div>`;
-    }).join('');
+    const safeA = escapeAttr(a);
+    const code = normalizeAssetCode(a);
+    const flagsHtml = getPairFlagsHtml(code);
+    const flag = flagsHtml ? `<span class="pair-flag">${flagsHtml}</span>` : '';
+    const star = (!isOtc && (top.indexOf(a) !== -1 || top.indexOf(stripOtcSuffix(a)) !== -1)) ? '<span class="top-star">★</span>' : '';
+    const hotDot = (!isOtc && !disabled && isAssetHot(a)) ? `<span class="hot-dot" title="${escapeAttr(t('hot_title'))}"></span>` : '';
+    const lockHtml = disabled ? '<span class="asset-lock" aria-hidden="true">🔒</span>' : '';
+    const cls = `asset-item ${isOtc ? 'otc-item' : 'fx-item major'}${disabled ? ' disabled' : ''}`;
+    const disAttr = disabled ? ' aria-disabled="true"' : '';
+    return `<div class="${cls}" data-asset="${safeA}"${disAttr}>${hotDot}${flag}<span class="asset-name">${safeA}</span>${star}${lockHtml}</div>`;
 }
 
 function filterAssets(query) {
     const gridEl = document.getElementById('assetGrid');
     if (!gridEl) return;
     const q = (query || '').trim().toUpperCase();
-    const activeList = getActiveAssetsList();
-    const filtered = q ? activeList.filter(a => a.toUpperCase().includes(q)) : activeList;
-    if (filtered.length === 0) {
+    const fxOpen = isFxMarketOpenUtc();
+    const fxList = getFxAssetsList().filter(a => !q || a.toUpperCase().includes(q));
+    const otcList = getOtcAssetsList().filter(a => !q || a.toUpperCase().includes(q));
+
+    if (fxList.length === 0 && otcList.length === 0) {
         gridEl.innerHTML = `<div class='otc-scroll' style='grid-column:1/-1'><div style='text-align:center;padding:16px;color:var(--dim);font-size:12px;'>${escapeAttr(t('assets_not_found'))}</div></div>`;
         return;
     }
-    gridEl.innerHTML = `<div class='otc-scroll' style='grid-column:1/-1'><div class='asset-grid'>${renderAssets(filtered)}</div></div>`;
+
+    const fxHeadStatus = fxOpen ? 'LIVE' : 'CLOSED';
+    const fxColHtml = `
+        <div class="asset-col">
+            <div class="asset-col-head fx ${fxOpen ? 'open' : 'closed'}">
+                <span class="col-dot"></span>
+                <span>FX</span>
+                <span class="col-pill">${fxHeadStatus}</span>
+            </div>
+            <div class="asset-col-list">${fxList.map(a => renderAssetCell(a, { disabled: !fxOpen, isOtc: false })).join('')}</div>
+        </div>`;
+
+    const otcColHtml = `
+        <div class="asset-col">
+            <div class="asset-col-head otc open">
+                <span class="col-dot"></span>
+                <span>OTC</span>
+                <span class="col-pill">24/7</span>
+            </div>
+            <div class="asset-col-list">${otcList.map(a => renderAssetCell(a, { disabled: false, isOtc: true })).join('')}</div>
+        </div>`;
+
+    gridEl.innerHTML = `<div class='otc-scroll' style='grid-column:1/-1'><div class='asset-columns'>${fxColHtml}${otcColHtml}</div></div>`;
     const safeAsset = (window.CSS && CSS.escape) ? CSS.escape(currentAsset) : currentAsset.replace(/(["\\])/g, '\\$1');
     const activeItem = gridEl.querySelector(`.asset-item[data-asset="${safeAsset}"]`);
-    if (activeItem) activeItem.classList.add('active');
+    if (activeItem && !activeItem.classList.contains('disabled')) activeItem.classList.add('active');
 }
 
 function initAssetGrid() {
@@ -512,6 +538,10 @@ function throttledWsSwitch() {
 function setAsset(el) {
     if (!el) return;
     el = el.closest('.asset-item') || el;
+    if (el.classList.contains('disabled') || el.getAttribute('aria-disabled') === 'true') {
+        hapticImpact('light');
+        return;
+    }
     const a = el.getAttribute('data-asset');
     if (!a) return;
     hapticSelection();
