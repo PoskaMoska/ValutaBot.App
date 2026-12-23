@@ -191,6 +191,17 @@ public class PaperTradingServiceTests
         Assert.False(invalid.Accepted);
     }
 
+    [Theory]
+    [InlineData(5, 2000)]
+    [InlineData(10, 2200)]
+    [InlineData(15, 2300)]
+    [InlineData(30, 2600)]
+    [InlineData(60, 3000)]
+    public void GetHumanSimulatedDelayMs_ScalesByTimeframe(int intervalSecs, int expectedBaseMs)
+    {
+        Assert.Equal(expectedBaseMs, PaperTradingService.GetHumanSimulatedDelayMs(intervalSecs, jitterOverrideMs: 0));
+    }
+
     [Fact]
     public void TryFindTickPriceAtOrBefore_HandlesExactTickFlatMarketColdStartAndStaleFeed()
     {

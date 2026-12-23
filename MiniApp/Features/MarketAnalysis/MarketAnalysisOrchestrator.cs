@@ -1585,6 +1585,15 @@ public class MarketAnalysisOrchestrator(
                     ValutaBot.MiniApp.Services.PaperTradingService.AccountWeekday,
                     expAsset, expTf, expIvSecs, expHorizon, entryBarOpenUtc, realEntry,
                     realDir, realProb, simPayout, simModel));
+
+                bool isOtcSim = PriceFeed.UsePocketOption && PocketOptionWebSocketStream.IsCurrentlyOtc(prep.CleanAsset);
+                if (!isOtcSim && realProb >= ValutaBot.MiniApp.Services.PaperTradingService.MinHumanSimProbabilityPct)
+                {
+                    _ = Task.Run(() => ValutaBot.MiniApp.Services.PaperTradingService.TryRecordPaperTradeAsync(
+                        ValutaBot.MiniApp.Services.PaperTradingService.AccountHumanSim,
+                        expAsset, expTf, expIvSecs, expHorizon, entryBarOpenUtc, realEntry,
+                        realDir, realProb, simPayout, simModel));
+                }
             }
         }
 

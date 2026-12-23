@@ -58,6 +58,33 @@ def verify_secret(x_internal_secret: str | None = Header(default=None)):
             x_internal_secret.encode("utf-8"), _API_SECRET.encode("utf-8")):
         raise HTTPException(status_code=403, detail="Forbidden: Invalid Internal Secret")
 
+async def _daily_self_analysis_loop() -> None:
+    """Runs read-only daily FX self-analysis at 21:05 UTC Mon-Fri and stores it in PostgreSQL."""
+    from datetime import datetime, timezone
+    from daily_self_analysis import run_and_store_daily_analysis
+
+    last_run_date = None
+    while True:
+        try:
+            await asyncio.sleep(60)
+            db_url = os.getenv("DATABASE_URL")
+            if not db_url:
+                continue
+            now_utc = datetime.now(timezone.utc)
+            # Mon..Fri (0..4) at >= 21:05 UTC, once per UTC date
+            if now_utc.weekday() <= 4 and (now_utc.hour > 21 or (now_utc.hour == 21 and now_utc.minute >= 5)):
+                today = now_utc.date()
+                if last_run_date != today:
+                    loop = asyncio.get_running_loop()
+                    await loop.run_in_executor(None, run_and_store_daily_analysis, db_url, today)
+                    last_run_date = today
+                    log.info(f"[SelfAnalysis] Stored daily FX self-analysis for {today.isoformat()} in PostgreSQL.")
+        except asyncio.CancelledError:
+            break
+        except Exception as e:
+            log.warning(f"[SelfAnalysis] Background run notice: {e}")
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     try:
@@ -71,7 +98,11 @@ async def lifespan(app: FastAPI):
     except Exception as e:
         log.error(f"[Startup] SubminuteQuantPredictor warm-up failed: {e}", exc_info=True)
 
-    yield
+    analysis_task = asyncio.create_task(_daily_self_analysis_loop())
+    try:
+        yield
+    finally:
+        analysis_task.cancel()
 
 app = FastAPI(
     title="ValutaBot Neural Brain Service",

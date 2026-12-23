@@ -24,13 +24,35 @@ namespace ValutaBot.MiniApp.Services;
 public static class PaperTradingService
 {
     public const string AccountWeekday = "WEEKDAY";
+    public const string AccountHumanSim = "HUMAN_SIM";
     public const string AccountWeekendSim = "WEEKEND_SIM";
     public const double DefaultInitialBalanceUsd = 100.0;
     public const double DefaultStakeUsd = 1.0;
     public const int DefaultSimulatedDelayMs = 250;
     public const double MaxAdverseSlippageBps = 1.5;
     public const int MinWeekdaySimProbabilityPct = 60;
+    public const int MinHumanSimProbabilityPct = 65;
+    public const double MinHumanSimPayoutPct = 80.0;
+    public const double HumanPostExpiryPauseSecs = 4.0;
     public const double MinExpectedValueEdge = 0.025; // Require >= +2.5% positive EV per $1 staked
+
+    /// <summary>
+    /// Realistic total execution delay (signal render + iOS/phone swipe to Pocket Option + tap + broker RTT)
+    /// calibrated from real user session recordings (s5 ~2.0s, higher TFs slower due to MTF/API fetch).
+    /// </summary>
+    public static int GetHumanSimulatedDelayMs(int intervalSecs, int? jitterOverrideMs = null)
+    {
+        var (baseMs, halfSpreadMs) = intervalSecs switch
+        {
+            <= 5 => (2000, 300),
+            <= 10 => (2200, 300),
+            <= 15 => (2300, 300),
+            <= 30 => (2600, 350),
+            _ => (3000, 400)
+        };
+        int jitter = jitterOverrideMs ?? Random.Shared.Next(-halfSpreadMs, halfSpreadMs + 1);
+        return Math.Max(500, baseMs + jitter);
+    }
 
     internal static bool IsWeekendSimEnabled()
     {
@@ -193,6 +215,17 @@ public static class PaperTradingService
                     INSERT INTO paper_accounts (account_mode, initial_balance, balance_usd, peak_balance_usd, stake_usd, updated_at)
                     VALUES (
                         'WEEKDAY',
+                        100.0,
+                        100.0,
+                        100.0,
+                        1.0,
+                        to_char(NOW() AT TIME ZONE 'UTC', 'YYYY-MM-DD') || 'T' || to_char(NOW() AT TIME ZONE 'UTC', 'HH24:MI:SS') || 'Z'
+                    )
+                    ON CONFLICT (account_mode) DO NOTHING;
+
+                    INSERT INTO paper_accounts (account_mode, initial_balance, balance_usd, peak_balance_usd, stake_usd, updated_at)
+                    VALUES (
+                        'HUMAN_SIM',
                         100.0,
                         100.0,
                         100.0,
@@ -443,7 +476,14 @@ public static class PaperTradingService
         if (entryPrice <= 1e-8 || !double.IsFinite(entryPrice) || intervalSecs <= 0) return;
 
         double safePayout = double.IsFinite(payoutPct) && payoutPct > 0 ? Math.Clamp(payoutPct, 50.0, 99.0) : 82.0;
-        if (string.Equals(accountMode, AccountWeekday, StringComparison.OrdinalIgnoreCase))
+        bool isHumanSim = string.Equals(accountMode, AccountHumanSim, StringComparison.OrdinalIgnoreCase);
+
+        if (isHumanSim)
+        {
+            if (cleanAsset.Contains("OTC", StringComparison.OrdinalIgnoreCase)) return;
+            if (probability < MinHumanSimProbabilityPct || safePayout < MinHumanSimPayoutPct) return;
+        }
+        else if (string.Equals(accountMode, AccountWeekday, StringComparison.OrdinalIgnoreCase))
         {
             var (evOk, _) = EvaluatePositiveEvGate(probability, safePayout);
             if (!evOk) return;
@@ -456,18 +496,29 @@ public static class PaperTradingService
         string normTf = TimeframeNormalizer.Normalize(timeframe).ToLowerInvariant();
         int horizonBars = Math.Max(1, targetHorizon);
         int tradeDurationSecs = Math.Max(horizonBars * intervalSecs, intervalSecs);
-        double cooldownSecs = intervalSecs <= 5 ? 20.0 : Math.Max(tradeDurationSecs + 2.0, 15.0);
 
-        string cooldownKey = $"{accountMode}:{cleanAsset}:{normTf}";
-        if (!TryAcquireCooldownSlot(cooldownKey, cooldownSecs)) return;
+        int effectiveDelayMs = isHumanSim ? GetHumanSimulatedDelayMs(intervalSecs) : simulatedDelayMs;
 
-        // Cross-TF per-asset dedup: prevent simultaneous s5/s10/s15/s30/m1 burst trades on the same price move
-        string assetCooldownKey = $"{accountMode}:ASSET:{cleanAsset}";
-        if (!TryAcquireCooldownSlot(assetCooldownKey, 15.0)) return;
-
-        if (simulatedDelayMs > 0)
+        if (isHumanSim)
         {
-            await Task.Delay(simulatedDelayMs).ConfigureAwait(false);
+            // Real human trades 1 position at a time: wait delay + expiry + 4s swipe-back pause
+            double globalHumanLockSecs = (effectiveDelayMs / 1000.0) + tradeDurationSecs + HumanPostExpiryPauseSecs;
+            if (!TryAcquireCooldownSlot($"{AccountHumanSim}:GLOBAL", globalHumanLockSecs)) return;
+        }
+        else
+        {
+            double cooldownSecs = intervalSecs <= 5 ? 20.0 : Math.Max(tradeDurationSecs + 2.0, 15.0);
+            string cooldownKey = $"{accountMode}:{cleanAsset}:{normTf}";
+            if (!TryAcquireCooldownSlot(cooldownKey, cooldownSecs)) return;
+
+            // Cross-TF per-asset dedup: prevent simultaneous s5/s10/s15/s30/m1 burst trades on the same price move
+            string assetCooldownKey = $"{accountMode}:ASSET:{cleanAsset}";
+            if (!TryAcquireCooldownSlot(assetCooldownKey, 15.0)) return;
+        }
+
+        if (effectiveDelayMs > 0)
+        {
+            await Task.Delay(effectiveDelayMs).ConfigureAwait(false);
         }
 
         DateTime utcFallback = barOpenUtc.Kind == DateTimeKind.Utc ? barOpenUtc : barOpenUtc.ToUniversalTime();
@@ -476,23 +527,32 @@ public static class PaperTradingService
 
         if (PriceFeed.UsePocketOption)
         {
-            if (!PocketOptionWebSocketStream.TryGetLiveTick(cleanAsset, out double postPrice, out _, maxAgeSeconds: 2.5))
+            if (!PocketOptionWebSocketStream.TryGetLiveTick(cleanAsset, out double postPrice, out _, maxAgeSeconds: isHumanSim ? 5.0 : 2.5))
             {
                 return;
             }
 
-            var fillEval = EvaluatePostDelayFill(direction, entryPrice, postPrice, GetMaxAdverseSlippageBps(intervalSecs));
-            if (!fillEval.Accepted)
+            if (isHumanSim)
             {
-                return;
+                // Real Pocket Option fills unconditionally at market price upon click (no synthetic 0.05 bps requote)
+                if (postPrice <= 1e-8 || !double.IsFinite(postPrice)) return;
+                executedPrice = postPrice;
+            }
+            else
+            {
+                var fillEval = EvaluatePostDelayFill(direction, entryPrice, postPrice, GetMaxAdverseSlippageBps(intervalSecs));
+                if (!fillEval.Accepted)
+                {
+                    return;
+                }
+                executedPrice = fillEval.FillPrice;
             }
 
-            executedPrice = fillEval.FillPrice;
             fillUtc = PocketOptionWebSocketStream.GetBrokerTimeUtc();
         }
         else
         {
-            fillUtc = simulatedDelayMs > 0 ? DateTime.UtcNow : utcFallback;
+            fillUtc = effectiveDelayMs > 0 ? DateTime.UtcNow : utcFallback;
         }
 
         DateTime verifyAtUtc = fillUtc.AddSeconds(tradeDurationSecs);
@@ -785,9 +845,12 @@ public static class PaperTradingService
 
             foreach (var acc in accounts)
             {
-                string label = acc.AccountMode == AccountWeekday
-                    ? "📈 <b>WEEKDAY (будни 24/7 · боевые входы)</b>"
-                    : "🧪 <b>WEEKEND_SIM (выходные · ≥55%, проскальз. ≤1.5 bps)</b>";
+                string label = acc.AccountMode switch
+                {
+                    AccountHumanSim => "🧑‍💻 <b>HUMAN_SIM (человек на PO · 2–3с клик, ≥65%, 1 сделка, без реквотов)</b>",
+                    AccountWeekday => "📈 <b>WEEKDAY (бот 250мс · боевые входы)</b>",
+                    _ => "🧪 <b>WEEKEND_SIM (выходные · ≥55%, проскальз. ≤1.5 bps)</b>"
+                };
                 sb.AppendLine(label);
 
                 double netPnl = acc.BalanceUsd - acc.InitialBalance;
@@ -877,7 +940,12 @@ public static class PaperTradingService
                         _ => "➖"
                     };
                     string ps = t.PnlUsd >= 0 ? "+" : "-";
-                    string modeTag = t.AccountMode == AccountWeekendSim ? "WKND" : "MAIN";
+                    string modeTag = t.AccountMode switch
+                    {
+                        AccountHumanSim => "HUMAN",
+                        AccountWeekendSim => "WKND",
+                        _ => "MAIN"
+                    };
                     sb.AppendLine($"• {icon} [{modeTag}] <code>{t.Asset}</code> {t.Timeframe} {t.Direction} ({t.PayoutPct:F0}%) | <b>{ps}${Math.Abs(t.PnlUsd):F2}</b> -> ${t.BalanceAfter:F2}");
                 }
             }
