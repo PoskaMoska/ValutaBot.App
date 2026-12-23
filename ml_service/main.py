@@ -1,6 +1,6 @@
 """
-FastAPI ML microservice - SOTA Neural Brain (PatchTST DualStream Transformer)
-Dedicated high-performance inference engine for ValutaBot.
+FastAPI ML microservice - Subminute Quant & MetaCalibrator Engine
+Dedicated high-performance pure-NumPy inference engine for ValutaBot.
 """
 from __future__ import annotations
 
@@ -22,15 +22,15 @@ from pydantic import BaseModel
 from contextlib import asynccontextmanager
 
 from common import TF_MAP, is_forex_symbol, normalize_interval
-from models.patch_tst_predictor import PatchTSTPredictor
-from models.subminute_quant_predictor import SubminuteQuantPredictor
+from models.meta_calibrator import MetaCalibrator
+from models.subminute_quant_predictor import MODEL_VERSION as QUANT_MODEL_VERSION, SubminuteQuantPredictor
 
 # No default: without INTERNAL_API_SECRET all protected endpoints are rejected (fail closed).
 _API_SECRET = os.environ.get("INTERNAL_API_SECRET") or None
 START_TIME = time.time()
 
-# Dedicated worker pool for CPU-bound PyTorch inference tasks (prevents event loop starvation under burst load)
-inference_executor = concurrent.futures.ThreadPoolExecutor(max_workers=min(4, max(1, os.cpu_count() or 2)), thread_name_prefix="patch_tst_worker")
+# Dedicated worker pool for CPU-bound inference tasks (prevents event loop starvation under burst load)
+inference_executor = concurrent.futures.ThreadPoolExecutor(max_workers=min(4, max(1, os.cpu_count() or 2)), thread_name_prefix="quant_ml_worker")
 
 logging.basicConfig(
     level=logging.INFO,
@@ -62,25 +62,14 @@ def verify_secret(x_internal_secret: str | None = Header(default=None)):
 async def lifespan(app: FastAPI):
     try:
         quant_predictor = SubminuteQuantPredictor.get_instance()
-        log.info(f"[Startup] SubminuteQuantPredictor warmed up (intervals: {sorted(quant_predictor.loaded_intervals)})")
+        meta_cal = MetaCalibrator.get_instance()
+        log.info(
+            f"[Startup] SubminuteQuantPredictor warmed up "
+            f"(version: {QUANT_MODEL_VERSION}, intervals: {sorted(quant_predictor.loaded_intervals)}, "
+            f"meta_calibrator: {sorted(meta_cal.intervals.keys())})"
+        )
     except Exception as e:
         log.error(f"[Startup] SubminuteQuantPredictor warm-up failed: {e}", exc_info=True)
-
-    # Lazy-load PyTorch/PatchTST by default (~400 MB RSS saved when serving s5..1min via pure-NumPy quant).
-    # Set EAGER_PATCH_TST=true to restore eager PyTorch warm-up at startup.
-    if os.getenv("EAGER_PATCH_TST", "").strip().lower() == "true":
-        try:
-            predictor = PatchTSTPredictor.get_instance()
-            active = predictor.is_available()
-            log.info(f"[Startup] PatchTST Neural Brain warmed up eagerly (available: {active}, tag: {predictor._arch_tag})")
-        except Exception as e:
-            log.error(f"[Startup] PatchTST warm-up failed: {e}", exc_info=True)
-    else:
-        status = PatchTSTPredictor.probe_status()
-        log.info(
-            f"[Startup] PatchTST Neural Brain in lazy-load mode "
-            f"(weights_on_disk: {status['available']}, tag: {status['version']}; PyTorch deferred until >=5m inference)"
-        )
 
     yield
 
@@ -147,79 +136,79 @@ class TrainFeedback(BaseModel):
 @app.get("/health")
 async def health(full: bool = False):
     uptime = round(time.time() - START_TIME)
-    patch_status = PatchTSTPredictor.probe_status()
-    patch_ok = bool(patch_status["available"])
-    patch_ver = patch_status["version"]
-    patch_arch = patch_status["architecture"]
-    patch_metrics = patch_status["metrics"]
-    quant_intervals = sorted(SubminuteQuantPredictor.get_instance().loaded_intervals)
+    quant_pred = SubminuteQuantPredictor.get_instance()
+    quant_intervals = sorted(quant_pred.loaded_intervals)
+    quant_ok = len(quant_intervals) > 0
+    meta_intervals = sorted(MetaCalibrator.get_instance().intervals.keys())
 
     result = {
         "status": "ok",
         "uptime_seconds": uptime,
-        "models_loaded": (1 if patch_status["loaded_in_ram"] else 0) + (1 if quant_intervals else 0),
+        "models_loaded": 1 if quant_ok else 0,
+        "quant_available": quant_ok,
+        "quant_version": QUANT_MODEL_VERSION,
         "quant_intervals": quant_intervals,
-        "patch_tst_available": patch_ok,
-        "patch_tst_loaded_in_ram": bool(patch_status["loaded_in_ram"]),
-        "patch_tst_version": patch_ver,
-        "architecture": patch_arch,
-        "metrics": patch_metrics,
-        "models": [{"name": patch_arch, "version": patch_ver, "accuracy": patch_metrics.get("accuracy")}] if patch_ok else [],
-        "drift": patch_status["drift"]
+        "meta_calibrator_intervals": meta_intervals,
+        "architecture": "subminute_quant_numpy",
+        "models": [
+            {
+                "name": "subminute_quant_numpy",
+                "version": QUANT_MODEL_VERSION,
+                "intervals": quant_intervals,
+            }
+        ] if quant_ok else [],
     }
     return result
 
 @app.api_route("/reload-models", methods=["GET", "POST"])
 def reload_models():
     SubminuteQuantPredictor._instance = None
+    MetaCalibrator.reset_instance()
     quant_pred = SubminuteQuantPredictor.get_instance()
-    if PatchTSTPredictor._instance is not None:
-        PatchTSTPredictor._instance._load_model()
-    patch_status = PatchTSTPredictor.probe_status()
+    meta_cal = MetaCalibrator.get_instance()
+    quant_intervals = sorted(quant_pred.loaded_intervals)
     return {
         "status": "ok",
-        "available": patch_status["available"],
-        "loaded_in_ram": patch_status["loaded_in_ram"],
-        "quant_intervals": sorted(quant_pred.loaded_intervals),
-        "architecture": patch_status["architecture"],
-        "metrics": patch_status["metrics"]
+        "available": len(quant_intervals) > 0,
+        "quant_version": QUANT_MODEL_VERSION,
+        "quant_intervals": quant_intervals,
+        "meta_calibrator_intervals": sorted(meta_cal.intervals.keys()),
+        "architecture": "subminute_quant_numpy",
     }
 
 @app.get("/diagnostics/drift")
 def get_drift_diagnostics():
-    if PatchTSTPredictor._instance is None:
-        status = PatchTSTPredictor.probe_status()
-        if not status["available"]:
-            raise HTTPException(status_code=503, detail="Neural Brain model not available")
-        return {
-            "sample_count": 0,
-            "window_size": 100,
-            "mean_entropy": 0.0,
-            "drift_detected": False,
-            "drift_type": "LAZY_UNLOADED",
-            "class_frequencies": {"HOLD": 0.0, "BUY": 0.0, "PUT": 0.0},
-        }
-    patch_pred = PatchTSTPredictor.get_instance()
-    if not patch_pred.is_available():
-        raise HTTPException(status_code=503, detail="Neural Brain model not available")
-    return patch_pred.drift_detector.get_status()
+    quant_intervals = sorted(SubminuteQuantPredictor.get_instance().loaded_intervals)
+    if not quant_intervals:
+        raise HTTPException(status_code=503, detail="SubminuteQuant model not available")
+    return {
+        "status": "ok",
+        "architecture": "subminute_quant_numpy",
+        "quant_version": QUANT_MODEL_VERSION,
+        "quant_intervals": quant_intervals,
+        "drift_detected": False,
+        "drift_type": "NONE",
+    }
 
 @app.get("/models")
 def list_models():
-    patch_status = PatchTSTPredictor.probe_status()
-    if patch_status["available"]:
-        m = patch_status["metrics"] or {}
-        return [{
+    quant_pred = SubminuteQuantPredictor.get_instance()
+    quant_intervals = sorted(quant_pred.loaded_intervals)
+    if not quant_intervals:
+        return []
+    out = []
+    for iv in quant_intervals:
+        iv_meta = (quant_pred.meta.get("intervals") or {}).get(iv, {})
+        out.append({
             "symbol": "ALL",
-            "interval": "ALL",
-            "model_name": patch_status["architecture"],
-            "version": patch_status["version"],
-            "loaded_in_ram": patch_status["loaded_in_ram"],
-            "accuracy": m.get("accuracy"),
-            "val_loss": m.get("val_loss"),
-            "ece": m.get("ece")
-        }]
-    return []
+            "interval": iv,
+            "model_name": "subminute_quant_numpy",
+            "version": QUANT_MODEL_VERSION,
+            "loaded_in_ram": True,
+            "accuracy": iv_meta.get("oof_accuracy"),
+            "auc": iv_meta.get("oof_auc"),
+        })
+    return out
 
 @app.post("/predict")
 async def predict(request: Request):
@@ -316,45 +305,26 @@ async def predict(request: Request):
             }
             return Response(content=orjson.dumps(resp), media_type="application/json")
 
-    patch_predictor = PatchTSTPredictor.get_instance()
-    if not patch_predictor.is_available():
-        raise HTTPException(status_code=503, detail="Neural Brain model not available")
-
-    if await request.is_disconnected():
-        return Response(status_code=499)
-    loop = asyncio.get_running_loop()
-    neural_res = await loop.run_in_executor(
-        inference_executor,
-        patch_predictor.predict,
-        symbol, interval, candles, mtf_candles,
-        macro_ctx, smc_ctx, payout
-    )
-
-    if neural_res is None:
-        raise HTTPException(status_code=500, detail="Inference returned null")
-
-    n_dir, n_conf, n_ver, n_hor, n_raw = neural_res
-    m = patch_predictor.metrics or {}
     resp = {
-        "direction": n_dir,
-        "confidence": round(float(n_conf), 4),
-        "probability": round(float(n_conf), 4),
-        "model_version": n_ver,
-        "version": n_ver,
-        "horizon_candles": n_hor,
-        "accuracy": m.get("accuracy"),
+        "direction": "NEUTRAL",
+        "confidence": 0.5,
+        "probability": 0.5,
+        "model_version": "unsupported_interval",
+        "version": "unsupported_interval",
+        "horizon_candles": 1,
+        "accuracy": None,
         "auc": None,
-        "n_train": m.get("n_val"),
+        "n_train": None,
         "variance_estimate": None,
-        "raw_confidence": round(float(n_raw), 4),
-        "ml_score": round(float((n_raw - 0.5) * 2.0), 4),
-        "top_features": ["PatchTST_MicroCrossAttn", "DualStream_SequenceTransformer", "MacroContext", "SMCAnchors"],
+        "raw_confidence": 0.5,
+        "ml_score": 0.0,
+        "top_features": [],
     }
     return Response(content=orjson.dumps(resp), media_type="application/json")
 
 @app.post("/feedback")
 def feedback(req: TrainFeedback):
-    """Receives live trade outcome feedback. Neural Brain trains on dataset_v3.npz via train_brain.py."""
+    """Receives live trade outcome feedback."""
     log.info(f"[Trade Feedback] {req.asset} ({req.timeframe}): {'WIN' if req.was_win else 'LOSS'} | Dir: {req.direction} Entry: {req.entry_price} Exit: {req.exit_price}")
     return {"status": "ok", "message": "Feedback recorded."}
 
@@ -363,8 +333,8 @@ def train(req: TrainRequest):
     return TrainResponse(
         symbol=req.symbol,
         interval=normalize_interval(req.interval),
-        version="patch_tst_v3",
-        accuracy=PatchTSTPredictor.get_instance().metrics.get("accuracy", 0.0)
+        version=QUANT_MODEL_VERSION,
+        accuracy=0.0,
     )
 
 @app.post("/train/sync", response_model=TrainResponse)
@@ -372,8 +342,8 @@ def train_sync(req: TrainRequest):
     return TrainResponse(
         symbol=req.symbol,
         interval=normalize_interval(req.interval),
-        version="patch_tst_v3",
-        accuracy=PatchTSTPredictor.get_instance().metrics.get("accuracy", 0.0)
+        version=QUANT_MODEL_VERSION,
+        accuracy=0.0,
     )
 
 @app.get("/diagnostics/audit")

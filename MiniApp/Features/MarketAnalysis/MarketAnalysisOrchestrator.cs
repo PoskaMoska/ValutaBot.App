@@ -628,163 +628,6 @@ public class MarketAnalysisOrchestrator(
 
     #region Pipeline Stage 3: Neural Brain ML Inference
 
-    private static double ComputePandasEma(ReadOnlySpan<double> values, int span)
-    {
-        if (values.IsEmpty) return 0.0;
-        double alpha = 2.0 / (span + 1.0);
-        double num = 0.0;
-        double den = 0.0;
-        double w = 1.0;
-        for (int i = values.Length - 1; i >= 0; i--)
-        {
-            num += w * values[i];
-            den += w;
-            w *= (1.0 - alpha);
-        }
-        return den > 0 ? num / den : values[^1];
-    }
-
-    private static (float[] macro, float[] micro, float[] bridge)? BuildOnnxTensors(
-        MiniAppController.OhlcCandle[] microCandles,
-        MiniAppController.OhlcCandle[] macroCandles,
-        double currentPrice,
-        double? liveCrowdSentiment = null)
-    {
-        if (microCandles == null || microCandles.Length < 30 ||
-            macroCandles == null || macroCandles.Length < 30 || currentPrice <= 0)
-        {
-            return null;
-        }
-
-        int macroEndIdx = macroCandles.Length;
-        if (macroCandles.Length > 30)
-        {
-            DateTime microClose = microCandles[^1].Timestamp.AddSeconds(5);
-            // Point-in-Time dual-stream synchronization: M1 open time must be <= microClose - 60s (entry_epoch - 55s)
-            for (int i = macroCandles.Length - 1; i >= 29; i--)
-            {
-                if (macroCandles[i].Timestamp <= microClose.AddSeconds(-60))
-                {
-                    macroEndIdx = i + 1;
-                    break;
-                }
-            }
-        }
-        if (macroEndIdx < 30)
-            return null;
-
-        ReadOnlySpan<MiniAppController.OhlcCandle> macroSlice = macroCandles.AsSpan(macroEndIdx - 30, 30);
-        ReadOnlySpan<MiniAppController.OhlcCandle> microSlice = microCandles.AsSpan(microCandles.Length - 30, 30);
-
-        static bool HasInvalidCandle(ReadOnlySpan<MiniAppController.OhlcCandle> slice)
-        {
-            for (int i = 0; i < slice.Length; i++)
-            {
-                var c = slice[i];
-                if (!double.IsFinite(c.Open) || !double.IsFinite(c.High) || !double.IsFinite(c.Low) ||
-                    !double.IsFinite(c.Close) || !double.IsFinite(c.Volume) ||
-                    c.Close <= 0 || c.Open <= 0 || c.Low <= 0 || c.High < c.Low || c.Volume < 0)
-                    return true;
-            }
-            return false;
-        }
-
-        if (HasInvalidCandle(macroSlice) || HasInvalidCandle(microSlice))
-            return null;
-
-        static float[] NormalizeSlice(ReadOnlySpan<MiniAppController.OhlcCandle> slice)
-        {
-            float[] result = new float[150];
-            double refP = slice[^1].Close > 0 ? slice[^1].Close : 1.0;
-            double sumVol = 0.0;
-            for (int i = 0; i < 30; i++) sumVol += slice[i].Volume;
-            double meanVol = (sumVol / 30.0) + 1e-4;
-
-            for (int i = 0; i < 30; i++)
-            {
-                var c = slice[i];
-                int offset = i * 5;
-                // Adversarial needle spike protection (Winsorized to institutional bounds)
-                result[offset + 0] = Math.Clamp((float)((c.Close - refP) / refP * 1000.0), -50.0f, 50.0f);
-                result[offset + 1] = Math.Clamp((float)((c.High - c.Low) / refP * 1000.0), 0.0f, 50.0f);
-                result[offset + 2] = Math.Clamp((float)((c.High - Math.Max(c.Open, c.Close)) / refP * 1000.0), 0.0f, 50.0f);
-                result[offset + 3] = Math.Clamp((float)((Math.Min(c.Open, c.Close) - c.Low) / refP * 1000.0), 0.0f, 50.0f);
-                result[offset + 4] = Math.Clamp((float)(c.Volume / meanVol), 0.0f, 10.0f);
-            }
-            return result;
-        }
-
-        var macroData = NormalizeSlice(macroSlice);
-        var microData = NormalizeSlice(microSlice);
-
-        double curP = microSlice[^1].Close > 0 ? microSlice[^1].Close : 1.0;
-
-        Span<double> macroCloses = stackalloc double[30];
-        double sumM1Tr = 0.0;
-        for (int i = 0; i < 30; i++)
-        {
-            macroCloses[i] = macroSlice[i].Close;
-            sumM1Tr += Math.Max(macroSlice[i].High - macroSlice[i].Low, 1e-7);
-        }
-        double m1Ema = ComputePandasEma(macroCloses, 9);
-        float distM1 = (float)((curP - m1Ema) / curP * 1000.0);
-
-        Span<double> microCloses = stackalloc double[30];
-        double sumS5Tr = 0.0;
-        double sumMicroCloses = 0.0;
-        for (int i = 0; i < 30; i++)
-        {
-            double c = microSlice[i].Close;
-            microCloses[i] = c;
-            sumMicroCloses += c;
-            sumS5Tr += Math.Max(microSlice[i].High - microSlice[i].Low, 1e-7);
-        }
-
-        double s5Tr = sumS5Tr / 30.0;
-        double m1Tr = sumM1Tr / 30.0;
-        float atrRatio = (float)(s5Tr / (m1Tr + 1e-7));
-
-        double microMean = sumMicroCloses / 30.0;
-        double sumAbsDev = 0.0;
-        for (int i = 0; i < 30; i++) sumAbsDev += Math.Abs(microCloses[i] - microMean);
-        double maxDev = Math.Max(4.0 * (sumAbsDev / 30.0), 1e-5);
-        double sumSq = 0.0;
-        for (int i = 0; i < 30; i++)
-        {
-            double d = Math.Clamp(microCloses[i] - microMean, -maxDev, maxDev);
-            sumSq += d * d;
-        }
-        double microStd = Math.Sqrt(sumSq / 30.0) + 1e-7;
-        double s5Ema = ComputePandasEma(microCloses, 7);
-        float zScore = (float)((curP - s5Ema) / microStd);
-
-        var last = microSlice[^1];
-        double rng = Math.Max(last.High - last.Low, 1e-7);
-        double upperWick = last.High - Math.Max(last.Open, last.Close);
-        double lowerWick = Math.Min(last.Open, last.Close) - last.Low;
-        float wickBal = (float)((lowerWick - upperWick) / rng);
-
-        // Guard against NaN/Inf before Math.Clamp (since Math.Clamp(NaN, min, max) returns NaN)
-        if (!float.IsFinite(distM1) || !float.IsFinite(atrRatio) || !float.IsFinite(zScore) || !float.IsFinite(wickBal))
-        {
-            return null;
-        }
-
-        // Sanitize & clamp features identically to export_objective_dataset.py
-        distM1 = Math.Clamp(distM1, -50.0f, 50.0f);
-        atrRatio = Math.Clamp(atrRatio, 0.01f, 20.0f);
-        zScore = Math.Clamp(zScore, -5.0f, 5.0f);
-        wickBal = Math.Clamp(wickBal, -1.0f, 1.0f);
-
-        double rawCrowd = liveCrowdSentiment ?? (double.IsFinite(last.CrowdSentiment) ? last.CrowdSentiment : 50.0);
-        float normCrowd = Math.Clamp((float)((rawCrowd - 50.0) / 50.0), -1.0f, 1.0f);
-        if (!float.IsFinite(normCrowd)) normCrowd = 0.0f;
-
-        float[] bridgeData = new[] { distM1, atrRatio, zScore, wickBal, normCrowd };
-
-        return (macroData, microData, bridgeData);
-    }
-
     private async Task<NeuralBrainOutcome> QueryNeuralBrainAsync(
         PreparedCandleData prep,
         SensorsAndFeatures sensors,
@@ -796,48 +639,16 @@ public class MarketAnalysisOrchestrator(
 
         if (_settings.EnableMachineLearning)
         {
-            // Fast Path: In-process ONNX Runtime only when metadata confirms validated positive accuracy (>= 55%)
-            if (DualStreamOnnxService.Instance.IsModelLoaded
-                && (DualStreamOnnxService.Instance.Metadata?.Accuracy ?? 0.0) >= 0.55
-                && prep.TfLower.Equals("s5", StringComparison.OrdinalIgnoreCase))
-            {
-                double liveCrowd = PocketOptionWebSocketStream.GetCrowdSentiment(prep.CleanAsset);
-                var tensors = BuildOnnxTensors(prep.ClosedCandles, prep.ClosedHigherCandles, prep.CurrentLivePrice, liveCrowd);
-                if (tensors.HasValue)
-                {
-                    var onnxPred = DualStreamOnnxService.Instance.Predict(tensors.Value.macro, tensors.Value.micro, tensors.Value.bridge);
-                    if (onnxPred.Direction is "BUY" or "PUT")
-                    {
-                        // Real metadata from the training sidecar; never fabricate accuracy/AUC/NTrain.
-                        var onnxMeta = DualStreamOnnxService.Instance.Metadata;
-                        mlPrediction = new MLPythonService.MLPythonPrediction(
-                            Direction: onnxPred.Direction,
-                            Confidence: onnxPred.Probability,
-                            ModelVersion: "dual_stream_onnx_v5",
-                            Accuracy: onnxMeta?.Accuracy,
-                            Auc: null,
-                            NTrain: onnxMeta?.NTrain,
-                            VarianceEstimate: null,
-                            RawConfidence: onnxPred.RawProbability,
-                            HorizonCandles: 1
-                        );
-                    }
-                }
-            }
-
-            // Fallback / Quant Path: Python HTTP microservice (serves SubminuteQuantPredictor for s5..m1)
-            if (mlPrediction == null)
-            {
-                mlPrediction = await MLPythonService.PredictAsync(
-                    prep.CleanAsset,
-                    prep.TfLower,
-                    prep.ClosedCandles,
-                    prep.IsForex,
-                    prep.ClosedHigherCandles,
-                    sensors.SmcResult,
-                    sensors.MacroPayload,
-                    microCandles: prep.ClosedMicroCandles);
-            }
+            // Quant Path: Python HTTP microservice (serves SubminuteQuantPredictor + MetaCalibrator for s5..1min)
+            mlPrediction = await MLPythonService.PredictAsync(
+                prep.CleanAsset,
+                prep.TfLower,
+                prep.ClosedCandles,
+                prep.IsForex,
+                prep.ClosedHigherCandles,
+                sensors.SmcResult,
+                sensors.MacroPayload,
+                microCandles: prep.ClosedMicroCandles);
         }
         
         string mlDir = "NEUTRAL";

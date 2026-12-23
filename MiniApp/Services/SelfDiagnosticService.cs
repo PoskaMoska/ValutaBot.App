@@ -26,7 +26,7 @@ public class SelfDiagnosticService : BackgroundService
     private bool _mlWasHealthy = true;
     private int _consecutiveMlFailures = 0;
     private const int MaxConsecutiveFailures = 3; // Require 3 consecutive failures before alerting Telegram
-    private bool _patchTstWasHealthy = true;
+    private bool _quantMlWasHealthy = true;
     private bool _feedWasHealthy = true;
     private bool _memWasHealthy = true;
     private DateTime _lastV3CheckTime = DateTime.MinValue;
@@ -52,7 +52,7 @@ public class SelfDiagnosticService : BackgroundService
         }
         catch { }
         _mlWasHealthy = true;
-        _patchTstWasHealthy = true;
+        _quantMlWasHealthy = true;
         _feedWasHealthy = true;
     }
 
@@ -208,22 +208,24 @@ public class SelfDiagnosticService : BackgroundService
                         await TelegramBotService.SendMessageToAdmins("✅ <b>Нейросеть снова в строю</b>\nСвязь с сервером машинного обучения успешно восстановлена.");
                     }
 
-                    // Deep Neural Brain Check
+                    // SubminuteQuant ML Check
                     try
                     {
                         var content = await mlResponse.Content.ReadAsStringAsync(stoppingToken);
                         using var doc = System.Text.Json.JsonDocument.Parse(content);
-                        bool patchAvailable = doc.RootElement.TryGetProperty("patch_tst_available", out var ptProp) && ptProp.GetBoolean();
+                        bool quantAvailable =
+                            (doc.RootElement.TryGetProperty("quant_available", out var qaProp) && qaProp.GetBoolean())
+                            || (doc.RootElement.TryGetProperty("quant_intervals", out var qiProp) && qiProp.ValueKind == System.Text.Json.JsonValueKind.Array && qiProp.GetArrayLength() > 0);
                         
-                        if (!patchAvailable && _patchTstWasHealthy)
+                        if (!quantAvailable && _quantMlWasHealthy)
                         {
-                            _patchTstWasHealthy = false;
-                            await TelegramBotService.SendMessageToAdmins("⚠️ <b>PatchTST Neural Brain не активен</b>\nМодель глубокого обучения недоступна, инференс переключен на резервный контур C# Confluence Matrix.");
+                            _quantMlWasHealthy = false;
+                            await TelegramBotService.SendMessageToAdmins("⚠️ <b>SubminuteQuant ML не активен</b>\nМодель ML недоступна, инференс переключен на резервный контур C# Confluence Matrix.");
                         }
-                        else if (patchAvailable && !_patchTstWasHealthy)
+                        else if (quantAvailable && !_quantMlWasHealthy)
                         {
-                            _patchTstWasHealthy = true;
-                            await TelegramBotService.SendMessageToAdmins("✅ <b>PatchTST Neural Brain активен</b>\nSOTA трансформер успешно загружен и обрабатывает запросы.");
+                            _quantMlWasHealthy = true;
+                            await TelegramBotService.SendMessageToAdmins("✅ <b>SubminuteQuant ML активен</b>\nМодель успешно загружена и обрабатывает запросы.");
                         }
                     }
                     catch (Exception exDeep)

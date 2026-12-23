@@ -600,7 +600,7 @@ public static partial class MiniAppController
                     }
 
 
-                    string msg = "\U0001F680 <b>ValutaBot Успешно Запущен!</b>\n\n\u2699\uFE0F <b>Системная диагностика:</b>\n- C# Датчики: \u2705 ОК\n- PostgreSQL: " + dbStatus + "\n- Нейросеть (PatchTST): " + mlStatus + "\n- WebSocket: " + wsStatus + "\n\n<i>Бот полностью в сети и мониторит рынок.</i>";
+                    string msg = "\U0001F680 <b>ValutaBot Успешно Запущен!</b>\n\n\u2699\uFE0F <b>Системная диагностика:</b>\n- C# Датчики: \u2705 ОК\n- PostgreSQL: " + dbStatus + "\n- Нейросеть (SubminuteQuant): " + mlStatus + "\n- WebSocket: " + wsStatus + "\n\n<i>Бот полностью в сети и мониторит рынок.</i>";
                     await ValutaBot.MiniApp.TelegramBotService.SendMessageToAdmins(msg);
                 }
                 catch (Exception ex)

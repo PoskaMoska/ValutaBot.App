@@ -17,7 +17,6 @@ High-frequency Pocket Option FX / OTC binary-options analytics platform & Telegr
   - `MLPythonService.cs` — HTTP client to `ml_service/` (passes primary + parallel Shadow Challenger scores).
   - `PendingTradeVerificationService.cs` — verifies outcomes & writes `click_delay` + `shadow_challenger_*` into `trade_outcomes.ml_telemetry`.
   - `PaperTradingService.cs` & `WeekendShadowExperimentService.cs` — **KEEP** (separate `weekday` FX vs `weekend_sim` OTC tracking).
-  - `DualStreamOnnxService.cs` — legacy in-process ONNX fallback (scheduled for removal in architectural cleanup).
 - `MiniApp/Telegram/` — bot commands (`TelegramBotService*.cs`, `Commands/AdminPanelCommand.cs`, `AdminAddUserCommand.cs`, `AdminRemoveUserCommand.cs`), first-time `/start` admin push alerts.
 - `MiniApp/Data/Repositories/` — PostgreSQL repos (`UserEventRepository.cs`, `UserRepository.cs`, `RegistrationRepository.cs`, etc.).
 - `MiniApp/wwwroot/` — Telegram MiniApp (`index.html`, `css/style.css`, `js/main.js`, `js/api.js`, `js/tests/`) + Admin analytics dashboard (`admin.html`).
@@ -25,11 +24,10 @@ High-frequency Pocket Option FX / OTC binary-options analytics platform & Telegr
 ### Python ML Microservice (`ml_service/`)
 - `ml_service/main.py` — FastAPI server (`/predict`, `/health`, `/diagnostics`).
 - **Active Production Pipeline**:
-  - `ml_service/models/subminute_quant_predictor.py` + `subminute_quant_v7.npz/.json` + `candle_cnn_eye_v1.npz/.json`.
-  - `ml_service/models/meta_calibrator.py` + `meta_calibrator_v1.json` + `meta_calibrator_v3_trees.npz` (Champion).
-  - **Parallel Shadow Challenger**: `meta_calibrator_challenger.json` + `meta_calibrator_challenger_trees.npz` (Core-7 clean FX excluding `GBPJPY/EURJPY/AUDJPY`, `<0.1ms` parallel scoring).
-  - Training scripts: `train_subminute_quant.py`, `train_meta_calibrator.py`, `train_candle_cnn_eye.py`, `export_dataset.py`.
-- **Legacy Models (scheduled for removal after Shadow exam)**: `patch_tst_brain_v3.pt`, `patch_tst_brain_v4.pt`, `patch_tst_brain.py`, `patch_tst_predictor.py`, `sequence_brain.py`, `train_brain.py`, `dual_stream_brain_v5.onnx/.json`, `res_quant_net.py`.
+  - `ml_service/models/subminute_quant_predictor.py` + `subminute_quant_v7.npz/.json` + `candle_cnn_eye_v1.npz/.json` + `res_quant_net.py` (PyTorch trainer for NN/Hybrid components inside `subminute_quant_v7.npz`).
+  - `ml_service/models/meta_calibrator.py` + `meta_calibrator_v1.json` + `meta_calibrator_v3_trees.npz` (Core-7 Champion promoted Dec 23 after winning 3-day live Shadow Exam 7/7).
+  - **Parallel Shadow Challenger Slot**: `MetaCalibrator.get_challenger_instance()` ready in code (inactive when `meta_calibrator_challenger.json` is absent).
+  - Training & evaluation scripts: `train_subminute_quant.py`, `train_meta_calibrator.py`, `train_candle_cnn_eye.py`, `export_dataset.py`, `evaluate_shadow_exam.py`.
 - **Audit Skill**: `.agents/skills/valutabot-audit/SKILL.md` (6-subsystem forensic audit workflow).
 
 ---
@@ -69,11 +67,11 @@ Push-Location ml_service; py -m pytest tests/ -q; Pop-Location
 
 ---
 
-## 4. Current Status & Next Milestone (Updated 2026-12-22)
-- **Active Experiment (started Sun 2026-12-20 21:00 UTC)**: 3-day live parallel **Shadow Challenger vs Champion** exam + live `+1s/+2s/+3s/+5s` click-delay decay logging in `trade_outcomes.ml_telemetry`.
-- **Freeze Rule**: Do NOT modify live FX trading logic, `meta_calibrator_v1.json`, `meta_calibrator_challenger.json`, or `PendingTradeVerificationService.cs` until Thursday evening (Dec 24).
-- **Planned Next (Thu–Fri Dec 24–25)**:
-  1. Evaluate 3-day live Shadow Challenger vs Champion + click-delay curve; promote Challenger if it wins consistently on tradable EV.
-  2. Architectural cleanup: remove legacy `PatchTST`, `DualStreamOnnxService`, `res_quant_net.py`, and run guard/Confluence ablation (drop rules that do not add EV).
-  3. Test `CUSUM` regime-change detector on OOS.
-  4. Design dedicated standalone OTC contour (keeping `PaperTradingService` & `WeekendShadowExperimentService`).
+## 4. Current Status & Next Milestone (Updated 2026-12-23)
+- **Completed (Dec 23)**:
+  - Evaluated 3-day live Shadow Exam (67.2h, 52,153 clean FX rows, 9,869 tradable Core-7): Challenger passed **7/7** checks (`+27.23% EV` at `>=65%`, `3/3` days won, `+1.83% EV` on `roll +2s`, `+40.24% EV` at `>=70%`) and was **promoted to Champion**.
+  - Removed legacy `PatchTST` (`v3/v4`, `patch_tst_*.py`, `sequence_brain.py`, `train_brain.py`) and `DualStreamOnnxService` (`dual_stream_brain_v5.onnx/.json`, `Microsoft.ML.OnnxRuntime`, `onnx`/`onnxruntime`). Kept `res_quant_net.py` (active trainer for `subminute_quant_v7.npz`).
+  - Completed Confluence & guard ablation: `ConfluenceMatrixEngine` already bypasses Stage 1.5/2/2.5 for `isMetaCalibrated`; the `−1.2pp` Prod vs ML gap came from `Math.Round` rounding `64.5–64.99%` up to `65%` (`N=429`, `roll +2s = −2.98%`).
+- **Planned Next**:
+  1. Test `CUSUM` regime-change detector on OOS (and evaluate `Math.Floor` vs `Math.Round` + `USDCHF` multi-week check).
+  2. Design dedicated standalone OTC contour (keeping `PaperTradingService` & `WeekendShadowExperimentService`).

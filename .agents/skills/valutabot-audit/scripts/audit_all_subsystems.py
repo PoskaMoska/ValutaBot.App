@@ -89,20 +89,17 @@ def audit_4():
     print("AUDIT 4: ML SERVICE & NEURAL BRAIN")
     print("=" * 50)
     patt_pred = [
-        ("Dynamic hurdle formula Kelly", 'break_even_p = 1.0 / (1.0 + payout_rate)'),
-        ("Hurdle margin 0.0045 (Invariant 4)", 'hurdle_p = break_even_p + 0.0045'),
-        ("OnlineDriftDetector class", 'class OnlineDriftDetector:'),
-        ("Shannon entropy normalized calculation", '-(p0 * math.log(max(p0, eps)) + p1 * math.log(max(p1, eps)) + p2 * math.log(max(p2, eps))) / self._ln3'),
-        ("Noise collapse drift penalty +0.015", 'OTC_VOLATILITY_NOISE_COLLAPSE'),
-        ("Negative EV guard suppresses to HOLD", 'if calibrated_prob < hurdle_p:\n                    direction = "HOLD"')
+        ("SubminuteQuantPredictor class", 'class SubminuteQuantPredictor:'),
+        ("MetaCalibrator integration", 'MetaCalibrator.get_instance()'),
+        ("Weekend OTC cap", 'if weekend_otc:'),
     ]
-    ok1 = check_file("ml_service/models/patch_tst_predictor.py", patt_pred)
+    ok1 = check_file("ml_service/models/subminute_quant_predictor.py", patt_pred)
 
-    patt_brain = [
-        ("Goldilocks saturation FP32 clamp", 'dir_tau_ratio = torch.clamp(dir_s / tau, -8.0, 8.0)'),
-        ("Patch projection clamp [-50, 50]", 'torch.clamp(proj_out, -50.0, 50.0)')
+    patt_meta = [
+        ("MetaCalibrator class", 'class MetaCalibrator:'),
+        ("Antisymmetric calibration", 'calibrate_directional'),
     ]
-    ok2 = check_file("ml_service/models/patch_tst_brain.py", patt_brain)
+    ok2 = check_file("ml_service/models/meta_calibrator.py", patt_meta)
 
     patt_export = [
         ("Zero Lookahead Bias while-loop micro", 'while len(candles) > 0:'),
