@@ -61,8 +61,12 @@ public class MarketAnalysisOrchestrator(
         string DataHash,
         string? HigherTf,
         MiniAppController.OhlcCandle[] ClosedHigherCandles,
-        MiniAppController.OhlcCandle[] ClosedMicroCandles
+        MiniAppController.OhlcCandle[] ClosedMicroCandles,
+        bool UserRequestedOtc = false
     );
+
+    private static bool IsOtcRequest(PreparedCandleData prep) =>
+        prep.UserRequestedOtc || (PriceFeed.UsePocketOption && PocketOptionWebSocketStream.IsCurrentlyOtc(prep.CleanAsset));
 
     private sealed record SensorsAndFeatures(
         TechnicalAnalysisEngine.GatekeeperResult Gatekeeper,
@@ -231,6 +235,9 @@ public class MarketAnalysisOrchestrator(
         string traceId,
         List<string> traceLines)
     {
+        bool userRequestedOtc = !string.IsNullOrWhiteSpace(asset) &&
+            (asset.Contains("OTC", StringComparison.OrdinalIgnoreCase) ||
+             asset.Contains("\u041E\u0422\u0421", StringComparison.OrdinalIgnoreCase));
         string cleanAsset = AssetSanitizer.Sanitize(asset);
         DayOfWeek day = DateTime.UtcNow.DayOfWeek;
         string? symbol = PriceFeed.UsePocketOption ? null : AssetSanitizer.MapSymbolByDayOfWeek(cleanAsset, day);
@@ -399,7 +406,8 @@ public class MarketAnalysisOrchestrator(
             dataHash,
             higherTf,
             closedHigherCandles,
-            closedMicroCandles
+            closedMicroCandles,
+            userRequestedOtc
         );
     }
 
@@ -577,7 +585,7 @@ public class MarketAnalysisOrchestrator(
             RecentPairWr = pairMem.RecentWinRate,
             RecentPairLosses = pairMem.ConsecutiveLosses,
             RecentPairSamples = pairMem.SampleCount,
-            IsOtc = PriceFeed.UsePocketOption && PocketOptionWebSocketStream.IsCurrentlyOtc(prep.CleanAsset),
+            IsOtc = IsOtcRequest(prep),
             LivePrice = S(prep.CurrentLivePrice),
             LiveDisplacementBps = S(liveDisplacementBps),
             SubsecTicks1_5s = subsecMetrics.Ticks1_5s,
@@ -742,7 +750,7 @@ public class MarketAnalysisOrchestrator(
         DateTime decisionUtc = (PriceFeed.UsePocketOption && PocketOptionWebSocketStream.LastBrokerTickUtc != DateTime.MinValue)
             ? PocketOptionWebSocketStream.GetBrokerTimeUtc()
             : DateTime.UtcNow;
-        bool isOtcNow = PriceFeed.UsePocketOption && PocketOptionWebSocketStream.IsCurrentlyOtc(prep.CleanAsset);
+        bool isOtcNow = IsOtcRequest(prep);
         bool cusumAlarm = !isOtcNow && CusumRegimeGuard.Shared.IsAlarmActive(DateTime.UtcNow);
         var microContext = new MatrixMicroContext(
             sensors.SubsecMetrics,
@@ -1586,7 +1594,7 @@ public class MarketAnalysisOrchestrator(
                     expAsset, expTf, expIvSecs, expHorizon, entryBarOpenUtc, realEntry,
                     realDir, realProb, simPayout, simModel));
 
-                bool isOtcSim = PriceFeed.UsePocketOption && PocketOptionWebSocketStream.IsCurrentlyOtc(prep.CleanAsset);
+                bool isOtcSim = IsOtcRequest(prep);
                 if (!isOtcSim && realProb >= ValutaBot.MiniApp.Services.PaperTradingService.MinHumanSimProbabilityPct)
                 {
                     _ = Task.Run(() => ValutaBot.MiniApp.Services.PaperTradingService.TryRecordPaperTradeAsync(
@@ -1597,7 +1605,7 @@ public class MarketAnalysisOrchestrator(
             }
         }
 
-        bool hotCacheIsOtc = PriceFeed.UsePocketOption && PocketOptionWebSocketStream.IsCurrentlyOtc(prep.CleanAsset);
+        bool hotCacheIsOtc = IsOtcRequest(prep);
         ValutaBot.MiniApp.Services.HotPairCache.Record(
             prep.CleanAsset,
             timeframe,
@@ -1822,7 +1830,7 @@ public class MarketAnalysisOrchestrator(
         DateTime weatherUtc = (PriceFeed.UsePocketOption && PocketOptionWebSocketStream.LastBrokerTickUtc != DateTime.MinValue)
             ? PocketOptionWebSocketStream.GetBrokerTimeUtc()
             : DateTime.UtcNow;
-        bool isOtcFeed = PriceFeed.UsePocketOption && PocketOptionWebSocketStream.IsCurrentlyOtc(prep.CleanAsset);
+        bool isOtcFeed = IsOtcRequest(prep);
         bool isAssetOpen = !PriceFeed.UsePocketOption || PocketOptionWebSocketStream.IsAssetOpen(prep.CleanAsset);
         double atrBps = prep.CurrentLivePrice > 0 ? (sensors.MainAtr / prep.CurrentLivePrice) * 10000.0 : cm.NoiseAudit.LocalAtrBps;
 
