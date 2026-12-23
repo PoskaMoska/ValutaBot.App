@@ -22,7 +22,6 @@ namespace ValutaBot.App.MiniApp.Telegram.Commands
             new AdminRemoveUserStateCommand(),
             new AdminPoAuthCommand(),
             new AdminPaperCommand(),
-            new AdminSabotageCommand(),
             new SubmitIdStateCommand()
         };
 

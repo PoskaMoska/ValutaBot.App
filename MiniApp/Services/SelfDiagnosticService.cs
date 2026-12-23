@@ -32,8 +32,6 @@ public class SelfDiagnosticService : BackgroundService
     private DateTime _lastV3CheckTime = DateTime.MinValue;
     private DateTime _lastDatasetAuditTime = DateTime.MinValue;
     private DateTime _lastDatasetTelegramDigestDate = DateTime.MinValue;
-    private DateTime _lastChaosAuditTime = DateTime.MinValue;
-    private DateTime _lastTradingQualityAuditTime = DateTime.MinValue;
 
     private readonly string _mlStateFilePath = "ml_service/data/ml_health_state.txt";
 
@@ -509,71 +507,6 @@ public class SelfDiagnosticService : BackgroundService
             {
                 BotLogger.Warn($"[Diagnostics] Autonomous dataset audit notice: {exAudit.Message}");
             }
-        }
-        
-        // 8 & 9. Autonomous Chaos & Trading Quality Sentinel
-        // By default, autonomous background assaults are DISABLED in production to prevent DB load and alert storms.
-        // On-demand audit commands (/sabotage, /chaos, /sabotage_stats) remain fully active and responsive.
-        bool enableAutonomousChaos = _configuration.GetValue<bool>("ChaosAudit:AutonomousEnabled", false)
-            || Environment.GetEnvironmentVariable("CHAOS_AUTONOMOUS_ENABLED") == "true";
-
-        if (enableAutonomousChaos)
-        {
-        // 8. Dedicated Autonomous Trading Quality Sentinel (Full 5-scenario sweep every 10 min & on boot)
-        if (DateTime.UtcNow - _lastTradingQualityAuditTime >= TimeSpan.FromMinutes(10))
-        {
-            _lastTradingQualityAuditTime = DateTime.UtcNow;
-            try
-            {
-                var chaosService = scope.ServiceProvider.GetService<ValutaBot.MiniApp.Features.ChaosAudit.IChaosAuditService>();
-                if (chaosService != null)
-                {
-                    _ = Task.Run(async () =>
-                    {
-                        try
-                        {
-                            await chaosService.RunCategoryAuditAsync(ValutaBot.MiniApp.Features.ChaosAudit.Models.ChaosCategory.TradingLogicQuality, stoppingToken);
-                        }
-                        catch (Exception exCat)
-                        {
-                            BotLogger.Warn($"[TradingSentinel] Autonomous quality audit notice: {exCat.Message}");
-                        }
-                    }, stoppingToken);
-                }
-            }
-            catch (Exception ex)
-            {
-                BotLogger.Warn($"[TradingSentinel] Trigger error: {ex.Message}");
-            }
-        }
-
-        // 9. Continuous Autonomous In-Process Saboteur (Micro-Assault every 3 minutes)
-        if (DateTime.UtcNow - _lastChaosAuditTime >= TimeSpan.FromMinutes(3))
-        {
-            _lastChaosAuditTime = DateTime.UtcNow;
-            try
-            {
-                var chaosService = scope.ServiceProvider.GetService<ValutaBot.MiniApp.Features.ChaosAudit.IChaosAuditService>();
-                if (chaosService != null)
-                {
-                    _ = Task.Run(async () =>
-                    {
-                        try
-                        {
-                            await chaosService.RunSingleSabotageRoundAsync(stoppingToken);
-                        }
-                        catch (Exception exChaos)
-                        {
-                            BotLogger.Warn($"[Saboteur] Background assault error: {exChaos.Message}");
-                        }
-                    }, stoppingToken);
-                }
-            }
-            catch (Exception exChaos)
-            {
-                BotLogger.Warn($"[Saboteur] Micro-assault trigger notice: {exChaos.Message}");
-            }
-        }
         }
 
         if (!currentDbHealthy || !currentMlHealthy)

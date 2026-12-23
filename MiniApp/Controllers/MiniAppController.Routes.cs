@@ -807,42 +807,10 @@ public static partial class MiniAppController
 
     #endregion
 
-    #region Domain Group 4: Admin, Chaos & Internal Endpoints
+    #region Domain Group 4: Admin & Internal Endpoints
 
     private static void RegisterAdminAndChaosRoutes(WebApplication app)
     {
-        // Autonomous Chaos Engineering & Fuzzing Audit Endpoints
-        app.MapGet("/api/chaos/report", async (HttpContext context, ValutaBot.MiniApp.Features.ChaosAudit.IChaosAuditService chaos) =>
-        {
-            if (!await HasInternalSecretOrAuthAsync(context))
-                return Results.StatusCode(StatusCodes.Status403Forbidden);
-
-            var rep = chaos.GetLatestReport();
-            return rep != null ? Results.Json(rep) : Results.Json(new { status = "NO_REPORT_YET", message = "Run POST /api/chaos/run to execute initial audit." });
-        }).RequireRateLimiting("Global");
-
-        app.MapPost("/api/chaos/run", async (HttpContext context, ValutaBot.MiniApp.Features.ChaosAudit.IChaosAuditService chaos) =>
-        {
-            if (!await HasInternalSecretOrAuthAsync(context, requireSystemLevel: true))
-                return Results.StatusCode(StatusCodes.Status403Forbidden);
-
-            var report = await chaos.RunFullAuditAsync();
-            return Results.Json(report);
-        }).RequireRateLimiting("Global");
-
-        app.MapPost("/api/chaos/run/{category}", async (HttpContext context, string category, ValutaBot.MiniApp.Features.ChaosAudit.IChaosAuditService chaos) =>
-        {
-            if (!await HasInternalSecretOrAuthAsync(context, requireSystemLevel: true))
-                return Results.StatusCode(StatusCodes.Status403Forbidden);
-
-            if (Enum.TryParse<ValutaBot.MiniApp.Features.ChaosAudit.Models.ChaosCategory>(category, true, out var cat))
-            {
-                var report = await chaos.RunCategoryAuditAsync(cat);
-                return Results.Json(report);
-            }
-            return Results.BadRequest(new { error = $"Unknown category '{category}'. Available: Invariants, DataAndDbFaults, StressAndOutages, TradingLogicQuality" });
-        }).RequireRateLimiting("Global");
-
         app.MapGet("/api/admin/analytics/overview", async (HttpContext context, int? days) =>
         {
             context.Response.Headers.CacheControl = "no-cache, no-store, must-revalidate";

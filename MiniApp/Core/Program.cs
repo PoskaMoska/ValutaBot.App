@@ -6,16 +6,6 @@ internal static class Program
 {
     public static async Task Main(string[] args)
     {
-        if (args.Length >= 2 && args[0] == "--backtest")
-        {
-#if DEBUG
-            await ValutaBot.App.MiniApp.Backtesting.BacktestEntryPoint.RunAsync(args);
-#else
-            Console.WriteLine("[Backtest] Not available in production build. Use Debug configuration.");
-#endif
-            return;
-        }
-
         if (args.Length >= 2 && args[0] == "--replay-test")
         {
             string corpusPath = args[1];
