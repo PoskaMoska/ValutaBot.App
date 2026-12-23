@@ -391,6 +391,16 @@ public class PendingTradeVerificationService : BackgroundService
             PairRegimeMemory.RecordOutcome(record.Asset, record.Timeframe, record.WasCorrect.Value);
         }
 
+        if (record.WasCorrect.HasValue && record.Direction is "BUY" or "PUT" or "SHADOW_BUY" or "SHADOW_PUT")
+        {
+            CusumRegimeGuard.Shared.RecordVerifiedFxOutcome(
+                record.Asset,
+                record.IsOtc,
+                record.MlProb,
+                record.WasCorrect.Value,
+                DateTime.UtcNow);
+        }
+
         // Rule 1 Click-Delay Telemetry: capture exact broker prices at +1s/+2s/+3s/+5s after signal
         // from the in-memory tick ring buffer to measure real-world user reaction decay without DB overhead.
         if (isBuy || isPut)

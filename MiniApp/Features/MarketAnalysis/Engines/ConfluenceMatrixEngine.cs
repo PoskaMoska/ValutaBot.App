@@ -511,7 +511,11 @@ public class ConfluenceMatrixEngine(
             double neuralConf = (mlSignal.Confidence > 0 && !double.IsNaN(mlSignal.Confidence) && !double.IsInfinity(mlSignal.Confidence))
                 ? Math.Clamp(mlSignal.Confidence, 0.50, 0.99)
                 : 0.50;
-            finalProbPct = (int)Math.Clamp(Math.Round(neuralConf * 100.0), 50, 92);
+            // For MetaCalibrated neural_quant, floor instead of round so borderline [64.50%, 65.00%)
+            // (21-day roll +2s EV = -4.68%) does not round UP into the >=65% high-conviction bucket.
+            finalProbPct = (isQuantSubminute && isMetaCalibrated)
+                ? (int)Math.Clamp(Math.Floor(neuralConf * 100.0 + 1e-9), 50, 92)
+                : (int)Math.Clamp(Math.Round(neuralConf * 100.0), 50, 92);
 
             // S5 Micro-Timeframe Noise Calibration
             if (isS5)
@@ -604,6 +608,13 @@ public class ConfluenceMatrixEngine(
             // ADX/entropy regime, and session into a smooth OOS-calibrated probability.
             // Skip duplicate hand-tuned C# caps/penalties to preserve strict monotonicity.
             safetyNotes.Add("🎯 Confidence 2.0 (MetaCalibrator): вероятность откалибрована по фазе рынка и субсекундному таймингу");
+
+            if (microContext?.CusumRegimeAlarm == true && finalProbPct > CusumRegimeGuard.AlarmMaxProbabilityPct)
+            {
+                finalProbPct = CusumRegimeGuard.AlarmMaxProbabilityPct;
+                probCeiling = Math.Min(probCeiling, CusumRegimeGuard.AlarmMaxProbabilityPct);
+                safetyNotes.Add($"🛡️ CUSUM Regime Guard (5m): зафиксирован кратковременный сдвиг режима FX, уверенность ограничена {CusumRegimeGuard.AlarmMaxProbabilityPct}%");
+            }
         }
         else if (hasMlVerdict && isQuantSubminute && microContext != null)
         {

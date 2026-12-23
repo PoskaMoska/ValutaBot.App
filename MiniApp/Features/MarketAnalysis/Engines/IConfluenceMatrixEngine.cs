@@ -34,7 +34,8 @@ public sealed record MatrixMicroContext(
     double PriceEntropy = 0.0,
     DateTime? UtcNow = null,
     double DxyMomentum1mBps = 0.0,
-    double BasketSync5sScore = 0.5);
+    double BasketSync5sScore = 0.5,
+    bool CusumRegimeAlarm = false);
 
 public interface IConfluenceMatrixEngine
 {

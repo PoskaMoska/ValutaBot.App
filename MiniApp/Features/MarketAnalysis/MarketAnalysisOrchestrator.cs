@@ -742,12 +742,15 @@ public class MarketAnalysisOrchestrator(
         DateTime decisionUtc = (PriceFeed.UsePocketOption && PocketOptionWebSocketStream.LastBrokerTickUtc != DateTime.MinValue)
             ? PocketOptionWebSocketStream.GetBrokerTimeUtc()
             : DateTime.UtcNow;
+        bool isOtcNow = PriceFeed.UsePocketOption && PocketOptionWebSocketStream.IsCurrentlyOtc(prep.CleanAsset);
+        bool cusumAlarm = !isOtcNow && CusumRegimeGuard.Shared.IsAlarmActive(DateTime.UtcNow);
         var microContext = new MatrixMicroContext(
             sensors.SubsecMetrics,
             sensors.PriceEntropy,
             decisionUtc,
             sensors.DxyMetrics.DxyMomentum1mBps,
-            sensors.DxyMetrics.BasketSync5sScore);
+            sensors.DxyMetrics.BasketSync5sScore,
+            CusumRegimeAlarm: cusumAlarm);
         var consensus = await _cmEngine.EvaluateMatrixAsync(
             prep.CleanAsset, timeframe, prep.TfLower.StartsWith("s"), conflictPenalty, 
             taSignal, smcSignal, mlSignal, stateSignal, mtfResult, 
