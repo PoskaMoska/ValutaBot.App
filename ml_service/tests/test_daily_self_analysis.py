@@ -45,6 +45,10 @@ def test_build_daily_report_metrics_and_clusters():
     assert metrics["hi65_n"] == 50
     assert metrics["missed_60_64_n"] == 10
     assert metrics["roll2s_n"] == 50
+    assert metrics["confidence_coverage"]["cov_60_pct"] == 100.0
+    assert metrics["confidence_coverage"]["cov_65_pct"] > 80.0
+    assert len(metrics["confidence_coverage"]["buckets"]) >= 2
     assert len(metrics["loss_clusters"]) >= 1
     assert "HUMAN_SIM" in md
+    assert "Sharpness / Coverage" in md
     assert "36,000 / 80,000" in md

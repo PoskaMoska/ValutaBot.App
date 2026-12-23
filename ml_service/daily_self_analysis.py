@@ -221,6 +221,38 @@ def build_daily_report(
     ev_miss = float(missed["pnl"].mean() * 100.0) if n_miss else float("nan")
     _, _, ev_miss_r2 = _ev_col(missed, "roll_2s")
 
+    # Confidence Coverage, Sharpness & Calibration (tracks whether ML gets genuinely more confident over time)
+    n_c7 = int(len(c7))
+    p_all = np.clip(c7["prob_01"].to_numpy(float), 1e-6, 1.0 - 1e-6) if n_c7 else np.array([], dtype=float)
+    y_all = c7["win_i"].to_numpy(float) if n_c7 else np.array([], dtype=float)
+    cov_60 = (100.0 * float(np.mean(p_all >= 0.60))) if n_c7 else 0.0
+    cov_65 = (100.0 * float(np.mean(p_all >= 0.65))) if n_c7 else 0.0
+    cov_70 = (100.0 * float(np.mean(p_all >= 0.70))) if n_c7 else 0.0
+    mean_conf = (100.0 * float(np.mean(p_all))) if n_c7 else float("nan")
+    std_conf = (100.0 * float(np.std(p_all))) if n_c7 else float("nan")
+    brier_all = float(np.mean((p_all - y_all) ** 2)) if n_c7 else float("nan")
+    ll_all = float(-np.mean(y_all * np.log(p_all) + (1.0 - y_all) * np.log(1.0 - p_all))) if n_c7 else float("nan")
+
+    conf_buckets = []
+    for lo, hi_b, lbl in [(0.60, 0.65, "60-64%"), (0.65, 0.70, "65-69%"), (0.70, 1.01, "70%+")]:
+        bsub = c7[(c7["prob_01"] >= lo) & (c7["prob_01"] < hi_b)]
+        if len(bsub) == 0:
+            continue
+        b_pred = float(bsub["prob_01"].mean() * 100.0)
+        b_wr = float(bsub["win_i"].mean() * 100.0)
+        b_ev = float(bsub["pnl"].mean() * 100.0)
+        _, _, b_r2 = _ev_col(bsub, "roll_2s")
+        conf_buckets.append({
+            "bucket": lbl,
+            "n": int(len(bsub)),
+            "share_pct": round(100.0 * len(bsub) / max(1, n_c7), 1),
+            "pred_pct": round(b_pred, 2),
+            "wr_pct": round(b_wr, 2),
+            "gap_pp": round(b_wr - b_pred, 2),
+            "ev_pct": round(b_ev, 2),
+            "roll2s_ev_pct": round(b_r2, 2) if math.isfinite(b_r2) else None,
+        })
+
     # Per-asset and per-TF breakdowns
     asset_stats = []
     for a, g in hi.groupby("asset_n", sort=True):
@@ -262,7 +294,15 @@ def build_daily_report(
         f"- **Сделок**: `{n_hi}` | **WR**: `{_f(wr_hi, '.2f')}` | **EV +0s**: `{_f(ev_hi)}` | **PnL**: `{pnl_hi:+.2f}` | **MaxDD**: `{dd_hi:.2f}` | **ECE**: `{_f(ece_hi, '.4f', '')}`",
         f"- **Реальный клик**: `roll +2s` = `{_f(ev_r2)}` (WR `{_f(wr_r2, '.2f')}`, N=`{n_r2}`) | `roll +3s` = `{_f(ev_r3)}` (N=`{n_r3}`)",
         f"- **Упущенные входы (`60–64%`)**: N=`{n_miss}` | EV +0s = `{_f(ev_miss)}` | `roll +2s` = `{_f(ev_miss_r2)}`",
+        "",
+        "### 1b. Уверенность и покрытие нейросети (Sharpness / Coverage на Core-7)",
+        f"- **Покрытие (`N={n_c7}`)**: `>=60%` = `{cov_60:.1f}%` (`{int(np.sum(p_all >= 0.60))}`) | `>=65%` = `{cov_65:.1f}%` (`{int(np.sum(p_all >= 0.65))}`) | `>=70%` = `{cov_70:.1f}%` (`{int(np.sum(p_all >= 0.70))}`)",
+        f"- **Резкость и точность**: Mean Conf `{_f(mean_conf, '.2f')}` (Std `{_f(std_conf, '.2f', 'pp')}`) | Brier `{_f(brier_all, '.4f', '')}` | Log-Loss `{_f(ll_all, '.4f', '')}`",
     ]
+    for b in conf_buckets:
+        lines.append(
+            f"  - `{b['bucket']}`: N=`{b['n']}` ({b['share_pct']:.1f}%) | Pred `{b['pred_pct']:.1f}%` vs Fact WR `{b['wr_pct']:.1f}%` (`{b['gap_pp']:+.1f}pp`) | EV `{b['ev_pct']:+.1f}%` | `roll+2s` `{_f(b['roll2s_ev_pct'])}`"
+        )
 
     if paper_rows:
         lines.append("")
@@ -325,6 +365,16 @@ def build_daily_report(
         "roll3s_ev_pct": round(ev_r3, 2) if math.isfinite(ev_r3) else None,
         "missed_60_64_n": n_miss,
         "missed_60_64_ev_pct": round(ev_miss, 2) if math.isfinite(ev_miss) else None,
+        "confidence_coverage": {
+            "cov_60_pct": round(cov_60, 2),
+            "cov_65_pct": round(cov_65, 2),
+            "cov_70_pct": round(cov_70, 2),
+            "mean_conf_pct": round(mean_conf, 2) if math.isfinite(mean_conf) else None,
+            "std_conf_pp": round(std_conf, 2) if math.isfinite(std_conf) else None,
+            "brier": round(brier_all, 5) if math.isfinite(brier_all) else None,
+            "logloss": round(ll_all, 5) if math.isfinite(ll_all) else None,
+            "buckets": conf_buckets,
+        },
         "assets": asset_stats,
         "timeframes": tf_stats,
         "loss_clusters": clusters,
