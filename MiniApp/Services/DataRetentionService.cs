@@ -44,8 +44,8 @@ public class DataRetentionService : BackgroundService
     internal const int MinSafeSubminuteDays   = 4;
     internal const int MaxSubminuteHistoryDays = 7; // Hot Postgres window (full history archived to local Parquet)
     internal const int MaxHistoricalCandlesDays = 90;
-    internal const int MaxWeekendOtcCandlesDays = 7; // Hot Postgres window (full history archived to Parquet via export_otc_archive.py)
-    internal const int MaxWeekendOtcExperimentsDays = 14;
+    internal const int MaxWeekendOtcCandlesDays = 3; // Compact hot window (synthetic OTC AUC=0.500; full archive via export_otc_archive.py)
+    internal const int MaxWeekendOtcExperimentsDays = 3;
 
     internal static StorageZone ClassifyStorageZone(double dbSizeMb) => dbSizeMb switch
     {
