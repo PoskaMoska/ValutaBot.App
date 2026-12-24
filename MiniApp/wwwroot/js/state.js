@@ -139,12 +139,14 @@ export function getTfSeconds(tf = currentTf) {
     return TF_SECONDS_MAP[tfClean] || 60;
 }
 
+// Keep greenThresh = 0 across s5..m1 so clicking on GREEN (0:00) never freezes the UI
+// for 2-3 seconds waiting for bar close (max boundary alignment wait <= 1.12s).
 export function getTrafficLightThresholds(tfSec) {
     if (tfSec <= 5) return { greenThresh: 0, yellowThresh: 1 };
-    if (tfSec <= 10) return { greenThresh: 1, yellowThresh: 2 };
-    if (tfSec <= 15) return { greenThresh: 1, yellowThresh: 3 };
-    if (tfSec <= 30) return { greenThresh: 2, yellowThresh: 5 };
-    return { greenThresh: 2, yellowThresh: 8 };
+    if (tfSec <= 10) return { greenThresh: 0, yellowThresh: 2 };
+    if (tfSec <= 15) return { greenThresh: 0, yellowThresh: 3 };
+    if (tfSec <= 30) return { greenThresh: 0, yellowThresh: 4 };
+    return { greenThresh: 0, yellowThresh: 5 };
 }
 
 /**

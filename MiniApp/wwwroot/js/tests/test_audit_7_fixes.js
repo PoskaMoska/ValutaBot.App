@@ -168,7 +168,7 @@ assert(window.getTfSeconds('S5') === 5 && window.getTfSeconds('M1') === 60, "get
 const s5Thresh = window.getTrafficLightThresholds(5);
 const m1Thresh = window.getTrafficLightThresholds(60);
 assert(s5Thresh.greenThresh === 0 && s5Thresh.yellowThresh === 1, "S5 traffic light thresholds preserve green=0, yellow=1");
-assert(m1Thresh.greenThresh === 2 && m1Thresh.yellowThresh === 8, "M1 traffic light thresholds preserve green=2, yellow=8");
+assert(m1Thresh.greenThresh === 0 && m1Thresh.yellowThresh === 5, "M1 traffic light thresholds use green=0 (no 2-3s freeze), yellow=5");
 
 // At 4.200s into S5 candle (remaining=0 -> green zone), should wait 800 + 120 = 920ms until next bar opens
 assert(window.getCandleBoundaryWaitMs('s5', 4200) === 920, "getCandleBoundaryWaitMs('s5', 4200) waits 920ms for next 5s bar");
@@ -176,8 +176,10 @@ assert(window.getCandleBoundaryWaitMs('s5', 4200) === 920, "getCandleBoundaryWai
 assert(window.getCandleBoundaryWaitMs('s5', 3500) === 0, "getCandleBoundaryWaitMs('s5', 3500) returns 0 outside green zone");
 // At 0.200s into fresh S5 candle (remaining=4 -> red zone), sends immediately for ExpiryGuard
 assert(window.getCandleBoundaryWaitMs('s5', 200) === 0, "getCandleBoundaryWaitMs('s5', 200) returns 0 at start of candle");
-// At 58.000s into M1 candle (remaining=1 -> green zone), waits 2000 + 120 = 2120ms
-assert(window.getCandleBoundaryWaitMs('m1', 58000) === 2120, "getCandleBoundaryWaitMs('m1', 58000) waits 2120ms for M1 close");
+// At 59.200s into M1 candle (remaining=0 -> green zone), waits 800 + 120 = 920ms (never 2-3s!)
+assert(window.getCandleBoundaryWaitMs('m1', 59200) === 920, "getCandleBoundaryWaitMs('m1', 59200) waits 920ms for M1 close");
+// At 58.000s into M1 candle (remaining=1 -> yellow zone), sends immediately without 2s freeze
+assert(window.getCandleBoundaryWaitMs('m1', 58000) === 0, "getCandleBoundaryWaitMs('m1', 58000) does not freeze 2s in yellow zone");
 // Mid-candle M1 (30.000s) returns 0
 assert(window.getCandleBoundaryWaitMs('m1', 30000) === 0, "getCandleBoundaryWaitMs('m1', 30000) returns 0 mid-candle");
 

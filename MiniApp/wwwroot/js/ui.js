@@ -1,4 +1,4 @@
-import { lastPriceVal, getTg, getAuthHeader, getSessionMeta, setSessionMeta } from './state.js?v=20261122_authfix';
+import { lastPriceVal, getTg, getAuthHeader, getSessionMeta, setSessionMeta } from './state.js?v=20261224_fast_green';
 
 export function hapticImpact(style = 'medium') {
     try {

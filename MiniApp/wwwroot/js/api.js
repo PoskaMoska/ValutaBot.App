@@ -17,7 +17,7 @@ import {
     getTfSeconds,
     setSessionMeta,
     getSessionMeta
-} from './state.js?v=20261215_premium4';
+} from './state.js?v=20261224_fast_green';
 
 function _tr(key, fallback) {
     try {
@@ -157,7 +157,7 @@ import {
     hapticImpact,
     hapticNotification,
     hapticSelection
-} from './ui.js?v=20261218_tactile14';
+} from './ui.js?v=20261224_fast_green';
 
 // Tracks the last signal to detect unchanged results
 let lastSignalKey = null; // format: "ASSET_TF_DIRECTION_PROB"
