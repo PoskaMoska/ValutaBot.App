@@ -207,11 +207,35 @@ public class MarketAnalysisOrchestrator(
         // Stage 2: Technical, SMC & Mathematical Sensors
         var sensors = await ComputeSensorsAndFeaturesAsync(prepared, timeframe, traceId, traceLines);
 
-        // Stage 3: Dual-Stream Neural Brain / PatchTST Inference
-        var mlOutcome = await QueryNeuralBrainAsync(prepared, sensors, traceId, traceLines);
+        // Stage 3 + Stage 4 MTF prefetch: run Python ML inference and 4D MTF matrix in parallel
+        // (Evaluate4DMatrixAsync depends only on prepared candles, not on ML output)
+        double[] higherPrices = Array.Empty<double>();
+        double[] higherVolumes = Array.Empty<double>();
+        if (prepared.ClosedHigherCandles.Length > 0 && prepared.HigherTf != null)
+        {
+            higherPrices = new double[prepared.ClosedHigherCandles.Length];
+            higherVolumes = new double[prepared.ClosedHigherCandles.Length];
+            for (int i = 0; i < prepared.ClosedHigherCandles.Length; i++)
+            {
+                higherPrices[i] = prepared.ClosedHigherCandles[i].Close;
+                higherVolumes[i] = prepared.ClosedHigherCandles[i].Volume;
+            }
+        }
+
+        var mlTask = QueryNeuralBrainAsync(prepared, sensors, traceId, traceLines);
+        var mtfTask = _cmEngine.Evaluate4DMatrixAsync(
+            prepared.CleanAsset, timeframe, prepared.IsForex, prepared.Symbol,
+            prepared.ClosedCandles, prepared.ClosedPrices, prepared.ClosedVolumes,
+            prepared.ClosedHigherCandles, higherPrices, higherVolumes);
+        await Task.WhenAll(mlTask, mtfTask);
+
+        var mlOutcome = await mlTask;
+        var precomputedMtf = await mtfTask;
 
         // Stage 4: Matrix & Multi-Timeframe Consensus Evaluation
-        var consensusOutcome = await EvaluateConsensusAndMatrixAsync(prepared, timeframe, sensors, mlOutcome, traceId, traceLines);
+        var consensusOutcome = await EvaluateConsensusAndMatrixAsync(
+            prepared, timeframe, sensors, mlOutcome, traceId, traceLines,
+            precomputedMtf, higherPrices, higherVolumes);
 
         // Stage 5: Execution Guards, Cooldowns & Trade Recording (Real / Shadow / Hold)
         var execOutcome = await EvaluateExecutionAndRecordTradeAsync(prepared, timeframe, sensors, mlOutcome, consensusOutcome, traceLines);
@@ -247,10 +271,31 @@ public class MarketAnalysisOrchestrator(
         int limit = (tfLower.StartsWith("s") || tfLower.StartsWith("m1") || tfLower.StartsWith("m5")) ? 160 : 200;
         int fetchLimit = limit + 1; // +1 so stripping unclosed candle leaves a full 160 closed-candle window
 
+        string? higherTf = _fetcher.HigherTf(timeframe);
+
         var fetchSw = Stopwatch.StartNew();
-        var candles = (preloadedCandles != null && preloadedCandles.Length > 0)
-            ? preloadedCandles
-            : await _fetcher.FetchOhlcWithFallbackAsync(symbol, tfLower, cleanAsset, fetchLimit);
+        Task<MiniAppController.OhlcCandle[]?> mainCandlesTask = (preloadedCandles != null && preloadedCandles.Length > 0)
+            ? Task.FromResult<MiniAppController.OhlcCandle[]?>(preloadedCandles)
+            : _fetcher.FetchOhlcWithFallbackAsync(symbol, tfLower, cleanAsset, fetchLimit);
+
+        Task<MiniAppController.OhlcCandle[]?> higherCandlesTask = higherTf != null
+            ? Task.Run(async () =>
+            {
+                try
+                {
+                    return await _fetcher.FetchOhlcWithFallbackAsync(symbol, higherTf, cleanAsset, 100);
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogWarning("[TRACE {TraceId}] Higher TF {Htf} unavailable on cold start: {Msg}", traceId, higherTf, ex.Message);
+                    return null;
+                }
+            })
+            : Task.FromResult<MiniAppController.OhlcCandle[]?>(null);
+
+        await Task.WhenAll(mainCandlesTask, higherCandlesTask);
+        var candles = await mainCandlesTask;
+        MiniAppController.OhlcCandle[]? higherCandles = await higherCandlesTask;
         fetchSw.Stop();
 
         if (candles == null || candles.Length == 0)
@@ -286,19 +331,6 @@ public class MarketAnalysisOrchestrator(
         double[] closedVolumes = new double[closedLen];
         for (int i = 0; i < closedLen; i++) { closedPrices[i] = closedCandles[i].Close; closedVolumes[i] = closedCandles[i].Volume; }
 
-        string? higherTf = _fetcher.HigherTf(timeframe);
-        MiniAppController.OhlcCandle[]? higherCandles = null;
-        if (higherTf != null)
-        {
-            try
-            {
-                higherCandles = await _fetcher.FetchOhlcWithFallbackAsync(symbol, higherTf, cleanAsset, 100);
-            }
-            catch (Exception ex)
-            {
-                _logger.LogWarning("[TRACE {TraceId}] Higher TF {Htf} unavailable on cold start: {Msg}", traceId, higherTf, ex.Message);
-            }
-        }
         MiniAppController.OhlcCandle[] closedHigherCandles = [];
         if (higherCandles != null && higherCandles.Length > 0 && higherTf != null)
         {
@@ -697,36 +729,38 @@ public class MarketAnalysisOrchestrator(
         SensorsAndFeatures sensors,
         NeuralBrainOutcome ml,
         string traceId,
-        List<string> traceLines)
+        List<string> traceLines,
+        ConfluenceMatrixResult? precomputedMtf = null,
+        double[]? precomputedHigherPrices = null,
+        double[]? precomputedHigherVolumes = null)
     {
         var matrixSw = Stopwatch.StartNew();
         double conflictPenalty = 1.0;
-        // C-6 FIX: Hoist HTF price/volume arrays to method scope so they are accessible outside
-        // the if-block and can be reused in Evaluate4DMatrixAsync without 4 extra .Select().ToArray() allocs.
-        double[] higherPrices  = Array.Empty<double>();
-        double[] higherVolumes = Array.Empty<double>();
+        double[] higherPrices  = precomputedHigherPrices ?? Array.Empty<double>();
+        double[] higherVolumes = precomputedHigherVolumes ?? Array.Empty<double>();
         if (prep.ClosedHigherCandles.Length > 0 && prep.HigherTf != null)
         {
-            higherPrices  = new double[prep.ClosedHigherCandles.Length];
-            higherVolumes = new double[prep.ClosedHigherCandles.Length];
-            for (int i = 0; i < prep.ClosedHigherCandles.Length; i++)
+            if (higherPrices.Length != prep.ClosedHigherCandles.Length)
             {
-                higherPrices[i]  = prep.ClosedHigherCandles[i].Close;
-                higherVolumes[i] = prep.ClosedHigherCandles[i].Volume;
+                higherPrices  = new double[prep.ClosedHigherCandles.Length];
+                higherVolumes = new double[prep.ClosedHigherCandles.Length];
+                for (int i = 0; i < prep.ClosedHigherCandles.Length; i++)
+                {
+                    higherPrices[i]  = prep.ClosedHigherCandles[i].Close;
+                    higherVolumes[i] = prep.ClosedHigherCandles[i].Volume;
+                }
             }
-            var hAdx = _mathEngine.ComputeTrueAdx(prep.CleanAsset, prep.HigherTf, prep.ClosedHigherCandles);
-            var hAtr = _mathEngine.ComputeAtr(prep.CleanAsset, prep.HigherTf, prep.ClosedHigherCandles);
-            var hResult = _marketAnalyzer.ScoreTimeframe(prep.CleanAsset, prep.HigherTf, higherPrices, higherVolumes, candles: prep.ClosedHigherCandles, adxOverride: hAdx.adx, atrOverride: hAtr, isForex: prep.IsForex);
-            // A-5 FIX: Raise conflictPenalty threshold from -0.01 to -0.05.
-            // At -0.01 almost any pair of weak opposite-sign scores triggers the 30% penalty,
-            // making it a near-permanent throttle instead of a genuine conflict guard.
+            // Skip higher-TF TA scoring for quant subminute models where conflictPenalty is unused
             bool isQuantSubminuteModel = ml.Prediction?.ModelVersion?.StartsWith("neural_quant", StringComparison.OrdinalIgnoreCase) == true;
             if (!isQuantSubminuteModel)
             {
+                var hAdx = _mathEngine.ComputeTrueAdx(prep.CleanAsset, prep.HigherTf, prep.ClosedHigherCandles);
+                var hAtr = _mathEngine.ComputeAtr(prep.CleanAsset, prep.HigherTf, prep.ClosedHigherCandles);
+                var hResult = _marketAnalyzer.ScoreTimeframe(prep.CleanAsset, prep.HigherTf, higherPrices, higherVolumes, candles: prep.ClosedHigherCandles, adxOverride: hAdx.adx, atrOverride: hAtr, isForex: prep.IsForex);
                 conflictPenalty *= (sensors.TaResult.score * hResult.score < -0.05) ? 0.7 : 1.0;
             }
         }
-        var mtfResult = await _cmEngine.Evaluate4DMatrixAsync(
+        var mtfResult = precomputedMtf ?? await _cmEngine.Evaluate4DMatrixAsync(
             prep.CleanAsset, timeframe, prep.IsForex, prep.Symbol,
             prep.ClosedCandles, prep.ClosedPrices, prep.ClosedVolumes,
             prep.ClosedHigherCandles, higherPrices, higherVolumes);
