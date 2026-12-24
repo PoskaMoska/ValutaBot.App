@@ -276,10 +276,10 @@ public class MarketAnalysisOrchestrator(
         var fetchSw = Stopwatch.StartNew();
         Task<MiniAppController.OhlcCandle[]?> mainCandlesTask = (preloadedCandles != null && preloadedCandles.Length > 0)
             ? Task.FromResult<MiniAppController.OhlcCandle[]?>(preloadedCandles)
-            : _fetcher.FetchOhlcWithFallbackAsync(symbol, tfLower, cleanAsset, fetchLimit);
+            : Task.Run<MiniAppController.OhlcCandle[]?>(async () => await _fetcher.FetchOhlcWithFallbackAsync(symbol, tfLower, cleanAsset, fetchLimit));
 
         Task<MiniAppController.OhlcCandle[]?> higherCandlesTask = higherTf != null
-            ? Task.Run(async () =>
+            ? Task.Run<MiniAppController.OhlcCandle[]?>(async () =>
             {
                 try
                 {
