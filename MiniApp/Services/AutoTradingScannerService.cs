@@ -46,9 +46,9 @@ public class AutoTradingScannerService : BackgroundService
             ["m1"]  = 40,
         };
 
-    /// <summary>Name passed to the analysis pipeline: "EURUSD_PO" -> "EURUSD_OTC" (sanitizer maps it to EURUSD).</summary>
-    private static string AnalysisAsset(string candleKey)
-        => PriceFeed.IsPoKey(candleKey) ? PriceFeed.BaseAsset(candleKey) + "_OTC" : candleKey;
+    /// <summary>Name passed to the analysis pipeline: "EURUSD_PO" -> "EURUSD" (IsCurrentlyOtc handles weekend/rollover OTC).</summary>
+    internal static string AnalysisAsset(string candleKey)
+        => PriceFeed.IsPoKey(candleKey) ? PriceFeed.BaseAsset(candleKey) : candleKey;
 
     private static int TfToSeconds(string tf) => tf.ToLowerInvariant() switch
     {

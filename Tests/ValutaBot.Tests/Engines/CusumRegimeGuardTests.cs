@@ -69,4 +69,12 @@ public class CusumRegimeGuardTests
         Assert.True(decOtc.Probability <= 52, $"Expected OTC cap <= 52%, got {decOtc.Probability}%");
         Assert.Contains("OTC", decOtc.CombinedReasoningText);
     }
+
+    [Fact]
+    public void AutoTradingScanner_AnalysisAsset_DoesNotAppendOtcToWeekdayPoKeys()
+    {
+        string asset = ValutaBot.MiniApp.Services.AutoTradingScannerService.AnalysisAsset("EURUSD_PO");
+        Assert.Equal("EURUSD", asset);
+        Assert.DoesNotContain("OTC", asset, StringComparison.OrdinalIgnoreCase);
+    }
 }
