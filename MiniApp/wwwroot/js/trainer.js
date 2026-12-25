@@ -132,11 +132,14 @@ function fmtSec(sec) {
     return `${m}:${s < 10 ? '0' : ''}${s}`;
 }
 
+const VP_ICON_PLAY = '<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" style="display:block;margin-left:2px"><polygon points="6 4 20 12 6 20 6 4"/></svg>';
+const VP_ICON_PAUSE = '<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" style="display:block"><rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/></svg>';
+
 function voicePlayerMarkup(id, label) {
     if (!VOICEOVER_ENABLED) return '';
     return `
         <div class="voice-player" id="${id}">
-            <button type="button" class="vp-play" data-role="play" aria-label="Воспроизвести озвучку">▶</button>
+            <button type="button" class="vp-play" data-role="play" aria-label="Воспроизвести озвучку">${VP_ICON_PLAY}</button>
             <div class="vp-body">
                 <div class="vp-meta">
                     <span class="vp-title">${label}</span>
@@ -183,9 +186,9 @@ function bindVoicePlayer(id, audioUrl) {
         state.audioRafId = rafId;
     };
     audio.addEventListener('loadedmetadata', syncUI);
-    audio.addEventListener('ended', () => { stopLoop(); btn.textContent = '▶'; fill.style.transform = 'scaleX(1)'; });
-    audio.addEventListener('pause', () => { stopLoop(); btn.textContent = '▶'; syncUI(); });
-    audio.addEventListener('play', () => { btn.textContent = '⏸'; startSmoothLoop(); });
+    audio.addEventListener('ended', () => { stopLoop(); btn.innerHTML = VP_ICON_PLAY; fill.style.transform = 'scaleX(1)'; });
+    audio.addEventListener('pause', () => { stopLoop(); btn.innerHTML = VP_ICON_PLAY; syncUI(); });
+    audio.addEventListener('play', () => { btn.innerHTML = VP_ICON_PAUSE; startSmoothLoop(); });
     btn.onclick = () => {
         if (audio.paused) {
             if (state.activeAudio && state.activeAudio !== audio) stopActiveAudio();
@@ -1676,6 +1679,8 @@ function renderSetupModule() {
                 <span class="badge badge-purple">Шаг 1 из 3</span>
             </div>
 
+            ${voicePlayerMarkup('vpCandle', 'Голосовой разбор · Как читать свечу')}
+
             <div class="candle-anatomy">
                 <div class="candle-svg-box">
                     <svg viewBox="0 0 540 220" fill="none" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Строение зелёной свечи, красной свечи и свечи торможения с длинной тенью">
@@ -1961,6 +1966,7 @@ function renderSetupModule() {
     const btnBack = document.getElementById('btnStepBack');
     if (btnBack) btnBack.onclick = () => goStep(step - 1);
 
+    if (step === 1) bindVoicePlayer('vpCandle', '/audio/trainer/candle.mp3');
     if (step === 2) bindVoicePlayer('vpSetup', '/audio/trainer/setup.mp3');
     if (step === 3) {
         bindRiskCalculator();
