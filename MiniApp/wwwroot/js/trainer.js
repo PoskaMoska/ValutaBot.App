@@ -25,6 +25,14 @@ const state = {
     mistakesByTag: {},
     timerId: null,
     timeLeft: 0,
+    // Free practice stats
+    freeTotal: 0,
+    freeCorrect: 0,
+    freeStreak: 0,
+    freeBestStreak: 0,
+    freeSaved: 0.0,
+    freeLastId: null,
+    hintUsed: false,
     chartEngine: null,
     lessonEngine: null,
     activeAudio: null,
@@ -322,6 +330,7 @@ class PoChartEngine {
         this.mode = 'idle';
         this.choice = null;
         this.stake = options.stake || 2.0;
+        this.showHint = Boolean(options.showHint);
         this.playStartTs = 0;
         this.expiryFired = false;
         this.completeFired = false;
@@ -353,6 +362,10 @@ class PoChartEngine {
 
     getExpiryClosePrice() {
         return this.allCandles[this.preCount][3];
+    }
+
+    setHint(flag) {
+        this.showHint = Boolean(flag);
     }
 
     setSpeed(mult) {
@@ -778,6 +791,28 @@ class PoChartEngine {
             ctx.stroke();
             ctx.fillStyle = winning ? '#4ade80' : '#ff6b5b';
             ctx.fillText(badgeTxt, bx + 8, by + 13.5);
+
+            // Visual outcome highlight on the expiry candle once closed
+            if (expiryDone) {
+                const expBarX = toX(this.preCount);
+                const closeY = toY(evalPx);
+                const topZ = Math.min(entryY, closeY);
+                const hZ = Math.max(3, Math.abs(closeY - entryY));
+                ctx.fillStyle = winning ? 'rgba(34, 197, 94, 0.16)' : 'rgba(255, 75, 58, 0.16)';
+                ctx.fillRect(expBarX - candleW * 0.7, topZ, candleW * 1.4, hZ);
+                ctx.beginPath();
+                ctx.arc(expBarX, closeY, 4.5, 0, Math.PI * 2);
+                ctx.fillStyle = winning ? '#22c55e' : '#ff4b3a';
+                ctx.fill();
+                ctx.strokeStyle = '#fff';
+                ctx.lineWidth = 1.6;
+                ctx.stroke();
+            }
+        }
+
+        // 7b. X-Ray visual hints (when Hint toggled or after outcome)
+        if (this.showHint || (this.mode !== 'idle' && expiryDone)) {
+            this.drawVisualCallouts(ctx, candles, inds, toX, toY, padL, padT, plotW, plotH, W, padR, stepX);
         }
 
         // 8. Live price line, calm pulsing dot, and right-axis pill
@@ -848,6 +883,128 @@ class PoChartEngine {
         ctx.fillText(curRsi.toFixed(0), padL + 44, rsiTop + 9);
 
         ctx.restore();
+    }
+
+    drawVisualCallouts(ctx, candles, inds, toX, toY, padL, padT, plotW, plotH, W, padR, stepX) {
+        const sc = this.scenario;
+        const startIdx = this.startIdx;
+        const lastPreIdx = this.preCount - 1;
+        if (lastPreIdx <= startIdx + 2) return;
+
+        const drawTag = (x, y, text, bg, fg = '#fff') => {
+            ctx.font = '700 9.5px "Plus Jakarta Sans", sans-serif';
+            const tw = ctx.measureText(text).width + 12;
+            const tx = Math.max(padL + 4, Math.min(W - padR - tw - 4, x - tw / 2));
+            const ty = Math.max(padT + 4, Math.min(padT + plotH - 20, y));
+            drawRoundedRect(ctx, tx, ty, tw, 17, 5);
+            ctx.fillStyle = bg;
+            ctx.fill();
+            ctx.fillStyle = fg;
+            ctx.fillText(text, tx + 6, ty + 11.5);
+        };
+
+        // 1. Wall touches (ceiling / floor)
+        if (sc.tag === 'wall' && sc.levelPrice) {
+            const isCeil = sc.levelType === 'ceiling';
+            const touches = [];
+            for (let i = startIdx + 1; i < lastPreIdx; i++) {
+                const px = isCeil ? candles[i][1] : candles[i][2];
+                const dist = Math.abs(px - sc.levelPrice);
+                touches.push({ i, px, dist });
+            }
+            touches.sort((a, b) => a.dist - b.dist);
+            const picked = [];
+            for (const t of touches) {
+                if (picked.every(p => Math.abs(p.i - t.i) >= 3)) picked.push(t);
+                if (picked.length >= 2) break;
+            }
+            picked.forEach((p, idx) => {
+                const cx = toX(p.i);
+                const cy = toY(p.px);
+                ctx.beginPath();
+                ctx.arc(cx, cy, 8, 0, Math.PI * 2);
+                ctx.strokeStyle = isCeil ? '#ff6b5b' : '#4ade80';
+                ctx.lineWidth = 2;
+                ctx.stroke();
+                drawTag(cx, isCeil ? cy - 26 : cy + 11, `Отбой ${idx + 1}`, isCeil ? 'rgba(185, 28, 28, 0.92)' : 'rgba(21, 128, 61, 0.92)');
+            });
+            return;
+        }
+
+        // 2. Runaway train (no brake wick + stretched from EMA)
+        if (sc.tag === 'train') {
+            const x1 = toX(lastPreIdx - 3) - stepX * 0.35;
+            const x2 = toX(lastPreIdx) + stepX * 0.35;
+            let topP = -Infinity, botP = Infinity;
+            for (let i = lastPreIdx - 3; i <= lastPreIdx; i++) {
+                topP = Math.max(topP, candles[i][1]);
+                botP = Math.min(botP, candles[i][2]);
+            }
+            const ry = toY(topP) - 5;
+            const rh = Math.max(20, toY(botP) - toY(topP) + 10);
+            ctx.save();
+            ctx.setLineDash([4, 3]);
+            drawRoundedRect(ctx, x1, ry, x2 - x1, rh, 6);
+            ctx.strokeStyle = 'rgba(245, 158, 11, 0.85)';
+            ctx.lineWidth = 1.6;
+            ctx.stroke();
+            ctx.restore();
+
+            const lx = toX(lastPreIdx);
+            const py = toY(candles[lastPreIdx][3]);
+            const ey = toY(inds.ema[lastPreIdx]);
+            ctx.save();
+            ctx.setLineDash([2, 2]);
+            ctx.strokeStyle = '#22d3ee';
+            ctx.lineWidth = 1.6;
+            ctx.beginPath(); ctx.moveTo(lx + 10, py); ctx.lineTo(lx + 10, ey); ctx.stroke();
+            ctx.restore();
+            drawTag((x1 + x2) / 2, ry - 21, 'Паровоз без тени · далеко от EMA', 'rgba(180, 83, 9, 0.94)');
+            return;
+        }
+
+        // 3. Late chase (+2s jump)
+        if (sc.tag === 'chase' && Math.abs(sc.userEntryPrice - sc.botEntryPrice) > 1e-7) {
+            const sx = toX(lastPreIdx) + stepX * 0.6;
+            const yBot = toY(sc.botEntryPrice);
+            const yUsr = toY(sc.userEntryPrice);
+            ctx.strokeStyle = '#fbbf24';
+            ctx.lineWidth = 2.2;
+            ctx.beginPath(); ctx.moveTo(sx, yBot); ctx.lineTo(sx, yUsr); ctx.stroke();
+            drawTag(sx, Math.min(yBot, yUsr) - 22, 'Цена уже улетела (+2с)', 'rgba(180, 83, 9, 0.94)');
+            return;
+        }
+
+        // 4. Good entry: micro-pullback, brake wick, or clean open road
+        if (sc.tag === 'good') {
+            const lx = toX(lastPreIdx);
+            const last = candles[lastPreIdx];
+            const hasShift = Math.abs(sc.userEntryPrice - sc.botEntryPrice) > 1e-7;
+            if (hasShift) {
+                drawTag(lx, toY(sc.userEntryPrice) + 12, 'Микро-откат · цена лучше бота', 'rgba(2, 132, 199, 0.94)');
+                return;
+            }
+            const upWick = last[1] - Math.max(last[0], last[3]);
+            const dnWick = Math.min(last[0], last[3]) - last[2];
+            const barRng = Math.max(last[1] - last[2], 1e-6);
+            if (sc.botDir === 'PUT' && upWick > 0.3 * barRng) {
+                const wy = toY(last[1]);
+                ctx.beginPath(); ctx.arc(lx, wy, 9, 0, Math.PI * 2);
+                ctx.strokeStyle = '#4ade80'; ctx.lineWidth = 2; ctx.stroke();
+                drawTag(lx, wy - 26, 'Тень торможения сверху', 'rgba(21, 128, 61, 0.94)');
+                return;
+            }
+            if (sc.botDir === 'BUY' && dnWick > 0.3 * barRng) {
+                const wy = toY(last[2]);
+                ctx.beginPath(); ctx.arc(lx, wy, 9, 0, Math.PI * 2);
+                ctx.strokeStyle = '#4ade80'; ctx.lineWidth = 2; ctx.stroke();
+                drawTag(lx, wy + 12, 'Тень торможения снизу', 'rgba(21, 128, 61, 0.94)');
+                return;
+            }
+            const dirUp = sc.botDir === 'BUY';
+            const cy = toY(last[3]);
+            drawTag(lx, dirUp ? cy - 30 : cy + 16, dirUp ? 'Свободный ход вверх' : 'Свободный ход вниз', 'rgba(21, 128, 61, 0.92)');
+        }
     }
 }
 
@@ -953,6 +1110,8 @@ function renderApp() {
 
     if (state.module === 'setup') {
         renderSetupModule();
+    } else if (state.module === 'free') {
+        startFreeRound();
     } else if (state.module === 'exam') {
         if (state.view === 'lesson') renderExamIntro();
         else if (state.view === 'practice') renderPracticeView();
@@ -1251,6 +1410,20 @@ function startPractice(mod) {
     renderPracticeView();
 }
 
+function pickNextFreeScenario() {
+    const pool = TRAINER_SCENARIOS.filter(s => s.id !== state.freeLastId);
+    const chosen = pool[Math.floor(Math.random() * pool.length)] || TRAINER_SCENARIOS[0];
+    state.freeLastId = chosen.id;
+    return chosen;
+}
+
+function startFreeRound() {
+    state.cases = [pickNextFreeScenario()];
+    state.caseIdx = 0;
+    state.view = 'practice';
+    renderPracticeView();
+}
+
 function renderPracticeView() {
     cleanupEngines();
     const sc = state.cases[state.caseIdx];
@@ -1261,7 +1434,11 @@ function renderPracticeView() {
     }
 
     state.answered = false;
+    state.hintUsed = false;
     const isExam = state.module === 'exam';
+    const isFree = state.module === 'free';
+    const canHint = !isExam && !isFree;
+    const freeWr = state.freeTotal > 0 ? Math.round((state.freeCorrect / state.freeTotal) * 100) : 0;
 
     const root = document.getElementById('appRoot');
     root.innerHTML = `
@@ -1273,10 +1450,25 @@ function renderPracticeView() {
             <div class="hud-box"><div class="lbl">Таймер</div><div class="val" id="hudTimer" style="color:var(--amber)">12с</div></div>
         </div>` : ''}
 
+        ${isFree ? `
+        <div class="exam-hud">
+            <div class="hud-box"><div class="lbl">Точность</div><div class="val" id="hudFreeWr" style="color:${freeWr >= 70 ? 'var(--green)' : 'var(--text)'}">${freeWr}%</div></div>
+            <div class="hud-box"><div class="lbl">Сделок</div><div class="val" id="hudFreeTot">${state.freeTotal}</div></div>
+            <div class="hud-box"><div class="lbl">Серия</div><div class="val" id="hudFreeStreak" style="color:var(--cyan)">${state.freeStreak} <span style="font-size:12px;color:var(--muted)">(топ ${state.freeBestStreak})</span></div></div>
+            <div class="hud-box"><div class="lbl">Спасено</div><div class="val" id="hudFreeSaved" style="color:var(--green)">+$${state.freeSaved.toFixed(2)}</div></div>
+        </div>` : ''}
+
         <section class="card">
             <div class="arena-header">
-                <span class="badge badge-purple">${sc.title} · ${state.caseIdx + 1} / ${state.cases.length}</span>
-                <button type="button" class="pill-btn" id="btnBackLesson">← К правилу</button>
+                <span class="badge badge-purple">${isFree ? `Свободный режим · ${sc.title}` : `${sc.title} · ${state.caseIdx + 1} / ${state.cases.length}`}</span>
+                <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+                    ${canHint ? `
+                    <button type="button" class="pill-btn" id="btnToggleHint" title="Подсветить ключевой паттерн прямо на графике">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                        <span>Подсказка</span>
+                    </button>` : ''}
+                    ${isFree ? `<button type="button" class="pill-btn" id="btnResetFree">Сбросить счёт</button>` : `<button type="button" class="pill-btn" id="btnBackLesson">← К правилу</button>`}
+                </div>
             </div>
 
             <div class="signal-strip">
@@ -1330,7 +1522,7 @@ function renderPracticeView() {
                 <div class="feedback-title" id="fbTitle"></div>
                 <div class="feedback-text" id="fbText"></div>
                 <button type="button" class="act-btn btn-primary" id="btnNextCase">
-                    ${state.caseIdx + 1 < state.cases.length ? 'Следующий график →' : 'Посмотреть итог →'}
+                    ${isFree ? 'Следующий случайный график →' : (state.caseIdx + 1 < state.cases.length ? 'Следующий график →' : 'Посмотреть итог →')}
                 </button>
             </div>
         </section>
@@ -1347,18 +1539,42 @@ function renderPracticeView() {
         if (tfCell) tfCell.textContent = tf.toUpperCase();
     });
 
-    document.getElementById('btnBackLesson').onclick = () => {
-        sfxClick();
-        state.view = 'lesson';
-        renderApp();
-    };
+    const btnBack = document.getElementById('btnBackLesson');
+    if (btnBack) {
+        btnBack.onclick = () => {
+            sfxClick();
+            state.view = 'lesson';
+            renderApp();
+        };
+    }
+    const btnHint = document.getElementById('btnToggleHint');
+    if (btnHint) {
+        btnHint.onclick = () => {
+            sfxClick();
+            state.hintUsed = !state.hintUsed;
+            btnHint.classList.toggle('hint-active', state.hintUsed);
+            if (state.chartEngine) state.chartEngine.setHint(state.hintUsed);
+        };
+    }
+    const btnResetFree = document.getElementById('btnResetFree');
+    if (btnResetFree) {
+        btnResetFree.onclick = () => {
+            sfxClick();
+            state.freeTotal = 0; state.freeCorrect = 0; state.freeStreak = 0; state.freeBestStreak = 0; state.freeSaved = 0;
+            startFreeRound();
+        };
+    }
     document.getElementById('btnBuy').onclick = () => handleDecision('BUY');
     document.getElementById('btnPut').onclick = () => handleDecision('PUT');
     document.getElementById('btnSkip').onclick = () => handleDecision('SKIP');
     document.getElementById('btnNextCase').onclick = () => {
         sfxClick();
-        state.caseIdx++;
-        renderPracticeView();
+        if (isFree) {
+            startFreeRound();
+        } else {
+            state.caseIdx++;
+            renderPracticeView();
+        }
     };
 
     if (isExam) {
@@ -1428,6 +1644,27 @@ function finalizeCase(sc, choice, timedOut) {
     } else {
         sfxLoss();
         state.mistakesByTag[sc.tag] = (state.mistakesByTag[sc.tag] || 0) + 1;
+    }
+
+    if (state.module === 'free') {
+        state.freeTotal++;
+        if (isDecisionRight) {
+            state.freeCorrect++;
+            state.freeStreak++;
+            state.freeBestStreak = Math.max(state.freeBestStreak, state.freeStreak);
+            if (choice === 'SKIP') state.freeSaved += state.stake;
+        } else {
+            state.freeStreak = 0;
+        }
+        const wr = Math.round((state.freeCorrect / Math.max(1, state.freeTotal)) * 100);
+        const eWr = document.getElementById('hudFreeWr');
+        const eTot = document.getElementById('hudFreeTot');
+        const eStr = document.getElementById('hudFreeStreak');
+        const eSav = document.getElementById('hudFreeSaved');
+        if (eWr) { eWr.textContent = `${wr}%`; eWr.style.color = wr >= 70 ? 'var(--green)' : 'var(--amber)'; }
+        if (eTot) eTot.textContent = String(state.freeTotal);
+        if (eStr) eStr.innerHTML = `${state.freeStreak} <span style="font-size:12px;color:var(--muted)">(топ ${state.freeBestStreak})</span>`;
+        if (eSav) eSav.textContent = `+$${state.freeSaved.toFixed(2)}`;
     }
 
     const hudBal = document.getElementById('hudBal');
@@ -1532,7 +1769,7 @@ function renderSummaryView() {
             <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
                 <button type="button" class="act-btn btn-skip" id="btnRetry">Пройти ещё раз</button>
                 <button type="button" class="act-btn btn-primary" style="margin-top:0" id="btnNextMod">
-                    ${state.module === 'exam' ? 'К первому модулю' : 'Следующий модуль →'}
+                    ${state.module === 'exam' ? 'Свободная тренировка →' : 'Следующий модуль →'}
                 </button>
             </div>
         </section>
@@ -1541,7 +1778,7 @@ function renderSummaryView() {
     document.getElementById('btnRetry').onclick = () => { sfxClick(); startPractice(state.module); };
     document.getElementById('btnNextMod').onclick = () => {
         sfxClick();
-        switchModule(state.module === 'exam' ? 'setup' : nextMod);
+        switchModule(state.module === 'exam' ? 'free' : nextMod);
     };
 }
 
@@ -1568,5 +1805,90 @@ btnSfx.onclick = () => {
     const sp = btnSfx.querySelector('span');
     if (sp) sp.textContent = state.sfxOn ? 'Звук' : 'Без звука';
 };
+
+// ==================== CHEAT SHEET DRAWER & 1-CLICK COPY ====================
+const CHEAT_SHEET_TEXT = `📋 ШПАРГАЛКА ТРЕЙДЕРА — VALUTABOT + POCKET OPTION
+
+1) ИНДИКАТОРЫ В POCKET OPTION:
+• Bollinger Bands: 20 / 2 (границы канала и «паровоз»)
+• Moving Average: EMA 9 (линия средней цены / «резинка»)
+• Опционально: RSI 14 (перегрев >70 / <30), ADX 14 (<25 спокойный рынок)
+
+2) ТРИ СТОП-СИГНАЛА (ПРОПУСКАЕМ):
+⛔ Вход в стену — цена 2–3 раза билась в потолок (для ВВЕРХ) или в пол (для ВНИЗ) и отскакивала.
+⛔ Паровоз без теней — 4–6 длинных свечей подряд у границы Боллинджера далеко от EMA без фитиля торможения.
+⛔ Поздний рывок (+2с) — пока переключался в терминал, цена уже резко выстрелила в сторону сигнала.
+
+3) ТРИ ЗЕЛЁНЫХ СИГНАЛА (ХОРОШИЙ ВХОД):
+✅ Свободная дорога — цена в середине канала, до границы Боллинджера есть запас.
+✅ Тень торможения — длинный фитиль у границы канала после импульса.
+✅ Микро-откат (+2с) — цена чуть дёрнулась против сигнала, вход выгоднее цены бота.
+
+4) ЧЕКЛИСТ И РИСК-МЕНЕДЖМЕНТ:
+• Зелёный светофор (0:00) + таймфрейм в терминале = таймфрейм в боте.
+• Ставка всегда флэт 1%–3% от депозита, БЕЗ догона (мартингейла).
+• 3 минуса подряд → закрыл терминал минимум на 30 минут.
+• Пауза ±5 минут вокруг важных новостей по USD / EUR.`;
+
+const cheatBackdrop = document.getElementById('cheatBackdrop');
+const btnCheatSheet = document.getElementById('btnCheatSheet');
+const btnCloseCheat = document.getElementById('btnCloseCheat');
+const btnCopyCheat = document.getElementById('btnCopyCheat');
+const copyCheatLabel = document.getElementById('copyCheatLabel');
+
+function openCheatSheet() {
+    if (!cheatBackdrop) return;
+    cheatBackdrop.classList.add('open');
+    cheatBackdrop.setAttribute('aria-hidden', 'false');
+}
+
+function closeCheatSheet() {
+    if (!cheatBackdrop) return;
+    cheatBackdrop.classList.remove('open');
+    cheatBackdrop.setAttribute('aria-hidden', 'true');
+}
+
+if (btnCheatSheet) btnCheatSheet.onclick = () => { sfxClick(); openCheatSheet(); };
+if (btnCloseCheat) btnCloseCheat.onclick = () => { sfxClick(); closeCheatSheet(); };
+if (cheatBackdrop) {
+    cheatBackdrop.addEventListener('click', (e) => {
+        if (e.target === cheatBackdrop) closeCheatSheet();
+    });
+}
+document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && cheatBackdrop && cheatBackdrop.classList.contains('open')) {
+        closeCheatSheet();
+    }
+});
+
+if (btnCopyCheat) {
+    btnCopyCheat.onclick = async () => {
+        sfxWin();
+        let copied = false;
+        try {
+            if (navigator.clipboard && navigator.clipboard.writeText) {
+                await navigator.clipboard.writeText(CHEAT_SHEET_TEXT);
+                copied = true;
+            }
+        } catch (_) {}
+        if (!copied) {
+            try {
+                const ta = document.createElement('textarea');
+                ta.value = CHEAT_SHEET_TEXT;
+                ta.style.position = 'fixed';
+                ta.style.opacity = '0';
+                document.body.appendChild(ta);
+                ta.select();
+                document.execCommand('copy');
+                document.body.removeChild(ta);
+                copied = true;
+            } catch (_) {}
+        }
+        if (copyCheatLabel) {
+            copyCheatLabel.textContent = copied ? 'Скопировано в буфер ✓' : 'Выдели и скопируй вручную';
+            setTimeout(() => { copyCheatLabel.textContent = 'Скопировать шпаргалку'; }, 2400);
+        }
+    };
+}
 
 renderApp();

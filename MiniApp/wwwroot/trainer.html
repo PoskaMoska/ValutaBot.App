@@ -7,7 +7,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="/css/trainer.css?v=20261225_v6">
+    <link rel="stylesheet" href="/css/trainer.css?v=20261225_v7">
 </head>
 <body>
     <div class="app-shell">
@@ -35,6 +35,10 @@
                 </div>
 
                 <div class="top-controls">
+                    <button type="button" class="pill-btn" id="btnCheatSheet" title="Открыть шпаргалку трейдера">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+                        <span>Шпаргалка</span>
+                    </button>
                     <button type="button" class="pill-btn active" id="btnSfxToggle" title="Звуковые эффекты">
                         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
                         <span>Звук</span>
@@ -68,11 +72,86 @@
                 <div class="mod-num"><span>05 · Финал</span><span class="mod-done" id="done-exam"></span></div>
                 <div class="mod-title">Экзамен $100</div>
             </button>
+            <button type="button" class="mod-tab" data-mod="free">
+                <div class="mod-num"><span>∞ · Тренировка</span><span class="mod-done" id="done-free"></span></div>
+                <div class="mod-title">Свободный режим</div>
+            </button>
         </nav>
 
         <main id="appRoot"></main>
     </div>
 
-    <script type="module" src="/js/trainer.js?v=20261225_v5"></script>
+    <!-- Cheat Sheet Slide-Over Drawer -->
+    <div class="drawer-backdrop" id="cheatBackdrop" aria-hidden="true">
+        <aside class="drawer-panel" role="dialog" aria-modal="true" aria-labelledby="cheatTitle">
+            <div class="drawer-head">
+                <div>
+                    <h2 id="cheatTitle">Шпаргалка трейдера ValutaBot</h2>
+                    <p>Сохрани в «Избранное» в Telegram или заметки — всё главное на одном экране</p>
+                </div>
+                <button type="button" class="icon-close" id="btnCloseCheat" aria-label="Закрыть шпаргалку">✕</button>
+            </div>
+
+            <div class="drawer-actions">
+                <button type="button" class="act-btn btn-primary" style="margin-top:0;padding:12px 16px" id="btnCopyCheat">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+                    <span id="copyCheatLabel">Скопировать шпаргалку</span>
+                </button>
+            </div>
+
+            <div class="drawer-body">
+                <div class="cheat-block">
+                    <h3>1. Индикаторы в Pocket Option</h3>
+                    <div class="cheat-chips">
+                        <span class="code-chip">Bollinger Bands 20 / 2</span>
+                        <span class="code-chip">EMA 9</span>
+                        <span class="code-chip">RSI 14 (опц.)</span>
+                        <span class="code-chip">ADX 14 (опц.)</span>
+                    </div>
+                </div>
+
+                <div class="cheat-block stop-block">
+                    <h3>2. Три СТОП-сигнала (лучше пропустить)</h3>
+                    <ul class="clean-list">
+                        <li><strong>Вход в стену:</strong> цена уже 2–3 раза билась в потолок (для ВВЕРХ) или в пол (для ВНИЗ) и отскакивала.</li>
+                        <li><strong>Паровоз без теней:</strong> 4–6 длинных свечей подряд ползут по границе Боллинджера далеко от EMA без фитиля торможения.</li>
+                        <li><strong>Поздний рывок (+2с):</strong> пока ты переключался в терминал, цена уже резко выстрелила в сторону сигнала.</li>
+                    </ul>
+                </div>
+
+                <div class="cheat-block go-block">
+                    <h3>3. Три ЗЕЛЁНЫХ сигнала (хороший вход)</h3>
+                    <ul class="clean-list">
+                        <li><strong>Свободная дорога:</strong> цена в середине канала, до противоположной границы Боллинджера есть запас.</li>
+                        <li><strong>Тень торможения:</strong> после импульса у границы канала появился длинный фитиль — разворот надёжен.</li>
+                        <li><strong>Микро-откат (+2с):</strong> цена перед кликом чуть дёрнулась против сигнала — ты входишь лучше цены бота.</li>
+                    </ul>
+                </div>
+
+                <div class="cheat-block">
+                    <h3>4. Чеклист за 2 секунды и риск-менеджмент</h3>
+                    <ul class="clean-list">
+                        <li>Светофор зелёный (<span class="code-chip">0:00</span>), таймфрейм в терминале совпадает с ботом.</li>
+                        <li>Фиксированная ставка <span class="code-chip">1% – 3%</span> от депозита, <strong>без догона (мартингейла)</strong>.</li>
+                        <li><strong>3 минуса подряд</strong> → закрыл терминал минимум на 30 минут.</li>
+                        <li>Пауза ±5 минут вокруг важных новостей по USD и EUR.</li>
+                    </ul>
+                </div>
+
+                <div class="cheat-block">
+                    <h3>5. Словарь на человеческом</h3>
+                    <div class="glossary-grid">
+                        <div class="gloss-item"><strong>Тело свечи</strong><span>Прямоугольник от цены открытия до цены закрытия. Большое тело = сильный импульс.</span></div>
+                        <div class="gloss-item"><strong>Тень (фитиль)</strong><span>Тонкая линия сверху или снизу. Длинная тень у границы канала = цена ударилась и затормозила.</span></div>
+                        <div class="gloss-item"><strong>Потолок / Пол</strong><span>Высота или минимум, от которого цена уже 2–3 раза отскакивала раньше.</span></div>
+                        <div class="gloss-item"><strong>Bollinger 20/2</strong><span>Коридор, внутри которого цена ходит ~95% времени. Его края — естественные границы.</span></div>
+                        <div class="gloss-item"><strong>EMA 9 («резинка»)</strong><span>Плавная линия средней цены. Если цена оторвалась слишком далеко — резинка тянет её назад.</span></div>
+                    </div>
+                </div>
+            </div>
+        </aside>
+    </div>
+
+    <script type="module" src="/js/trainer.js?v=20261225_v7"></script>
 </body>
 </html>
