@@ -1615,7 +1615,9 @@ function renderSetupModule() {
                     <h2>Настройка терминала и работа с ValutaBot</h2>
                     <p class="card-sub">Базовая конфигурация, которая убирает визуальный шум с графика и раскрывает весь функционал бота.</p>
                 </div>
-                <span class="badge badge-purple">Модуль 1 из 5 · 2 мин</span>
+                <button type="button" class="pill-btn pill-primary" id="btnJumpToCharts">
+                    <span>Сразу к графикам →</span>
+                </button>
             </div>
 
             ${voicePlayerMarkup('vpSetup', 'Голосовой разбор · Настройка')}
@@ -1749,28 +1751,33 @@ function renderSetupModule() {
         </section>
 
         <section class="card">
-            <div class="card-head">
-                <div>
-                    <h2>7 главных ошибок, на которых сливают депозит</h2>
-                    <p class="card-sub">Не книжная теория, а реальные причины потерь по нашей статистике торговли.</p>
-                </div>
-                <span class="badge badge-amber">Знать наизусть</span>
-            </div>
+            <details class="mistakes-details">
+                <summary>
+                    <div>
+                        <span style="font-size:17px;font-weight:800">7 главных ошибок, на которых сливают депозит</span>
+                        <span class="badge badge-amber" style="margin-left:8px">Развернуть список</span>
+                    </div>
+                    <span class="md-arrow">▼</span>
+                </summary>
+                <p class="card-sub" style="margin:8px 0 14px">Не книжная теория, а реальные причины потерь по нашей статистике торговли.</p>
 
-            <div class="mistakes-grid">
-                <div class="mistake-card"><div class="mistake-num">01</div><div><h4>Догон (мартингейл)</h4><p>Серия из 5 минусов подряд бывает даже при винрейте 60%. На флэте ты теряешь 10%, на догоне — почти весь банк.</p></div></div>
-                <div class="mistake-card"><div class="mistake-num">02</div><div><h4>Тильт и «отыгрыш»</h4><p>После 2–3 минусов хочется срочно отбиться, ставки идут подряд без анализа. Правило 3 минусов → пауза 30 мин спасает счёт.</p></div></div>
-                <div class="mistake-card"><div class="mistake-num">03</div><div><h4>Торговля в флэт-пиле (доджи)</h4><p>Когда скучно ждать, рука тянется кликнуть в узком боковике с мелкими свечами. Там нет преимущества — чистая монетка.</p></div></div>
-                <div class="mistake-card"><div class="mistake-num">04</div><div><h4>Вход в стену и ложный пробой</h4><p>Покупка прямо под потолком или на первом проколе уровня без закрепления — любимая ловушка рынка.</p></div></div>
-                <div class="mistake-card"><div class="mistake-num">05</div><div><h4>Против паровоза на S5 (+2с)</h4><p>По нашей живой базе вход против 3+ свечей без теней на S5 при клике +2с даёт <strong>−2.3% EV</strong> (против +2.8% на обычном S5).</p></div></div>
-                <div class="mistake-card"><div class="mistake-num">06</div><div><h4>Догон улетевшей свечи (+2с)</h4><p>Задержка свайпа + рывок цены = покупка на самой макушке перед естественной передышкой назад.</p></div></div>
-                <div class="mistake-card"><div class="mistake-num">07</div><div><h4>Игнор низкой выплаты</h4><p>При выплате 70% нужно выигрывать 58.8% сделок только ради нуля. Выбирай пары с выплатой от 80–92%.</p></div></div>
-            </div>
+                <div class="mistakes-grid">
+                    <div class="mistake-card"><div class="mistake-num">01</div><div><h4>Догон (мартингейл)</h4><p>Серия из 5 минусов подряд бывает даже при винрейте 60%. На флэте ты теряешь 10%, на догоне — почти весь банк.</p></div></div>
+                    <div class="mistake-card"><div class="mistake-num">02</div><div><h4>Тильт и «отыгрыш»</h4><p>После 2–3 минусов хочется срочно отбиться, ставки идут подряд без анализа. Правило 3 минусов → пауза 30 мин спасает счёт.</p></div></div>
+                    <div class="mistake-card"><div class="mistake-num">03</div><div><h4>Торговля в флэт-пиле (доджи)</h4><p>Когда скучно ждать, рука тянется кликнуть в узком боковике с мелкими свечами. Там нет преимущества — чистая монетка.</p></div></div>
+                    <div class="mistake-card"><div class="mistake-num">04</div><div><h4>Вход в стену и ложный пробой</h4><p>Покупка прямо под потолком или на первом проколе уровня без закрепления — любимая ловушка рынка.</p></div></div>
+                    <div class="mistake-card"><div class="mistake-num">05</div><div><h4>Против паровоза на S5 (+2с)</h4><p>По нашей живой базе вход против 3+ свечей без теней на S5 при клике +2с даёт <strong>−2.3% EV</strong> (против +2.8% на обычном S5).</p></div></div>
+                    <div class="mistake-card"><div class="mistake-num">06</div><div><h4>Догон улетевшей свечи (+2с)</h4><p>Задержка свайпа + рывок цены = покупка на самой макушке перед естественной передышкой назад.</p></div></div>
+                    <div class="mistake-card"><div class="mistake-num">07</div><div><h4>Игнор низкой выплаты</h4><p>При выплате 70% нужно выигрывать 58.8% сделок только ради нуля. Выбирай пары с выплатой от 80–92%.</p></div></div>
+                </div>
+            </details>
         </section>
 
         <section class="card" id="quizCard"></section>
     `;
 
+    const btnJump = document.getElementById('btnJumpToCharts');
+    if (btnJump) btnJump.onclick = () => { sfxClick(); switchModule('walls'); };
     bindVoicePlayer('vpSetup', '/audio/trainer/setup.mp3');
     bindRiskCalculator();
     renderSetupQuiz();
@@ -2459,6 +2466,15 @@ function renderSummaryView() {
                 </div>` : ''}
             </div>
 
+            ${state.module === 'exam' && pct >= 70 ? `
+            <div class="cta-bridge">
+                <div>
+                    <h3>Ты готов к реальным сигналам TradeAI</h3>
+                    <p>Точность <strong>${pct}%</strong> и <strong>+$${state.savedBySkip.toFixed(2)}</strong> спасённых пропусками — отличная дисциплина. Попробуй 3 дня бесплатного тест-драйва на демо-счёте прямо в боте.</p>
+                </div>
+                <button type="button" class="act-btn btn-buy" style="padding:12px 18px" id="btnBridgeOpenBot">Открыть TradeAI →</button>
+            </div>` : ''}
+
             <div class="info-box" style="margin-bottom:14px">
                 <div class="info-head">
                     <div class="icon-box icon-purple">
@@ -2483,6 +2499,8 @@ function renderSummaryView() {
         </section>
     `;
 
+    const btnBridge = document.getElementById('btnBridgeOpenBot');
+    if (btnBridge) btnBridge.onclick = () => { sfxClick(); navigateToBot(); };
     document.getElementById('btnRetry').onclick = () => { sfxClick(); startPractice(state.module); };
     document.getElementById('btnNextMod').onclick = () => {
         sfxClick();
@@ -2614,21 +2632,28 @@ try {
     }
 } catch (_) {}
 
+function navigateToBot() {
+    const search = window.location.search || '';
+    let hash = window.location.hash || '';
+    try {
+        const tgApp = window.Telegram && window.Telegram.WebApp;
+        if (tgApp && tgApp.initData && !hash.includes('tgWebAppData=')) {
+            const sep = hash && hash.length > 1 ? '&' : '#';
+            hash = `${hash}${sep}tgWebAppData=${encodeURIComponent(tgApp.initData)}`;
+        }
+    } catch (_) {}
+    window.location.assign(`/${search}${hash}`);
+}
+
 const btnOpenBot = document.getElementById('btnOpenBot');
 if (btnOpenBot) {
     btnOpenBot.addEventListener('click', (e) => {
         const search = window.location.search || '';
-        let hash = window.location.hash || '';
-        try {
-            const tgApp = window.Telegram && window.Telegram.WebApp;
-            if (tgApp && tgApp.initData && !hash.includes('tgWebAppData=')) {
-                const sep = hash && hash.length > 1 ? '&' : '#';
-                hash = `${hash}${sep}tgWebAppData=${encodeURIComponent(tgApp.initData)}`;
-            }
-        } catch (_) {}
-        if (search || hash) {
+        const hash = window.location.hash || '';
+        const hasTgInit = Boolean(window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initData);
+        if (search || hash || hasTgInit) {
             e.preventDefault();
-            window.location.assign(`/${search}${hash}`);
+            navigateToBot();
         }
     });
 }
