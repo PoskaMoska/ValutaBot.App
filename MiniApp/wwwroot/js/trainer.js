@@ -1,21 +1,16 @@
 import { SETUP_QUIZ, TRAINER_SCENARIOS } from './trainer-data.js?v=20261225_v1';
 
-const STORAGE_KEY = 'vbot_trainer_progress_v1';
+const STORAGE_KEY = 'vbot_trainer_progress_v2';
 
 const state = {
     module: 'setup',
-    voiceOn: true,
     sfxOn: true,
     progress: loadProgress(),
-    // Module practice state
     view: 'lesson', // 'lesson' | 'practice' | 'summary'
     caseIdx: 0,
     cases: [],
     answered: false,
-    animating: false,
-    animTimer: null,
-    visibleCount: 24,
-    // Quiz state (Module 0)
+    // Quiz state
     quizIdx: 0,
     quizScore: 0,
     // Session stats
@@ -25,23 +20,22 @@ const state = {
     stake: 2.0,
     savedBySkip: 0.0,
     mistakesByTag: {},
-    streakLosses: 0,
     timerId: null,
     timeLeft: 0,
+    // Active chart engine & audio player
+    chartEngine: null,
+    lessonEngine: null,
+    activeAudio: null,
 };
 
 function loadProgress() {
-    try {
-        return JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}') || {};
-    } catch (_) {
-        return {};
-    }
+    try { return JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}') || {}; }
+    catch (_) { return {}; }
 }
 
 function saveProgress() {
-    try {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(state.progress));
-    } catch (_) {}
+    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state.progress)); }
+    catch (_) {}
     renderDoneBadges();
 }
 
@@ -52,10 +46,9 @@ function renderDoneBadges() {
     });
 }
 
-// ==================== VOICEOVER (Web Speech API ru-RU) & SOUND FX ====================
+// ==================== SUBTLE TERMINAL SOUND FX ====================
 let audioCtx = null;
-
-function playTone(freqs, duration = 0.14, type = 'sine', vol = 0.08) {
+function playTone(freqs, duration = 0.12, type = 'sine', vol = 0.06) {
     if (!state.sfxOn) return;
     try {
         const AC = window.AudioContext || window.webkitAudioContext;
@@ -67,46 +60,115 @@ function playTone(freqs, duration = 0.14, type = 'sine', vol = 0.08) {
             const osc = audioCtx.createOscillator();
             const gain = audioCtx.createGain();
             osc.type = type;
-            osc.frequency.setValueAtTime(f, now + idx * 0.075);
-            gain.gain.setValueAtTime(vol, now + idx * 0.075);
-            gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.075 + duration);
+            osc.frequency.setValueAtTime(f, now + idx * 0.07);
+            gain.gain.setValueAtTime(vol, now + idx * 0.07);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.07 + duration);
             osc.connect(gain);
             gain.connect(audioCtx.destination);
-            osc.start(now + idx * 0.075);
-            osc.stop(now + idx * 0.075 + duration + 0.02);
+            osc.start(now + idx * 0.07);
+            osc.stop(now + idx * 0.07 + duration + 0.02);
         });
     } catch (_) {}
 }
+const sfxClick = () => playTone([540], 0.045, 'triangle', 0.05);
+const sfxOrder = () => playTone([440, 660], 0.07, 'sine', 0.06);
+const sfxWin = () => playTone([523.25, 659.25, 783.99, 1046.5], 0.14, 'sine', 0.07);
+const sfxSkipOk = () => playTone([440, 587.33], 0.12, 'triangle', 0.06);
+const sfxLoss = () => playTone([240, 185], 0.16, 'triangle', 0.06);
 
-function sfxClick() { playTone([520], 0.06, 'triangle', 0.06); }
-function sfxWin() { playTone([523.25, 659.25, 783.99], 0.16, 'sine', 0.09); }
-function sfxSkipOk() { playTone([440, 587.33], 0.14, 'triangle', 0.08); }
-function sfxLoss() { playTone([260, 196], 0.18, 'sawtooth', 0.06); }
-
-function stopSpeech() {
-    try {
-        if ('speechSynthesis' in window) window.speechSynthesis.cancel();
-    } catch (_) {}
+// ==================== STUDIO VOICE PLAYER (DmitryNeural MP3) ====================
+function stopActiveAudio() {
+    if (state.activeAudio) {
+        try {
+            state.activeAudio.pause();
+            state.activeAudio.currentTime = 0;
+        } catch (_) {}
+        state.activeAudio = null;
+    }
 }
 
-function speakText(text, force = false) {
-    if (!force && !state.voiceOn) return;
-    if (!('speechSynthesis' in window) || !text) return;
-    try {
-        window.speechSynthesis.cancel();
-        const u = new SpeechSynthesisUtterance(text);
-        u.lang = 'ru-RU';
-        u.rate = 1.04;
-        u.pitch = 1.0;
-        const voices = window.speechSynthesis.getVoices() || [];
-        const ru = voices.find(v => /ru/i.test(v.lang) && /Google|Microsoft|Yandex|Milena|Katya/i.test(v.name))
-            || voices.find(v => /ru/i.test(v.lang));
-        if (ru) u.voice = ru;
-        window.speechSynthesis.speak(u);
-    } catch (_) {}
+function fmtSec(sec) {
+    if (!Number.isFinite(sec) || sec < 0) return '0:00';
+    const m = Math.floor(sec / 60);
+    const s = Math.floor(sec % 60);
+    return `${m}:${s < 10 ? '0' : ''}${s}`;
 }
 
-// ==================== INDICATORS MATH (BB 14/2 & EMA 9) ====================
+function voicePlayerMarkup(id, label) {
+    return `
+        <div class="voice-player" id="${id}">
+            <button type="button" class="vp-play" data-role="play" aria-label="Воспроизвести озвучку">▶</button>
+            <div class="vp-body">
+                <div class="vp-meta">
+                    <span class="vp-title">
+                        🎙️ ${label}
+                        <span class="vp-bars"><span></span><span></span><span></span></span>
+                    </span>
+                    <span class="vp-time" data-role="time">0:00 / --:--</span>
+                </div>
+                <div class="vp-track" data-role="track">
+                    <div class="vp-fill" data-role="fill"></div>
+                </div>
+            </div>
+        </div>
+    `;
+}
+
+function bindVoicePlayer(id, audioUrl) {
+    const wrap = document.getElementById(id);
+    if (!wrap) return;
+    const btn = wrap.querySelector('[data-role="play"]');
+    const timeEl = wrap.querySelector('[data-role="time"]');
+    const track = wrap.querySelector('[data-role="track"]');
+    const fill = wrap.querySelector('[data-role="fill"]');
+
+    const audio = new Audio(`${audioUrl}?v=20261225_v2`);
+    audio.preload = 'metadata';
+
+    const syncUI = () => {
+        const dur = audio.duration || 0;
+        const cur = audio.currentTime || 0;
+        const pct = dur > 0 ? Math.min(100, (cur / dur) * 100) : 0;
+        fill.style.width = `${pct}%`;
+        timeEl.textContent = `${fmtSec(cur)} / ${dur > 0 ? fmtSec(dur) : '--:--'}`;
+    };
+
+    audio.addEventListener('loadedmetadata', syncUI);
+    audio.addEventListener('timeupdate', syncUI);
+    audio.addEventListener('ended', () => {
+        wrap.classList.remove('playing');
+        btn.textContent = '▶';
+        fill.style.width = '100%';
+    });
+    audio.addEventListener('pause', () => {
+        wrap.classList.remove('playing');
+        btn.textContent = '▶';
+    });
+    audio.addEventListener('play', () => {
+        wrap.classList.add('playing');
+        btn.textContent = '⏸';
+    });
+
+    btn.onclick = () => {
+        if (audio.paused) {
+            if (state.activeAudio && state.activeAudio !== audio) stopActiveAudio();
+            state.activeAudio = audio;
+            audio.play().catch(() => {});
+        } else {
+            audio.pause();
+        }
+    };
+
+    track.onclick = (e) => {
+        if (!audio.duration) return;
+        const rect = track.getBoundingClientRect();
+        const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+        audio.currentTime = ratio * audio.duration;
+        syncUI();
+    };
+}
+
+// ==================== INDICATORS MATH (FULL WARMUP BB 14/2 & EMA 9) ====================
 function computeIndicators(candles) {
     const closes = candles.map(c => c[3]);
     const ema = [];
@@ -117,16 +179,14 @@ function computeIndicators(candles) {
     const bbMid = [], bbUp = [], bbDn = [];
     const win = 14;
     for (let i = 0; i < closes.length; i++) {
-        if (i < win - 1) {
-            bbMid.push(null); bbUp.push(null); bbDn.push(null);
-            continue;
-        }
+        const from = Math.max(0, i - win + 1);
+        const len = i - from + 1;
         let sum = 0;
-        for (let j = i - win + 1; j <= i; j++) sum += closes[j];
-        const mean = sum / win;
+        for (let j = from; j <= i; j++) sum += closes[j];
+        const mean = sum / len;
         let sq = 0;
-        for (let j = i - win + 1; j <= i; j++) sq += (closes[j] - mean) ** 2;
-        const std = Math.sqrt(sq / win);
+        for (let j = from; j <= i; j++) sq += (closes[j] - mean) ** 2;
+        const std = Math.sqrt(sq / len);
         bbMid.push(mean);
         bbUp.push(mean + 2 * std);
         bbDn.push(mean - 2 * std);
@@ -134,262 +194,533 @@ function computeIndicators(candles) {
     return { ema, bbMid, bbUp, bbDn };
 }
 
-// ==================== POCKET OPTION STYLE CANVAS RENDERER ====================
-function drawPoChart(canvas, scenario, visibleCount, showOutcome = false) {
-    if (!canvas) return;
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    const rect = canvas.getBoundingClientRect();
-    const W = Math.max(300, Math.floor(rect.width));
-    const H = Math.max(200, Math.floor(rect.height));
-    canvas.width = W * dpr;
-    canvas.height = H * dpr;
-    const ctx = canvas.getContext('2d');
-    ctx.scale(dpr, dpr);
+// ==================== 60 FPS POCKET OPTION TERMINAL ENGINE ====================
+// Synthesizes realistic intra-candle tick path (O -> first extreme -> second extreme -> C)
+function sampleTickCandle(ohlc, t, seed) {
+    const [o, h, l, c] = ohlc;
+    const clamped = Math.max(0, Math.min(1, t));
+    const isBull = c >= o;
+    // Order of extremes: bullish bars typically dip slightly first, then rally to high, then settle at close
+    const p1 = isBull ? l : h;
+    const p2 = isBull ? h : l;
 
-    // Background grid
-    ctx.fillStyle = '#080d1a';
-    ctx.fillRect(0, 0, W, H);
-
-    const allCandles = scenario.candles;
-    const inds = computeIndicators(allCandles);
-    // Display window starts at bar 8 (after warmup) so ~16 pre-candles + up to 5 post-candles fit cleanly
-    const startIdx = 8;
-    const endIdx = Math.min(allCandles.length, visibleCount);
-    const totalSlots = allCandles.length - startIdx;
-    const slice = allCandles.slice(startIdx, endIdx);
-
-    // Price scale (include levelPrice & userEntryPrice so nothing clips)
-    let minP = Infinity, maxP = -Infinity;
-    for (let i = startIdx; i < endIdx; i++) {
-        const c = allCandles[i];
-        minP = Math.min(minP, c[2]);
-        maxP = Math.max(maxP, c[1]);
-        if (inds.bbDn[i] !== null) minP = Math.min(minP, inds.bbDn[i]);
-        if (inds.bbUp[i] !== null) maxP = Math.max(maxP, inds.bbUp[i]);
-    }
-    if (scenario.levelPrice) {
-        minP = Math.min(minP, scenario.levelPrice);
-        maxP = Math.max(maxP, scenario.levelPrice);
-    }
-    if (scenario.userEntryPrice) {
-        minP = Math.min(minP, scenario.userEntryPrice);
-        maxP = Math.max(maxP, scenario.userEntryPrice);
-    }
-    const padP = Math.max((maxP - minP) * 0.12, 1e-5);
-    minP -= padP;
-    maxP += padP;
-
-    const padL = 10, padR = 62, padT = 16, padB = 18;
-    const plotW = W - padL - padR;
-    const plotH = H - padT - padB;
-    const toY = p => padT + ((maxP - p) / (maxP - minP)) * plotH;
-    const stepX = plotW / totalSlots;
-    const toX = idx => padL + (idx - startIdx + 0.5) * stepX;
-
-    // Subtle grid lines
-    ctx.strokeStyle = 'rgba(255,255,255,0.045)';
-    ctx.lineWidth = 1;
-    for (let g = 0; g <= 4; g++) {
-        const y = padT + (plotH * g) / 4;
-        ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(W - padR, y); ctx.stroke();
-        const pVal = maxP - ((maxP - minP) * g) / 4;
-        ctx.fillStyle = '#64748b';
-        ctx.font = '10px ui-monospace, Consolas, monospace';
-        ctx.fillText(pVal.toFixed(scenario.pair.includes('JPY') ? 3 : 5), W - padR + 5, y + 3);
+    let price;
+    if (clamped < 0.25) {
+        const u = clamped / 0.25;
+        price = o + (p1 - o) * smoothstep(u);
+    } else if (clamped < 0.78) {
+        const u = (clamped - 0.25) / 0.53;
+        price = p1 + (p2 - p1) * smoothstep(u);
+    } else {
+        const u = (clamped - 0.78) / 0.22;
+        price = p2 + (c - p2) * smoothstep(u);
     }
 
-    // Bollinger Bands shaded area
-    ctx.beginPath();
-    let started = false;
-    for (let i = startIdx; i < endIdx; i++) {
-        if (inds.bbUp[i] === null) continue;
-        const x = toX(i), y = toY(inds.bbUp[i]);
-        if (!started) { ctx.moveTo(x, y); started = true; } else ctx.lineTo(x, y);
+    // Subtle organic tick jitter (dies down at t=0 and t=1 so open/close are exact)
+    const range = Math.max(h - l, Math.abs(c - o), 1e-6);
+    const env = Math.sin(clamped * Math.PI);
+    const jitter = Math.sin(clamped * 31.4 + seed * 7.1) * 0.055 * range * env;
+    price = Math.max(l, Math.min(h, price + jitter));
+
+    // Running high/low as candle forms
+    let curH = Math.max(o, price);
+    let curL = Math.min(o, price);
+    if (clamped >= 0.25) {
+        curH = Math.max(curH, p1);
+        curL = Math.min(curL, p1);
     }
-    for (let i = endIdx - 1; i >= startIdx; i--) {
-        if (inds.bbDn[i] === null) continue;
-        ctx.lineTo(toX(i), toY(inds.bbDn[i]));
+    if (clamped >= 0.78) {
+        curH = Math.max(curH, p2);
+        curL = Math.min(curL, p2);
     }
-    ctx.closePath();
-    ctx.fillStyle = 'rgba(34, 197, 94, 0.08)';
-    ctx.fill();
-
-    // BB upper & lower borders
-    const drawLine = (arr, color, width = 1.2) => {
-        ctx.beginPath();
-        let st = false;
-        for (let i = startIdx; i < endIdx; i++) {
-            if (arr[i] === null) continue;
-            const x = toX(i), y = toY(arr[i]);
-            if (!st) { ctx.moveTo(x, y); st = true; } else ctx.lineTo(x, y);
-        }
-        ctx.strokeStyle = color;
-        ctx.lineWidth = width;
-        ctx.stroke();
-    };
-    drawLine(inds.bbUp, 'rgba(134, 239, 172, 0.45)', 1.1);
-    drawLine(inds.bbDn, 'rgba(251, 191, 36, 0.45)', 1.1);
-    // EMA 9 cyan line
-    drawLine(inds.ema, '#22d3ee', 1.8);
-
-    // Wall (Ceiling / Floor) dashed level if present
-    if (scenario.levelPrice && (showOutcome || scenario.module === 'walls')) {
-        const ly = toY(scenario.levelPrice);
-        ctx.save();
-        ctx.setLineDash([5, 4]);
-        ctx.strokeStyle = scenario.levelType === 'ceiling' ? 'rgba(239, 68, 68, 0.78)' : 'rgba(34, 197, 94, 0.78)';
-        ctx.lineWidth = 1.5;
-        ctx.beginPath(); ctx.moveTo(padL, ly); ctx.lineTo(W - padR, ly); ctx.stroke();
-        ctx.restore();
-        ctx.fillStyle = scenario.levelType === 'ceiling' ? '#fca5a5' : '#86efac';
-        ctx.font = 'bold 10px sans-serif';
-        ctx.fillText(scenario.levelType === 'ceiling' ? 'ПОТОЛОК (СТЕНА)' : 'ПОЛ (СТЕНА)', padL + 6, ly - 5);
-    }
-
-    // Vertical signal line (between bar preCount-1 and preCount)
-    const sigX = padL + (scenario.preCount - startIdx) * stepX;
-    ctx.save();
-    ctx.setLineDash([3, 3]);
-    ctx.strokeStyle = 'rgba(167, 139, 250, 0.55)';
-    ctx.lineWidth = 1.2;
-    ctx.beginPath(); ctx.moveTo(sigX, padT); ctx.lineTo(sigX, H - padB); ctx.stroke();
-    ctx.restore();
-    ctx.fillStyle = '#c4b5fd';
-    ctx.font = 'bold 9.5px sans-serif';
-    ctx.fillText('СИГНАЛ', sigX - 18, padT - 4);
-
-    // Draw candles
-    const candleW = Math.max(5, Math.min(14, stepX * 0.64));
-    for (let i = startIdx; i < endIdx; i++) {
-        const [o, h, l, c] = allCandles[i];
-        const x = toX(i);
-        const isUp = c >= o;
-        const color = isUp ? '#22c55e' : '#ef4444';
-        const isPost = i >= scenario.preCount;
-
-        // Wick
-        ctx.strokeStyle = color;
-        ctx.lineWidth = isPost ? 1.8 : 1.4;
-        ctx.beginPath();
-        ctx.moveTo(x, toY(h));
-        ctx.lineTo(x, toY(l));
-        ctx.stroke();
-
-        // Body
-        const yTop = toY(Math.max(o, c));
-        const yBot = toY(Math.min(o, c));
-        const bH = Math.max(2, yBot - yTop);
-        ctx.fillStyle = color;
-        ctx.fillRect(x - candleW / 2, yTop, candleW, bH);
-    }
-
-    // Bot entry price dashed line
-    const botY = toY(scenario.botEntryPrice);
-    ctx.save();
-    ctx.setLineDash([4, 4]);
-    ctx.strokeStyle = 'rgba(139, 92, 246, 0.75)';
-    ctx.lineWidth = 1.3;
-    ctx.beginPath(); ctx.moveTo(sigX - 24, botY); ctx.lineTo(W - padR, botY); ctx.stroke();
-    ctx.restore();
-
-    // If user entry differs (+2s chase or micro-pullback), draw bright yellow line!
-    if (Math.abs(scenario.userEntryPrice - scenario.botEntryPrice) > 1e-7) {
-        const uY = toY(scenario.userEntryPrice);
-        ctx.strokeStyle = '#fbbf24';
-        ctx.lineWidth = 1.8;
-        ctx.beginPath(); ctx.moveTo(sigX, uY); ctx.lineTo(W - padR, uY); ctx.stroke();
-        ctx.fillStyle = '#fbbf24';
-        ctx.font = 'bold 10px sans-serif';
-        const isBetterPrice = scenario.botDir === 'BUY'
-            ? scenario.userEntryPrice < scenario.botEntryPrice
-            : scenario.userEntryPrice > scenario.botEntryPrice;
-        const lbl = isBetterPrice ? 'ТВОЙ КЛИК (+2с, ОТКАТ!)' : 'ТВОЙ КЛИК (+2с, ПОЗДНО!)';
-        ctx.fillText(lbl, Math.max(padL + 4, sigX - 75), uY - 5);
-    }
-
-    // Current price pill on right axis
-    const lastC = allCandles[endIdx - 1][3];
-    const lastY = toY(lastC);
-    ctx.fillStyle = '#3b82f6';
-    ctx.fillRect(W - padR + 2, lastY - 8, padR - 4, 16);
-    ctx.fillStyle = '#fff';
-    ctx.font = 'bold 9.5px ui-monospace, Consolas, monospace';
-    ctx.fillText(lastC.toFixed(scenario.pair.includes('JPY') ? 3 : 5), W - padR + 5, lastY + 3);
+    return [o, curH, curL, price];
 }
 
-// ==================== MINI LESSON DIAGRAMS ====================
-function drawMiniDiagram(canvas, kind) {
-    if (!canvas) return;
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    const rect = canvas.getBoundingClientRect();
-    const W = Math.max(260, Math.floor(rect.width));
-    const H = 175;
-    canvas.width = W * dpr;
-    canvas.height = H * dpr;
-    const ctx = canvas.getContext('2d');
-    ctx.scale(dpr, dpr);
-    ctx.fillStyle = '#080d1a';
-    ctx.fillRect(0, 0, W, H);
+function smoothstep(x) {
+    return x * x * (3 - 2 * x);
+}
 
-    const drawC = (x, o, h, l, c) => {
-        const col = c <= o ? '#22c55e' : '#ef4444'; // canvas y inverted (smaller y = higher price)
-        ctx.strokeStyle = col; ctx.lineWidth = 1.6;
-        ctx.beginPath(); ctx.moveTo(x, h); ctx.lineTo(x, l); ctx.stroke();
-        ctx.fillStyle = col;
-        ctx.fillRect(x - 6, Math.min(o, c), 12, Math.max(3, Math.abs(c - o)));
-    };
+function drawSmoothCurve(ctx, pts) {
+    if (pts.length < 2) return;
+    ctx.moveTo(pts[0].x, pts[0].y);
+    for (let i = 1; i < pts.length - 1; i++) {
+        const xc = (pts[i].x + pts[i + 1].x) / 2;
+        const yc = (pts[i].y + pts[i + 1].y) / 2;
+        ctx.quadraticCurveTo(pts[i].x, pts[i].y, xc, yc);
+    }
+    const last = pts[pts.length - 1];
+    ctx.lineTo(last.x, last.y);
+}
 
-    if (kind === 'walls') {
-        // Dashed ceiling
-        ctx.save(); ctx.setLineDash([5, 4]); ctx.strokeStyle = '#ef4444'; ctx.lineWidth = 1.6;
-        ctx.beginPath(); ctx.moveTo(16, 42); ctx.lineTo(W - 16, 42); ctx.stroke(); ctx.restore();
-        ctx.fillStyle = '#fca5a5'; ctx.font = 'bold 11px sans-serif';
-        ctx.fillText('ПОТОЛОК (2–3 отбоя вниз)', 20, 32);
+function drawRoundedRect(ctx, x, y, w, h, r) {
+    const rad = Math.min(r, w / 2, h / 2);
+    ctx.beginPath();
+    ctx.moveTo(x + rad, y);
+    ctx.lineTo(x + w - rad, y);
+    ctx.quadraticCurveTo(x + w, y, x + w, y + rad);
+    ctx.lineTo(x + w, y + h - rad);
+    ctx.quadraticCurveTo(x + w, y + h, x + w - rad, y + h);
+    ctx.lineTo(x + rad, y + h);
+    ctx.quadraticCurveTo(x, y + h, x, y + h - rad);
+    ctx.lineTo(x, y + rad);
+    ctx.quadraticCurveTo(x, y, x + rad, y);
+    ctx.closePath();
+}
 
-        const bars = [
-            [40, 120, 80, 125, 85], [64, 85, 42, 90, 48], [88, 48, 45, 95, 90],
-            [112, 90, 62, 98, 66], [136, 66, 43, 72, 46], [160, 46, 44, 102, 96],
-            [184, 96, 65, 100, 70], [208, 70, 44, 74, 46],
+class PoChartEngine {
+    constructor(canvas, scenario, options = {}) {
+        this.canvas = canvas;
+        this.scenario = scenario;
+        this.options = options; // { loopDemo, demoChoice, demoLabel, onExpiryDone, onComplete }
+        this.startIdx = 13; // BB(14) is 100% warmed up from bar 13 -> zero left cut-off!
+        this.preCount = scenario.preCount; // 24 -> 11 dense pre-candles + 5 post-candles = 16 total slots
+        this.allCandles = scenario.candles;
+        this.digits = scenario.pair.includes('JPY') ? 3 : 5;
+
+        this.mode = 'idle'; // 'idle' | 'playing' | 'done'
+        this.choice = null; // 'BUY' | 'PUT' | 'SKIP'
+        this.stake = options.stake || 2.0;
+        this.playStartTs = 0;
+        this.expiryFired = false;
+        this.completeFired = false;
+        this.rafId = null;
+        this.destroyed = false;
+
+        // Smooth animated Y-axis bounds
+        this.curMinP = null;
+        this.curMaxP = null;
+
+        this.start();
+    }
+
+    start() {
+        const tick = (ts) => {
+            if (this.destroyed) return;
+            this.render(ts);
+            this.rafId = requestAnimationFrame(tick);
+        };
+        this.rafId = requestAnimationFrame(tick);
+    }
+
+    destroy() {
+        this.destroyed = true;
+        if (this.rafId) cancelAnimationFrame(this.rafId);
+        this.rafId = null;
+    }
+
+    triggerPlay(choice) {
+        this.choice = choice;
+        this.mode = 'playing';
+        this.playStartTs = performance.now();
+        this.expiryFired = false;
+        this.completeFired = false;
+    }
+
+    // Build currently visible candle array (with live breathing or 60 FPS tick growth)
+    buildLiveSeries(ts) {
+        const pre = this.allCandles.slice(0, this.preCount).map(c => [...c]);
+
+        if (this.mode === 'idle') {
+            // Subtle alive breathing on the latest pre-candle so terminal feels live at 60 FPS
+            const last = pre[pre.length - 1];
+            const range = Math.max(last[1] - last[2], 1e-5);
+            const micro = Math.sin(ts * 0.0045) * 0.035 * range + Math.sin(ts * 0.011) * 0.018 * range;
+            const liveC = Math.max(last[2], Math.min(last[1], last[3] + micro));
+            pre[pre.length - 1] = [last[0], Math.max(last[1], liveC), Math.min(last[2], liveC), liveC];
+            return { candles: pre, activePostIdx: -1, expiryFrac: 0 };
+        }
+
+        const elapsed = (ts - this.playStartTs) / 1000;
+        // Post bar 0 (the expiry candle) takes 1.65s for dramatic tension; bars 1..4 take 0.55s each
+        const durations = [1.65, 0.55, 0.55, 0.55, 0.55];
+        const postCount = this.allCandles.length - this.preCount;
+
+        if (this.options.loopDemo) {
+            const totalDur = durations.reduce((a, b) => a + b, 0) + 1.8;
+            const cycle = elapsed % totalDur;
+            return this.evalPostProgress(pre, cycle, durations, postCount, false);
+        }
+
+        const res = this.evalPostProgress(pre, elapsed, durations, postCount, true);
+        if (res.expiryDone && !this.expiryFired) {
+            this.expiryFired = true;
+            if (this.options.onExpiryDone) this.options.onExpiryDone();
+        }
+        if (res.allDone && !this.completeFired) {
+            this.completeFired = true;
+            this.mode = 'done';
+            if (this.options.onComplete) this.options.onComplete();
+        }
+        return res;
+    }
+
+    evalPostProgress(pre, elapsed, durations, postCount, fireDone) {
+        let acc = 0;
+        const out = pre;
+        let expiryFrac = Math.min(1, elapsed / durations[0]);
+        let expiryDone = elapsed >= durations[0];
+        let allDone = false;
+
+        for (let k = 0; k < postCount; k++) {
+            const d = durations[k] || 0.55;
+            const target = this.allCandles[this.preCount + k];
+            if (elapsed >= acc + d) {
+                out.push([...target]);
+                acc += d;
+            } else {
+                const frac = Math.max(0, (elapsed - acc) / d);
+                out.push(sampleTickCandle(target, frac, k + 1));
+                return { candles: out, activePostIdx: k, expiryFrac, expiryDone, allDone: false };
+            }
+        }
+        allDone = fireDone;
+        return { candles: out, activePostIdx: postCount - 1, expiryFrac: 1, expiryDone: true, allDone };
+    }
+
+    render(ts) {
+        const canvas = this.canvas;
+        if (!canvas || !canvas.isConnected) return;
+        const rect = canvas.getBoundingClientRect();
+        if (rect.width < 40 || rect.height < 40) return;
+
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        const W = Math.floor(rect.width);
+        const H = Math.floor(rect.height);
+        if (canvas.width !== W * dpr || canvas.height !== H * dpr) {
+            canvas.width = W * dpr;
+            canvas.height = H * dpr;
+        }
+        const ctx = canvas.getContext('2d');
+        ctx.save();
+        ctx.scale(dpr, dpr);
+
+        const { candles, expiryFrac, expiryDone } = this.buildLiveSeries(ts);
+        const inds = computeIndicators(candles);
+        const startIdx = this.startIdx;
+        const endIdx = candles.length;
+        const totalSlots = this.allCandles.length - startIdx + 1.2; // breathing room on right
+
+        // Compute target Y scale
+        let targetMin = Infinity, targetMax = -Infinity;
+        for (let i = startIdx; i < endIdx; i++) {
+            const c = candles[i];
+            targetMin = Math.min(targetMin, c[2], inds.bbDn[i]);
+            targetMax = Math.max(targetMax, c[1], inds.bbUp[i]);
+        }
+        const sc = this.scenario;
+        if (sc.levelPrice && (this.mode !== 'idle' || sc.module === 'walls' || this.options.loopDemo)) {
+            targetMin = Math.min(targetMin, sc.levelPrice);
+            targetMax = Math.max(targetMax, sc.levelPrice);
+        }
+        if (sc.userEntryPrice) {
+            targetMin = Math.min(targetMin, sc.userEntryPrice);
+            targetMax = Math.max(targetMax, sc.userEntryPrice);
+        }
+        const padP = Math.max((targetMax - targetMin) * 0.14, 1e-5);
+        targetMin -= padP;
+        targetMax += padP;
+
+        if (this.curMinP === null) {
+            this.curMinP = targetMin;
+            this.curMaxP = targetMax;
+        } else {
+            this.curMinP += (targetMin - this.curMinP) * 0.14;
+            this.curMaxP += (targetMax - this.curMaxP) * 0.14;
+        }
+        const minP = this.curMinP;
+        const maxP = this.curMaxP;
+
+        const padL = 12, padR = 66, padT = 18, padB = 24;
+        const plotW = W - padL - padR;
+        const plotH = H - padT - padB;
+        const toY = p => padT + ((maxP - p) / (maxP - minP)) * plotH;
+        const stepX = plotW / totalSlots;
+        const toX = idx => padL + (idx - startIdx + 0.5) * stepX;
+
+        // 1. Deep Pocket Option terminal background
+        const bgGrad = ctx.createLinearGradient(0, 0, 0, H);
+        bgGrad.addColorStop(0, '#0d1527');
+        bgGrad.addColorStop(1, '#080d19');
+        ctx.fillStyle = bgGrad;
+        ctx.fillRect(0, 0, W, H);
+
+        // Subtle watermark pair name in center
+        ctx.fillStyle = 'rgba(148, 163, 184, 0.05)';
+        ctx.font = '800 32px -apple-system, BlinkMacSystemFont, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(sc.pair, padL + plotW / 2, padT + plotH / 2 + 10);
+        ctx.textAlign = 'left';
+
+        // 2. Horizontal & vertical subtle grid + time axis
+        ctx.strokeStyle = 'rgba(148, 163, 184, 0.065)';
+        ctx.lineWidth = 1;
+        for (let g = 0; g <= 4; g++) {
+            const y = Math.round(padT + (plotH * g) / 4) + 0.5;
+            ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(W - padR, y); ctx.stroke();
+            const pVal = maxP - ((maxP - minP) * g) / 4;
+            ctx.fillStyle = '#64748b';
+            ctx.font = '10.5px ui-monospace, Consolas, monospace';
+            ctx.fillText(pVal.toFixed(this.digits), W - padR + 7, y + 3.5);
+        }
+
+        // Right price axis divider
+        ctx.strokeStyle = 'rgba(148, 163, 184, 0.14)';
+        ctx.beginPath(); ctx.moveTo(W - padR + 0.5, 0); ctx.lineTo(W - padR + 0.5, H - padB); ctx.stroke();
+
+        // Bottom time labels
+        ctx.fillStyle = '#64748b';
+        ctx.font = '10px ui-monospace, Consolas, monospace';
+        const timeMarks = [
+            { idx: startIdx + 1, lbl: '-2:30' },
+            { idx: startIdx + 5, lbl: '-1:30' },
+            { idx: startIdx + 9, lbl: '-0:30' },
+            { idx: this.preCount, lbl: '0:00' },
+            { idx: this.preCount + 3, lbl: '+0:45' },
         ];
-        bars.forEach(b => drawC(...b));
-        ctx.fillStyle = '#ef4444'; ctx.font = 'bold 11px sans-serif';
-        ctx.fillText('❌ ВВЕРХ сюда — ПРОПУСК!', 130, 148);
-    } else if (kind === 'train') {
-        // EMA curve + BB upper
-        ctx.strokeStyle = '#22d3ee'; ctx.lineWidth = 1.8;
-        ctx.beginPath(); ctx.moveTo(16, 138); ctx.quadraticCurveTo(W * 0.5, 132, W - 20, 105); ctx.stroke();
-        ctx.fillStyle = '#67e8f9'; ctx.font = 'bold 10px sans-serif';
-        ctx.fillText('EMA (резинка)', 20, 154);
+        for (const tm of timeMarks) {
+            const x = toX(tm.idx);
+            if (x > padL + 10 && x < W - padR - 18) {
+                ctx.strokeStyle = 'rgba(148, 163, 184, 0.045)';
+                ctx.beginPath(); ctx.moveTo(x, padT); ctx.lineTo(x, H - padB); ctx.stroke();
+                ctx.fillText(tm.lbl, x - 14, H - 7);
+            }
+        }
 
-        const bars = [
-            [40, 135, 122, 138, 125], [64, 125, 106, 128, 108], [88, 108, 86, 110, 88],
-            [112, 88, 62, 90, 64], [136, 64, 34, 65, 36], [160, 36, 20, 40, 22],
-        ];
-        bars.forEach(b => drawC(...b));
-        // Wick brake bar
-        drawC(196, 28, 14, 52, 46);
-        ctx.fillStyle = '#86efac'; ctx.font = 'bold 10px sans-serif';
-        ctx.fillText('2–3 свеча: ВВЕРХ ок', 24, 92);
-        ctx.fillStyle = '#fcd34d';
-        ctx.fillText('5–6 без тени: ПРОПУСК', 100, 15);
-        ctx.fillStyle = '#fca5a5';
-        ctx.fillText('Тень → тормоз!', 172, 74);
-    } else if (kind === 'timing') {
-        // Bot entry vs Chased entry vs Close
-        ctx.save(); ctx.setLineDash([4, 4]); ctx.strokeStyle = '#8b5cf6'; ctx.lineWidth = 1.5;
-        ctx.beginPath(); ctx.moveTo(20, 115); ctx.lineTo(W - 20, 115); ctx.stroke(); ctx.restore();
-        ctx.fillStyle = '#c4b5fd'; ctx.font = 'bold 10.5px sans-serif';
-        ctx.fillText('Цена бота: 1.0800 (ПЛЮС ✅)', 22, 132);
+        // 3. Smooth Bollinger Bands fill & borders (NO left cut-off!)
+        const upPts = [], dnPts = [], emaPts = [];
+        for (let i = startIdx; i < endIdx; i++) {
+            const x = toX(i);
+            upPts.push({ x, y: toY(inds.bbUp[i]) });
+            dnPts.push({ x, y: toY(inds.bbDn[i]) });
+            emaPts.push({ x, y: toY(inds.ema[i]) });
+        }
 
-        ctx.strokeStyle = '#fbbf24'; ctx.lineWidth = 1.8;
-        ctx.beginPath(); ctx.moveTo(110, 46); ctx.lineTo(W - 20, 46); ctx.stroke();
-        ctx.fillStyle = '#fcd34d';
-        ctx.fillText('Твой поздний клик: 1.0808 (МИНУС ❌)', 95, 36);
+        if (upPts.length >= 2) {
+            ctx.beginPath();
+            drawSmoothCurve(ctx, upPts);
+            for (let i = dnPts.length - 1; i >= 0; i--) {
+                ctx.lineTo(dnPts[i].x, dnPts[i].y);
+            }
+            ctx.closePath();
+            const bbGrad = ctx.createLinearGradient(0, padT, 0, H - padB);
+            bbGrad.addColorStop(0, 'rgba(132, 204, 22, 0.11)');
+            bbGrad.addColorStop(0.5, 'rgba(34, 197, 94, 0.05)');
+            bbGrad.addColorStop(1, 'rgba(234, 179, 8, 0.09)');
+            ctx.fillStyle = bbGrad;
+            ctx.fill();
 
-        drawC(60, 128, 110, 132, 115);
-        drawC(145, 115, 42, 118, 78);
-        ctx.fillStyle = '#86efac'; ctx.font = 'bold 10.5px sans-serif';
-        ctx.fillText('Закрытие: 1.0805', 165, 84);
+            // Upper BB curve
+            ctx.beginPath();
+            drawSmoothCurve(ctx, upPts);
+            ctx.strokeStyle = 'rgba(163, 230, 53, 0.55)';
+            ctx.lineWidth = 1.25;
+            ctx.stroke();
+
+            // Lower BB curve
+            ctx.beginPath();
+            drawSmoothCurve(ctx, dnPts);
+            ctx.strokeStyle = 'rgba(250, 204, 21, 0.5)';
+            ctx.lineWidth = 1.25;
+            ctx.stroke();
+
+            // EMA 9 smooth cyan glow
+            ctx.save();
+            ctx.beginPath();
+            drawSmoothCurve(ctx, emaPts);
+            ctx.strokeStyle = '#22d3ee';
+            ctx.lineWidth = 2;
+            ctx.shadowColor = 'rgba(34, 211, 238, 0.45)';
+            ctx.shadowBlur = 6;
+            ctx.stroke();
+            ctx.restore();
+        }
+
+        // 4. Wall (Ceiling / Floor) glowing zone if present
+        if (sc.levelPrice && (this.mode !== 'idle' || sc.module === 'walls' || this.options.loopDemo)) {
+            const ly = toY(sc.levelPrice);
+            const isCeil = sc.levelType === 'ceiling';
+            // Soft resistance/support band
+            ctx.fillStyle = isCeil ? 'rgba(255, 75, 58, 0.12)' : 'rgba(34, 197, 94, 0.12)';
+            ctx.fillRect(padL, ly - 5, plotW, 10);
+
+            ctx.save();
+            ctx.setLineDash([6, 4]);
+            ctx.strokeStyle = isCeil ? 'rgba(255, 75, 58, 0.88)' : 'rgba(34, 197, 94, 0.88)';
+            ctx.lineWidth = 1.6;
+            ctx.beginPath(); ctx.moveTo(padL, ly); ctx.lineTo(W - padR, ly); ctx.stroke();
+            ctx.restore();
+
+            // Clean pill label
+            const txt = isCeil ? '⛔ ПОТОЛОК (СТЕНА)' : '🛡️ ПОЛ (СТЕНА)';
+            ctx.font = '700 10.5px -apple-system, sans-serif';
+            const tw = ctx.measureText(txt).width + 14;
+            drawRoundedRect(ctx, padL + 8, isCeil ? ly - 24 : ly + 8, tw, 18, 5);
+            ctx.fillStyle = isCeil ? 'rgba(185, 28, 28, 0.85)' : 'rgba(21, 128, 61, 0.85)';
+            ctx.fill();
+            ctx.fillStyle = '#fff';
+            ctx.fillText(txt, padL + 15, (isCeil ? ly - 11.5 : ly + 20.5));
+        }
+
+        // 5. Expiry vertical line (at end of first post-candle)
+        const expX = padL + (this.preCount - startIdx + 1) * stepX;
+        if (expX < W - padR) {
+            ctx.save();
+            ctx.setLineDash([4, 4]);
+            ctx.strokeStyle = this.mode === 'playing' && !expiryDone
+                ? 'rgba(251, 191, 36, 0.72)'
+                : 'rgba(148, 163, 184, 0.3)';
+            ctx.lineWidth = 1.3;
+            ctx.beginPath(); ctx.moveTo(expX, padT); ctx.lineTo(expX, H - padB); ctx.stroke();
+            ctx.restore();
+
+            const remSec = this.mode === 'idle' ? 15 : Math.max(0, Math.ceil((1 - expiryFrac) * 15));
+            const flagTxt = `🏁 00:${remSec < 10 ? '0' : ''}${remSec}`;
+            ctx.font = '700 10px ui-monospace, Consolas, monospace';
+            const fw = ctx.measureText(flagTxt).width + 12;
+            drawRoundedRect(ctx, expX - fw / 2, 2, fw, 16, 4);
+            ctx.fillStyle = this.mode === 'playing' && !expiryDone ? 'rgba(245, 158, 11, 0.9)' : 'rgba(30, 41, 59, 0.9)';
+            ctx.fill();
+            ctx.fillStyle = this.mode === 'playing' && !expiryDone ? '#090d16' : '#cbd5e1';
+            ctx.fillText(flagTxt, expX - fw / 2 + 6, 13.5);
+        }
+
+        // 6. Dense, crisp Pocket Option candlesticks
+        const candleW = Math.max(9, Math.min(28, stepX * 0.72));
+        for (let i = startIdx; i < endIdx; i++) {
+            const [o, h, l, c] = candles[i];
+            const x = toX(i);
+            const isUp = c >= o;
+            const yH = toY(h);
+            const yL = toY(l);
+            const yTop = toY(Math.max(o, c));
+            const yBot = toY(Math.min(o, c));
+            const bodyH = Math.max(2.5, yBot - yTop);
+
+            // Wick
+            ctx.strokeStyle = isUp ? '#4ade80' : '#ff6b5b';
+            ctx.lineWidth = 1.6;
+            ctx.beginPath();
+            ctx.moveTo(Math.round(x) + 0.5, yH);
+            ctx.lineTo(Math.round(x) + 0.5, yL);
+            ctx.stroke();
+
+            // Body with subtle PO vertical sheen
+            const grad = ctx.createLinearGradient(0, yTop, 0, yTop + bodyH);
+            if (isUp) {
+                grad.addColorStop(0, '#34d363');
+                grad.addColorStop(1, '#18a34a');
+            } else {
+                grad.addColorStop(0, '#ff5c4d');
+                grad.addColorStop(1, '#dc2626');
+            }
+            drawRoundedRect(ctx, x - candleW / 2, yTop, candleW, bodyH, 1.8);
+            ctx.fillStyle = grad;
+            ctx.fill();
+        }
+
+        // 7. Signal / Entry lines & Live Pocket Option P&L Badge!
+        const sigX = padL + (this.preCount - startIdx) * stepX;
+        const lastBar = candles[endIdx - 1];
+        const livePrice = lastBar[3];
+        const liveX = toX(endIdx - 1);
+        const liveY = toY(livePrice);
+
+        // Bot entry dashed reference
+        const botY = toY(sc.botEntryPrice);
+        ctx.save();
+        ctx.setLineDash([4, 4]);
+        ctx.strokeStyle = 'rgba(139, 92, 246, 0.7)';
+        ctx.lineWidth = 1.3;
+        ctx.beginPath(); ctx.moveTo(sigX - stepX * 0.5, botY); ctx.lineTo(W - padR, botY); ctx.stroke();
+        ctx.restore();
+
+        // User +2s entry price line if shifted (Chase / Micro-pullback)
+        const hasShift = Math.abs(sc.userEntryPrice - sc.botEntryPrice) > 1e-7;
+        const entryPx = sc.userEntryPrice;
+        const entryY = toY(entryPx);
+
+        if (hasShift) {
+            const isBetter = sc.botDir === 'BUY' ? entryPx < sc.botEntryPrice : entryPx > sc.botEntryPrice;
+            ctx.strokeStyle = isBetter ? '#38bdf8' : '#fbbf24';
+            ctx.lineWidth = 1.8;
+            ctx.beginPath(); ctx.moveTo(sigX, entryY); ctx.lineTo(W - padR, entryY); ctx.stroke();
+
+            const lbl = isBetter ? '🎯 ВХОД +2с (МИКРО-ОТКАТ)' : '⚠️ ВХОД +2с (ПОЗДНО!)';
+            ctx.font = '700 10px -apple-system, sans-serif';
+            const lw = ctx.measureText(lbl).width + 12;
+            const lx = Math.max(padL + 6, Math.min(W - padR - lw - 6, sigX - lw * 0.4));
+            drawRoundedRect(ctx, lx, entryY - 22, lw, 17, 4);
+            ctx.fillStyle = isBetter ? 'rgba(2, 132, 199, 0.92)' : 'rgba(217, 119, 6, 0.92)';
+            ctx.fill();
+            ctx.fillStyle = '#fff';
+            ctx.fillText(lbl, lx + 6, entryY - 10);
+        }
+
+        // Active trade marker + live Pocket Option badge (+$3.70 ✓ or $0 ✕)
+        const activeChoice = this.options.loopDemo ? this.options.demoChoice : this.choice;
+        if (this.mode !== 'idle' && (activeChoice === 'BUY' || activeChoice === 'PUT')) {
+            const evalPx = expiryDone ? this.allCandles[this.preCount][3] : livePrice;
+            const winning = activeChoice === 'BUY' ? evalPx > entryPx : evalPx < entryPx;
+            const badgeColor = winning ? '#16a34a' : '#dc2626';
+
+            ctx.strokeStyle = winning ? 'rgba(34, 197, 94, 0.85)' : 'rgba(255, 75, 58, 0.85)';
+            ctx.lineWidth = 1.6;
+            ctx.beginPath(); ctx.moveTo(sigX, entryY); ctx.lineTo(W - padR, entryY); ctx.stroke();
+
+            // Glowing entry dot
+            ctx.beginPath();
+            ctx.arc(sigX, entryY, 4.5, 0, Math.PI * 2);
+            ctx.fillStyle = activeChoice === 'BUY' ? '#22c55e' : '#ff4b3a';
+            ctx.fill();
+            ctx.strokeStyle = '#fff';
+            ctx.lineWidth = 1.5;
+            ctx.stroke();
+
+            // PO-style floating pill badge above entry
+            const payoutAmt = (this.stake * (1 + sc.payout / 100)).toFixed(2);
+            const badgeTxt = winning ? `+$${payoutAmt} ✓` : `$0 ✕`;
+            ctx.font = '800 11px -apple-system, sans-serif';
+            const bw = ctx.measureText(badgeTxt).width + 16;
+            const bx = Math.max(padL + 6, Math.min(W - padR - bw - 6, sigX - bw / 2));
+            const by = Math.max(padT + 4, entryY - 28);
+            drawRoundedRect(ctx, bx, by, bw, 20, 10);
+            ctx.fillStyle = '#090d16';
+            ctx.fill();
+            ctx.strokeStyle = badgeColor;
+            ctx.lineWidth = 1.8;
+            ctx.stroke();
+            ctx.fillStyle = winning ? '#4ade80' : '#ff6b5b';
+            ctx.fillText(badgeTxt, bx + 8, by + 13.5);
+        }
+
+        // 8. Live current price horizontal line + pulsing orb + right-axis price pill
+        ctx.save();
+        ctx.setLineDash([2, 3]);
+        ctx.strokeStyle = 'rgba(96, 165, 250, 0.55)';
+        ctx.lineWidth = 1;
+        ctx.beginPath(); ctx.moveTo(padL, liveY); ctx.lineTo(W - padR, liveY); ctx.stroke();
+        ctx.restore();
+
+        // Pulsing live dot
+        const pulse = 0.5 + 0.5 * Math.sin(ts * 0.008);
+        ctx.beginPath();
+        ctx.arc(liveX, liveY, 4 + pulse * 5, 0, Math.PI * 2);
+        ctx.fillStyle = `rgba(96, 165, 250, ${0.32 - pulse * 0.22})`;
+        ctx.fill();
+        ctx.beginPath();
+        ctx.arc(liveX, liveY, 3, 0, Math.PI * 2);
+        ctx.fillStyle = '#fff';
+        ctx.fill();
+
+        // Price pill on right axis
+        drawRoundedRect(ctx, W - padR + 2, liveY - 9, padR - 4, 18, 4);
+        ctx.fillStyle = lastBar[3] >= lastBar[0] ? '#16a34a' : '#dc2626';
+        ctx.fill();
+        ctx.fillStyle = '#fff';
+        ctx.font = '700 10px ui-monospace, Consolas, monospace';
+        ctx.fillText(livePrice.toFixed(this.digits), W - padR + 6, liveY + 3.5);
+
+        ctx.restore();
     }
 }
 
@@ -398,41 +729,56 @@ const LESSON_META = {
     walls: {
         title: 'Модуль 1: «Стена» (Потолок и Пол)',
         badge: '5 реальных графиков',
-        voice: 'Правило первое — не входи лбом в стену. Перед нажатием посмотри левее на последние десять-пятнадцать свечей. Если цена уже два-три раза билась в один потолок и отскакивала вниз, а бот говорит вверх — лучше пропусти. То же самое с полом: если цена упёрлась в поддержку, а бот говорит вниз — пропускай. Бери сигналы, когда впереди свободная дорога.',
+        audio: '/audio/trainer/walls.mp3',
+        audioLabel: 'Дмитрий · Как видеть «стену» за 1 секунду',
+        demoId: 'w1',
+        demoChoice: 'BUY',
         bullets: [
             '<b>Потолок («стена сверху»)</b>: цена 2–3 раза доходила до одной высоты и откатывала вниз. Если бот говорит <b>ВВЕРХ</b> прямо под потолком — <b>ПРОПУСК</b>.',
             '<b>Пол («стена снизу»)</b>: цена 2–3 раза отпрыгивала от одного минимума. Если бот говорит <b>ВНИЗ</b> прямо на полу — <b>ПРОПУСК</b>.',
             '<b>Чистая дорога</b>: цена в середине канала, до границы Боллинджера есть запас — <b>ВХОД по сигналу бота</b>.',
         ],
-        caption: 'Пунктирная линия — потолок: после 2–3 отбоев входить ВВЕРХ вплотную опасно',
+        caption: 'Живой пример: вход ВВЕРХ прямо под потолком → цена бьётся в стену и откатывает в минус',
     },
     train: {
         title: 'Модуль 2: «Паровоз» и «Резинка EMA»',
         badge: '5 реальных графиков',
-        voice: 'Правило второе — не вставай перед паровозом. Когда три-пять длинных свечей подряд без теней летят по границе Боллинджера, поезд ещё не тормозит. Вставать против него рано, а догонять на пятой свече уже поздно, потому что резинка от линии ЕМА натянута до предела. Входить по ходу хорошо на второй-третьей свече внутри канала, а на разворот — только когда появится длинная тень торможения.',
+        audio: '/audio/trainer/train.mp3',
+        audioLabel: 'Дмитрий · Почему нельзя вставать перед паровозом',
+        demoId: 't1',
+        demoChoice: 'PUT',
         bullets: [
             '<b>2–3-я свеча внутри Боллинджера</b> (рядом с бирюзовой EMA): импульс только начался — <b>можно брать по ходу</b>.',
             '<b>4–6-я свеча за Боллинджером БЕЗ теней</b> (огромная дыра до EMA): <b>зона ПРОПУСКА</b> — против поезда рано, вдогонку поздно.',
             '<b>Длинная тень (фитиль) у границы канала</b>: поезд реально затормозил — <b>разворот по сигналу бота надёжен</b>.',
         ],
-        caption: 'Отличай начало импульса (внутри канала) от перегретого паровоза и тени торможения',
+        caption: 'Живой пример: серия свечей без теней у границы Боллинджера переезжает ранний вход против тренда',
     },
     timing: {
         title: 'Модуль 3: Микро-откат vs Поздний чейз (+2с)',
         badge: '5 реальных графиков',
-        voice: 'Правило третье — не покупай на самой макушке. Свайп с телефона в Покет Опшен занимает около двух секунд. Если за эти две секунды цена уже резко выстрелила в сторону сигнала — пропускай, иначе бот выиграет, а ты проиграешь на откате. А вот если цена чуть дёрнулась против сигнала — это микро-откат, ты входишь даже по лучшей цене, чем бот!',
+        audio: '/audio/trainer/timing.mp3',
+        audioLabel: 'Дмитрий · Почему задержка +2с решает исход сделки',
+        demoId: 'm1',
+        demoChoice: 'BUY',
         bullets: [
-            '<b>Поздний чейз (жёлтая линия улетела в сторону сигнала)</b>: цена уже сделала рывок → после него часто идёт передышка назад. <b>ПРОПУСК!</b>',
-            '<b>Микро-откат (жёлтая линия лучше цены бота)</b>: цена чуть дёрнулась против сигнала → ты получаешь <b>снайперский вход с запасом прочности!</b>',
-            '<b>Золотое правило</b>: на S5 при задержке >1–2с и улетевшей цене — всегда пропуск. На s10 / s15 времени заметно больше.',
+            '<b>Поздний чейз (жёлтая линия улетела в сторону сигнала)</b>: цена уже сделала рывок → после него идёт передышка назад. <b>ПРОПУСК!</b>',
+            '<b>Микро-откат (синяя линия лучше цены бота)</b>: цена чуть дёрнулась против сигнала → ты получаешь <b>снайперский вход с запасом!</b>',
+            '<b>Золотое правило</b>: на S5 при задержке >1–2с и улетевшей цене — всегда пропуск. На S10 / S15 времени заметно больше.',
         ],
-        caption: 'На одном и том же движении вход на открытии (бот) даёт ПЛЮС, а поздний клик на макушке — МИНУС',
+        caption: 'Живой пример: вход бота (фиолетовая линия) в плюсе, а поздний клик +2с (жёлтая) закрывается в минус',
     },
 };
 
+function cleanupEngines() {
+    if (state.chartEngine) { state.chartEngine.destroy(); state.chartEngine = null; }
+    if (state.lessonEngine) { state.lessonEngine.destroy(); state.lessonEngine = null; }
+    if (state.timerId) { clearInterval(state.timerId); state.timerId = null; }
+    stopActiveAudio();
+}
+
 function renderApp() {
-    clearTimers();
-    stopSpeech();
+    cleanupEngines();
     document.querySelectorAll('.mod-tab').forEach(b => b.classList.toggle('active', b.dataset.mod === state.module));
     renderDoneBadges();
 
@@ -449,27 +795,22 @@ function renderApp() {
     }
 }
 
-function clearTimers() {
-    if (state.animTimer) { clearInterval(state.animTimer); state.animTimer = null; }
-    if (state.timerId) { clearInterval(state.timerId); state.timerId = null; }
-}
-
 // ==================== MODULE 0: SETUP GUIDE + WARMUP QUIZ ====================
 function renderSetupModule() {
     const root = document.getElementById('appRoot');
-    const setupVoice = 'Добро пожаловать в тренажёр ВалютаБот. Сначала за одну минуту настроим Покет Опшен. Выбери японские свечи и включи два главных индикатора: Боллинджер Бэндс с параметрами двадцать и два, и линию ЕМА с периодом девять. Опционально добавь Эр Эс Ай четырнадцать и Эй Ди Экс четырнадцать. В самом боте торгуем только левую колонку живого форекса — шесть рабочих мажоров, от шестидесяти пяти процентов уверенности и выплаты от восьмидесяти процентов. Нажимай получить анализ, когда светофор становится зелёным на нулях. Ставка всегда фиксированная — один-три процента, без догона.';
-
     root.innerHTML = `
         <section class="card">
             <div class="card-head">
-                <h2>🚀 Как настроить Pocket Option и работать с ботом</h2>
-                <button type="button" class="pill-btn" id="btnSpeakLesson">🔊 Озвучить инструкцию</button>
+                <h2>🚀 Настройка Pocket Option и работа с ValutaBot</h2>
+                <span class="badge badge-purple">База за 1 минуту</span>
             </div>
+
+            ${voicePlayerMarkup('vpSetup', 'Дмитрий · Инструкция по настройке Pocket Option')}
 
             <div class="setup-grid">
                 <div class="info-box">
-                    <h3>📊 1. Какие индикаторы включить в Pocket Option</h3>
-                    <p style="font-size:12.5px;color:var(--sub);margin-bottom:6px">Открой в PO меню <b>Индикаторы</b> (иконка линейки/графика) и включи ровно это — без лишней каши на экране:</p>
+                    <h3>📊 1. Индикаторы в Pocket Option</h3>
+                    <p style="font-size:12.5px;color:var(--sub);margin-bottom:6px">Открой в PO меню <b>Индикаторы</b> и включи ровно это — без лишней каши на экране:</p>
                     <table class="param-table">
                         <thead><tr><th>Индикатор</th><th>Параметры</th><th>Зачем нужен</th></tr></thead>
                         <tbody>
@@ -482,22 +823,22 @@ function renderSetupModule() {
                 </div>
 
                 <div class="info-box">
-                    <h3>⚡ 2. Как нажимать в ValutaBot (алгоритм на 5 секунд)</h3>
+                    <h3>⚡ 2. Алгоритм клика в ValutaBot</h3>
                     <ul>
-                        <li><b>Тип графика в PO</b>: Японские свечи, ТФ в PO = ТФ в боте (лучше всего держат ручной клик <span class="code-chip">S15</span> и <span class="code-chip">S10</span>).</li>
-                        <li><b>Колонка активов</b>: выбирай левую колонку <b>FX LIVE</b> (6 мажоров: <span class="code-chip">EUR/USD</span>, <span class="code-chip">GBP/USD</span>, <span class="code-chip">USD/CAD</span>, <span class="code-chip">AUD/USD</span>, <span class="code-chip">USD/JPY</span>, <span class="code-chip">USD/CHF</span>).</li>
-                        <li><b>Светофор</b>: нажимай «Получить анализ», когда индикатор становится <b>ЗЕЛЁНЫМ (<span class="code-chip">0:00</span>)</b> — особенно важно на S5.</li>
-                        <li><b>Что пропускаем</b>: <span class="code-chip">OTC (51–52%)</span>, JPY-кроссы (<span class="code-chip">EUR/JPY, GBP/JPY, AUD/JPY</span>), уверенность <span class="code-chip">&lt;65%</span> и выплату <span class="code-chip">&lt;80%</span>.</li>
+                        <li><b>График в PO</b>: Японские свечи, ТФ в PO = ТФ в боте (лучше всего держат ручной клик <span class="code-chip">S15</span> и <span class="code-chip">S10</span>).</li>
+                        <li><b>Колонка активов</b>: левая колонка <b>FX LIVE</b> (6 мажоров: <span class="code-chip">EUR/USD</span>, <span class="code-chip">GBP/USD</span>, <span class="code-chip">USD/CAD</span>, <span class="code-chip">AUD/USD</span>, <span class="code-chip">USD/JPY</span>, <span class="code-chip">USD/CHF</span>).</li>
+                        <li><b>Светофор</b>: жмём «Получить анализ», когда индикатор <b>ЗЕЛЁНЫЙ (<span class="code-chip">0:00</span>)</b>.</li>
+                        <li><b>Пропускаем</b>: <span class="code-chip">OTC (51–52%)</span>, JPY-кроссы (<span class="code-chip">EUR/JPY, GBP/JPY, AUD/JPY</span>), уверенность <span class="code-chip">&lt;65%</span> и выплату <span class="code-chip">&lt;80%</span>.</li>
                     </ul>
                 </div>
 
                 <div class="info-box">
                     <h3>🛡️ 3. Золотой риск-менеджмент</h3>
                     <ul>
-                        <li><b>Ставка всегда флэт</b>: <span class="code-chip">1% – 3%</span> от депозита на одну сделку.</li>
-                        <li><b>Никакого догона (мартингейла)</b>: удвоение ставки после минуса рано или поздно сжигает весь счёт.</li>
-                        <li><b>Правило 3 минусов</b>: поймал 3 минуса подряд → закрыл PO минимум на 30 минут.</li>
-                        <li><b>Новости</b>: ±5 минут вокруг важных новостей по доллару/евро не торгуем.</li>
+                        <li><b>Ставка всегда флэт</b>: <span class="code-chip">1% – 3%</span> от депозита.</li>
+                        <li><b>Никакого догона (мартингейла)</b>: удвоение после минуса рано или поздно сжигает счёт.</li>
+                        <li><b>Правило 3 минусов</b>: поймал 3 минуса подряд → перерыв минимум на 30 минут.</li>
+                        <li><b>Новости</b>: ±5 минут вокруг важных новостей по USD/EUR не торгуем.</li>
                     </ul>
                 </div>
 
@@ -506,7 +847,7 @@ function renderSetupModule() {
                     <ul>
                         <li>Живой FX-мажор, уверенность <b>&ge; 65%</b>, выплата <b>&ge; 80%</b>?</li>
                         <li>Впереди <b>нет потолка/пола</b> («входа в стену»)?</li>
-                        <li>Не встаёшь против <b>«паровоза» без теней</b> и не покупаешь на 5-й свече далеко от EMA?</li>
+                        <li>Не встаёшь против <b>«паровоза» без теней</b> и не покупаешь далеко от EMA?</li>
                         <li>За 2 секунды свайпа цена <b>не улетела далеко</b> в сторону сигнала?</li>
                     </ul>
                 </div>
@@ -516,7 +857,7 @@ function renderSetupModule() {
         <section class="card" id="quizCard"></section>
     `;
 
-    document.getElementById('btnSpeakLesson').onclick = () => speakText(setupVoice, true);
+    bindVoicePlayer('vpSetup', '/audio/trainer/setup.mp3');
     renderSetupQuiz();
 }
 
@@ -531,7 +872,7 @@ function renderSetupQuiz() {
                 <h2>✅ Разминка пройдена: ${state.quizScore} / ${SETUP_QUIZ.length}</h2>
                 <span class="badge badge-green">База усвоена</span>
             </div>
-            <p style="font-size:13.5px;color:#dbe4ff;margin-bottom:12px">Отлично! Теперь переходим к практике на <b>реальных графиках Pocket Option</b> — начни с Модуля 1 («Стена: Потолок и Пол»).</p>
+            <p style="font-size:13.5px;color:#dbe4ff;margin-bottom:12px">Отлично! Переходим к живому терминалу — начни с Модуля 1 («Стена: Потолок и Пол»).</p>
             <button type="button" class="act-btn btn-primary" id="btnGoMod1">Перейти к Модулю 1: Стена →</button>
         `;
         document.getElementById('btnGoMod1').onclick = () => switchModule('walls');
@@ -569,7 +910,6 @@ function renderSetupQuiz() {
             fb.className = `feedback-box show ${ok ? 'ok' : 'bad'}`;
             document.getElementById('qfTitle').textContent = ok ? '✅ Верно!' : '❌ Не совсем';
             document.getElementById('qfText').textContent = q.explain;
-            speakText(q.explain);
         };
     });
 
@@ -580,36 +920,55 @@ function renderSetupQuiz() {
     };
 }
 
-// ==================== LESSON INTRO FOR MODULES 1, 2, 3 ====================
+// ==================== LESSON INTRO (LIVE ANIMATED TERMINAL PREVIEW!) ====================
 function renderLessonView(mod) {
     const meta = LESSON_META[mod];
+    const demoSc = TRAINER_SCENARIOS.find(s => s.id === meta.demoId) || TRAINER_SCENARIOS[0];
     const root = document.getElementById('appRoot');
+
     root.innerHTML = `
         <section class="card">
             <div class="card-head">
                 <h2>${meta.title}</h2>
-                <div style="display:flex;gap:7px;align-items:center">
-                    <span class="badge badge-purple">${meta.badge}</span>
-                    <button type="button" class="pill-btn" id="btnSpeakRule">🔊 Озвучить правило</button>
-                </div>
+                <span class="badge badge-purple">${meta.badge}</span>
             </div>
+
+            ${voicePlayerMarkup('vpLesson', meta.audioLabel)}
+
             <div class="lesson-split">
                 <div class="info-box">
                     <h3>📌 Простое правило</h3>
                     <ul>${meta.bullets.map(b => `<li>${b}</li>`).join('')}</ul>
                 </div>
-                <div class="mini-canvas-wrap">
-                    <canvas id="miniDiagram"></canvas>
-                    <div class="mini-caption">${meta.caption}</div>
+                <div class="chart-frame">
+                    <div class="chart-legend">
+                        <div class="legend-items">
+                            <span><i class="lg-dot" style="background:#a3e635"></i>Bollinger 20/2</span>
+                            <span><i class="lg-dot" style="background:#22d3ee"></i>EMA 9</span>
+                        </div>
+                        <span style="color:#4ade80;font-weight:700">● LIVE ПРИМЕР</span>
+                    </div>
+                    <canvas id="lessonCanvas"></canvas>
+                    <div class="live-caption">${meta.caption}</div>
                 </div>
             </div>
+
             <button type="button" class="act-btn btn-primary" id="btnStartPractice">
                 🎯 Начать практику на реальных графиках →
             </button>
         </section>
     `;
-    drawMiniDiagram(document.getElementById('miniDiagram'), mod);
-    document.getElementById('btnSpeakRule').onclick = () => speakText(meta.voice, true);
+
+    bindVoicePlayer('vpLesson', meta.audio);
+
+    const canvas = document.getElementById('lessonCanvas');
+    state.lessonEngine = new PoChartEngine(canvas, demoSc, {
+        loopDemo: true,
+        demoChoice: meta.demoChoice,
+        stake: 2.0,
+    });
+    state.lessonEngine.triggerPlay(meta.demoChoice);
+
     document.getElementById('btnStartPractice').onclick = () => {
         sfxClick();
         startPractice(mod);
@@ -618,13 +977,15 @@ function renderLessonView(mod) {
 
 function renderExamIntro() {
     const root = document.getElementById('appRoot');
-    const examVoice = 'Финальный экзамен. У тебя виртуальный банк сто долларов и фиксированная ставка два доллара. Впереди двенадцать реальных ситуаций подряд: будут и сильные сигналы, и стены, и паровозы, и поздние рывки, и ловушки с ОТС или кроссами. На каждую сделку даётся десять секунд. После твоего выбора график поедет дальше. Погнали!';
     root.innerHTML = `
         <section class="card">
             <div class="card-head">
                 <h2>🏆 Модуль 4: Экзамен — живая сессия ($100)</h2>
-                <button type="button" class="pill-btn" id="btnSpeakExam">🔊 Озвучить условия</button>
+                <span class="badge badge-amber">12 реальных сделок</span>
             </div>
+
+            ${voicePlayerMarkup('vpExam', 'Дмитрий · Правила финального экзамена')}
+
             <div class="setup-grid">
                 <div class="info-box">
                     <h3>💼 Условия сессии</h3>
@@ -648,14 +1009,14 @@ function renderExamIntro() {
             </button>
         </section>
     `;
-    document.getElementById('btnSpeakExam').onclick = () => speakText(examVoice, true);
+    bindVoicePlayer('vpExam', '/audio/trainer/exam.mp3');
     document.getElementById('btnStartExam').onclick = () => {
         sfxClick();
         startPractice('exam');
     };
 }
 
-// ==================== INTERACTIVE PRACTICE ARENA ====================
+// ==================== INTERACTIVE 60 FPS PRACTICE ARENA ====================
 function startPractice(mod) {
     state.cases = TRAINER_SCENARIOS.filter(s => s.module === mod);
     state.caseIdx = 0;
@@ -664,13 +1025,12 @@ function startPractice(mod) {
     state.balance = 100.0;
     state.savedBySkip = 0.0;
     state.mistakesByTag = {};
-    state.streakLosses = 0;
     state.view = 'practice';
     renderPracticeView();
 }
 
 function renderPracticeView() {
-    clearTimers();
+    cleanupEngines();
     const sc = state.cases[state.caseIdx];
     if (!sc) {
         state.view = 'summary';
@@ -679,9 +1039,6 @@ function renderPracticeView() {
     }
 
     state.answered = false;
-    state.animating = false;
-    state.visibleCount = sc.preCount;
-
     const isExam = state.module === 'exam';
     const isWarnPair = /OTC|JPY/i.test(sc.pair) && !/USD\/JPY/i.test(sc.pair);
     const isWarnProb = sc.botProb < 65;
@@ -698,12 +1055,8 @@ function renderPracticeView() {
 
         <section class="card">
             <div class="arena-header">
-                <div>
-                    <span class="badge badge-purple">${sc.title} · ${state.caseIdx + 1}/${state.cases.length}</span>
-                </div>
-                <div style="display:flex;gap:6px">
-                    <button type="button" class="pill-btn" id="btnBackLesson">📖 Правило</button>
-                </div>
+                <span class="badge badge-purple">${sc.title} · ${state.caseIdx + 1}/${state.cases.length}</span>
+                <button type="button" class="pill-btn" id="btnBackLesson">📖 Правило</button>
             </div>
 
             <div class="signal-strip">
@@ -732,12 +1085,12 @@ function renderPracticeView() {
             <div class="chart-frame">
                 <div class="chart-legend">
                     <div class="legend-items">
-                        <span><i class="lg-dot" style="background:#86efac"></i>Bollinger 20/2</span>
+                        <span><i class="lg-dot" style="background:#a3e635"></i>Bollinger 20/2</span>
                         <span><i class="lg-dot" style="background:#22d3ee"></i>EMA 9</span>
                         <span><i class="lg-dot" style="background:#8b5cf6"></i>Вход бота</span>
-                        ${Math.abs(sc.userEntryPrice - sc.botEntryPrice) > 1e-7 ? '<span><i class="lg-dot" style="background:#fbbf24"></i>Цена через +2с</span>' : ''}
+                        ${Math.abs(sc.userEntryPrice - sc.botEntryPrice) > 1e-7 ? '<span><i class="lg-dot" style="background:#fbbf24"></i>Цена +2с</span>' : ''}
                     </div>
-                    <span id="chartStatus" style="color:#a78bfa;font-weight:700">Жду твоего решения...</span>
+                    <span id="chartStatus" style="color:#a78bfa;font-weight:700">● Жду твоего решения</span>
                 </div>
                 <canvas id="trainerCanvas"></canvas>
             </div>
@@ -761,7 +1114,7 @@ function renderPracticeView() {
     `;
 
     const canvas = document.getElementById('trainerCanvas');
-    drawPoChart(canvas, sc, state.visibleCount, false);
+    state.chartEngine = new PoChartEngine(canvas, sc, { stake: state.stake });
 
     document.getElementById('btnBackLesson').onclick = () => {
         sfxClick();
@@ -796,49 +1149,42 @@ function renderPracticeView() {
 }
 
 function handleDecision(choice, timedOut = false) {
-    if (state.answered || state.animating) return;
+    if (state.answered) return;
     state.answered = true;
-    state.animating = true;
     if (state.timerId) { clearInterval(state.timerId); state.timerId = null; }
 
     ['btnBuy', 'btnPut', 'btnSkip'].forEach(id => {
         const b = document.getElementById(id);
         if (b) b.disabled = true;
     });
-    sfxClick();
+    if (choice === 'SKIP') sfxClick(); else sfxOrder();
 
     const sc = state.cases[state.caseIdx];
-    const canvas = document.getElementById('trainerCanvas');
     const statusEl = document.getElementById('chartStatus');
-    if (statusEl) statusEl.textContent = '▶ График идёт... смотрим исход!';
+    if (statusEl) {
+        statusEl.textContent = choice === 'SKIP' ? '▶ Смотрим, куда пошла цена...' : '▶ Сделка открыта! Идёт экспирация...';
+        statusEl.style.color = '#fbbf24';
+    }
 
-    // Animate remaining candles smoothly one by one!
-    state.animTimer = setInterval(() => {
-        state.visibleCount++;
-        drawPoChart(canvas, sc, state.visibleCount, true);
-        if (state.visibleCount >= sc.candles.length) {
-            clearInterval(state.animTimer);
-            state.animTimer = null;
-            state.animating = false;
+    if (state.chartEngine) {
+        state.chartEngine.options.onExpiryDone = () => {
             finalizeCase(sc, choice, timedOut);
-        }
-    }, 380);
+        };
+        state.chartEngine.triggerPlay(choice);
+    }
 }
 
 function finalizeCase(sc, choice, timedOut) {
-    const exitPx = sc.candles[sc.preCount][3]; // expiry after 1 bar (15s)
+    const exitPx = sc.candles[sc.preCount][3];
     const userEntry = sc.userEntryPrice;
     const isDecisionRight = choice === sc.expected;
 
-    // Trade PnL if entered
     let tradeWon = null;
     let pnlDelta = 0;
     if (choice === 'BUY' || choice === 'PUT') {
         tradeWon = choice === 'BUY' ? exitPx > userEntry : exitPx < userEntry;
         pnlDelta = tradeWon ? state.stake * (sc.payout / 100) : -state.stake;
         state.balance = Math.max(0, state.balance + pnlDelta);
-        if (!tradeWon) state.streakLosses++;
-        else state.streakLosses = 0;
     } else if (choice === 'SKIP' && sc.expected === 'SKIP') {
         state.savedBySkip += state.stake;
     }
@@ -860,33 +1206,32 @@ function finalizeCase(sc, choice, timedOut) {
     if (statusEl) {
         if (choice === 'SKIP') {
             statusEl.textContent = isDecisionRight ? '🛡️ Пропуск спас ставку!' : 'ℹ️ График ушёл по сигналу';
-            statusEl.style.color = isDecisionRight ? '#86efac' : '#fcd34d';
+            statusEl.style.color = isDecisionRight ? '#4ade80' : '#fcd34d';
         } else {
             statusEl.textContent = tradeWon ? `✅ ПЛЮС (+$${pnlDelta.toFixed(2)})` : `❌ МИНУС (-$${state.stake.toFixed(2)})`;
-            statusEl.style.color = tradeWon ? '#86efac' : '#fca5a5';
+            statusEl.style.color = tradeWon ? '#4ade80' : '#ff6b5b';
         }
     }
 
     const fb = document.getElementById('caseFeedback');
+    if (!fb) return;
     fb.className = `feedback-box show ${isDecisionRight ? 'ok' : 'bad'}`;
     const titleEl = document.getElementById('fbTitle');
     const textEl = document.getElementById('fbText');
 
-    let prefix = '';
-    if (timedOut) prefix = '⏱ Время вышло (автопропуск). ';
+    const prefix = timedOut ? '⏱ Время вышло (автопропуск). ' : '';
     if (isDecisionRight) {
         titleEl.textContent = choice === 'SKIP' ? '🛡️ Отличный пропуск!' : '✅ Точный вход!';
         textEl.textContent = prefix + sc.explainOk;
-        speakText(sc.explainOk);
     } else {
         titleEl.textContent = `❌ Ошибка (правильно: ${sc.expected === 'SKIP' ? 'ПРОПУСТИТЬ' : (sc.expected === 'BUY' ? 'КУПИТЬ' : 'ПРОДАТЬ')})`;
         textEl.textContent = prefix + sc.explainBad;
-        speakText(sc.explainBad);
     }
 }
 
 // ==================== SUMMARY VIEW ====================
 function renderSummaryView() {
+    cleanupEngines();
     const pct = Math.round((state.correctCount / Math.max(1, state.totalCount)) * 100);
     if (pct >= 60) {
         state.progress[state.module] = true;
@@ -953,8 +1298,6 @@ function renderSummaryView() {
         </section>
     `;
 
-    speakText(`Модуль завершён. Точность ${pct} процентов. ${topMistake ? 'Обрати внимание на: ' + (tagNames[topMistake[0]] || '') : 'Идеальный результат без ошибок!'}`);
-
     document.getElementById('btnRetry').onclick = () => { sfxClick(); startPractice(state.module); };
     document.getElementById('btnNextMod').onclick = () => {
         sfxClick();
@@ -978,28 +1321,11 @@ document.getElementById('moduleNav').addEventListener('click', (e) => {
     switchModule(btn.dataset.mod);
 });
 
-const btnVoice = document.getElementById('btnVoiceToggle');
-btnVoice.onclick = () => {
-    state.voiceOn = !state.voiceOn;
-    btnVoice.classList.toggle('active', state.voiceOn);
-    btnVoice.textContent = state.voiceOn ? '🔊 Озвучка: ВКЛ' : '🔇 Озвучка: ВЫКЛ';
-    if (!state.voiceOn) stopSpeech();
-    sfxClick();
-};
-
 const btnSfx = document.getElementById('btnSfxToggle');
 btnSfx.onclick = () => {
     state.sfxOn = !state.sfxOn;
     btnSfx.classList.toggle('active', state.sfxOn);
     btnSfx.textContent = state.sfxOn ? '🔔 Звук' : '🔕 Без звука';
 };
-
-window.addEventListener('resize', () => {
-    if (state.view === 'practice' && state.cases[state.caseIdx]) {
-        drawPoChart(document.getElementById('trainerCanvas'), state.cases[state.caseIdx], state.visibleCount, state.answered);
-    } else if (state.view === 'lesson' && LESSON_META[state.module]) {
-        drawMiniDiagram(document.getElementById('miniDiagram'), state.module);
-    }
-});
 
 renderApp();

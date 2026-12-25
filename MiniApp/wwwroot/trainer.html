@@ -3,24 +3,26 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <title>ValutaBot Academy — Тренажёр торговли на Pocket Option</title>
-    <link rel="stylesheet" href="/css/trainer.css?v=20261225_v1">
+    <title>ValutaBot Academy — Живой тренажёр Pocket Option</title>
+    <link rel="stylesheet" href="/css/trainer.css?v=20261225_v2">
 </head>
 <body>
     <div class="app-shell">
         <header class="topbar">
             <div class="brand">
-                <div class="brand-icon">🎯</div>
+                <div class="brand-icon">
+                    <svg width="22" height="22" viewBox="0 0 24 24" fill="none">
+                        <path d="M4 17L9 11L13 14L20 6" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+                        <path d="M15 6H20V11" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+                    </svg>
+                </div>
                 <div>
                     <h1>ValutaBot Academy</h1>
-                    <p>Тренажёр реальных сделок Pocket Option + ValutaBot</p>
+                    <p>Живой симулятор Pocket Option на реальных котировках FX</p>
                 </div>
             </div>
             <div class="top-controls">
-                <button type="button" class="pill-btn active" id="btnVoiceToggle" title="Включить или выключить голосовую озвучку">
-                    🔊 Озвучка: ВКЛ
-                </button>
-                <button type="button" class="pill-btn active" id="btnSfxToggle" title="Звуковые эффекты">
+                <button type="button" class="pill-btn active" id="btnSfxToggle" title="Звуковые эффекты терминала">
                     🔔 Звук
                 </button>
                 <a class="pill-btn" href="/" title="Вернуться в MiniApp">⚡ В бота</a>
@@ -53,6 +55,6 @@
         <main id="appRoot"></main>
     </div>
 
-    <script type="module" src="/js/trainer.js?v=20261225_v1"></script>
+    <script type="module" src="/js/trainer.js?v=20261225_v2"></script>
 </body>
 </html>
