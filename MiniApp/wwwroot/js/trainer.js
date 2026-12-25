@@ -1,16 +1,19 @@
-import { SETUP_QUIZ, TRAINER_SCENARIOS } from './trainer-data.js?v=20261225_v5';
+import { SETUP_QUIZ, TRAINER_SCENARIOS } from './trainer-data.js?v=20261225_v9';
 
-const STORAGE_KEY = 'vbot_trainer_progress_v2';
+const STORAGE_KEY = 'vbot_trainer_progress_v3';
+const SKILLS_KEY = 'vbot_trainer_skills_v1';
 const VOICEOVER_ENABLED = false; // Enable once ElevenLabs / real studio MP3s are placed in /audio/trainer/
 
 const TF_SECONDS = { s5: 5, s10: 10, s15: 15, s30: 30, m1: 60 };
 
 const state = {
     module: 'setup',
+    arenaMode: 'exam', // 'exam' | 'free' inside Module 06
     sfxOn: true,
-    selectedTf: 's15', // Native reference TF (user can switch S5 / S10 / S15 / S30 / M1 -> real OHLC rebuild!)
-    speedMult: 1, // 1x real-time or 3x accelerated (handy for S30 / M1)
+    selectedTf: 's15',
+    speedMult: 1,
     progress: loadProgress(),
+    skills: loadSkills(),
     view: 'lesson', // 'lesson' | 'practice' | 'summary'
     caseIdx: 0,
     cases: [],
@@ -44,6 +47,19 @@ function loadProgress() {
     catch (_) { return {}; }
 }
 
+function loadSkills() {
+    try { return JSON.parse(localStorage.getItem(SKILLS_KEY) || '{}') || {}; }
+    catch (_) { return {}; }
+}
+
+function recordSkill(skillKey, isRight) {
+    if (!skillKey) return;
+    if (!state.skills[skillKey]) state.skills[skillKey] = { ok: 0, tot: 0 };
+    state.skills[skillKey].tot++;
+    if (isRight) state.skills[skillKey].ok++;
+    try { localStorage.setItem(SKILLS_KEY, JSON.stringify(state.skills)); } catch (_) {}
+}
+
 function saveProgress() {
     try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state.progress)); }
     catch (_) {}
@@ -51,7 +67,7 @@ function saveProgress() {
 }
 
 function renderDoneBadges() {
-    const mods = ['setup', 'walls', 'train', 'timing', 'exam'];
+    const mods = ['setup', 'walls', 'train', 'noise', 'timing', 'exam'];
     let doneCount = 0;
     mods.forEach(m => {
         const done = Boolean(state.progress[m]);
@@ -931,6 +947,71 @@ class PoChartEngine {
             return;
         }
 
+        // 1b. Fakeout (false breakout above ceiling)
+        if (sc.tag === 'fakeout') {
+            const lx = toX(lastPreIdx);
+            const wy = toY(candles[lastPreIdx][1]);
+            ctx.beginPath();
+            ctx.arc(lx, wy, 10, 0, Math.PI * 2);
+            ctx.strokeStyle = '#ff6b5b';
+            ctx.lineWidth = 2.2;
+            ctx.stroke();
+            drawTag(lx, wy - 26, 'Ложный пробой (Fakeout)', 'rgba(185, 28, 28, 0.94)');
+            return;
+        }
+
+        // 1c. Healthy EMA pullback in trend
+        if (sc.tag === 'ema_pullback') {
+            const lx = toX(lastPreIdx);
+            const ey = toY(inds.ema[lastPreIdx]);
+            ctx.beginPath();
+            ctx.arc(lx, ey, 9, 0, Math.PI * 2);
+            ctx.strokeStyle = '#22d3ee';
+            ctx.lineWidth = 2.2;
+            ctx.stroke();
+            drawTag(lx, ey + 13, 'Откат к EMA по тренду ✓', 'rgba(21, 128, 61, 0.94)');
+            return;
+        }
+
+        // 1d. Chop / Doji saw
+        if (sc.tag === 'chop') {
+            const x1 = toX(lastPreIdx - 4) - stepX * 0.35;
+            const x2 = toX(lastPreIdx) + stepX * 0.35;
+            let topP = -Infinity, botP = Infinity;
+            for (let i = lastPreIdx - 4; i <= lastPreIdx; i++) {
+                topP = Math.max(topP, candles[i][1]);
+                botP = Math.min(botP, candles[i][2]);
+            }
+            const ry = toY(topP) - 5;
+            const rh = Math.max(18, toY(botP) - toY(topP) + 10);
+            ctx.save();
+            ctx.setLineDash([4, 3]);
+            drawRoundedRect(ctx, x1, ry, x2 - x1, rh, 6);
+            ctx.strokeStyle = 'rgba(245, 158, 11, 0.9)';
+            ctx.lineWidth = 1.6;
+            ctx.stroke();
+            ctx.restore();
+            drawTag((x1 + x2) / 2, ry - 21, 'Флэт-пила · доджи (рандом 50/50)', 'rgba(180, 83, 9, 0.94)');
+            return;
+        }
+
+        // 1e. Abnormal news spike
+        if (sc.tag === 'spike') {
+            const lx = toX(lastPreIdx);
+            const last = candles[lastPreIdx];
+            const ry = toY(last[1]) - 5;
+            const rh = Math.max(24, toY(last[2]) - toY(last[1]) + 10);
+            ctx.save();
+            ctx.setLineDash([4, 3]);
+            drawRoundedRect(ctx, lx - stepX * 0.45, ry, stepX * 0.9, rh, 6);
+            ctx.strokeStyle = '#ff6b5b';
+            ctx.lineWidth = 2;
+            ctx.stroke();
+            ctx.restore();
+            drawTag(lx, ry - 22, 'Аномальный спайк · пауза!', 'rgba(185, 28, 28, 0.94)');
+            return;
+        }
+
         // 2. Runaway train (no brake wick + stretched from EMA)
         if (sc.tag === 'train') {
             const x1 = toX(lastPreIdx - 3) - stepX * 0.35;
@@ -1050,47 +1131,62 @@ function bindTfSelector(id, getEngine, onChange) {
 // ==================== STRUCTURED LESSON CONTENT ====================
 const LESSON_META = {
     walls: {
-        title: 'Уровни: потолок и пол',
-        subtitle: 'Как за 1 секунду увидеть стену на графике и не зайти против сильного отбоя.',
+        title: 'Уровни: потолок, пол и ложный пробой',
+        subtitle: 'Учимся отличать чистый вход от удара лбом в стену и самой частой ловушки новичков — ложного пробоя (Fakeout).',
         badge: '5 реальных кейсов',
         audio: '/audio/trainer/walls.mp3',
         audioLabel: 'Голосовой разбор · Уровни',
         demoId: 'w1',
         demoChoice: 'BUY',
         rules: [
-            { kind: 'stop', tag: 'Пропуск · Потолок', title: 'Цена упёрлась в верхнюю стену', text: 'Если цена уже 2–3 раза отскакивала вниз от одного уровня, а сигнал зовёт ВВЕРХ прямо под этой линией — пропускай.' },
-            { kind: 'stop', tag: 'Пропуск · Пол', title: 'Цена лежит на нижней поддержке', text: 'Если минимум уже несколько раз удерживал падение, не открывай ВНИЗ вплотную к этому полу.' },
-            { kind: 'go', tag: 'Рабочий вход', title: 'Свободный ход внутри канала', text: 'Цена идёт в середине канала, до противоположной границы Боллинджера есть запас пространства — можно брать.' },
+            { kind: 'stop', tag: 'Пропуск · Стена', title: 'Потолок сверху / пол снизу', text: 'Если цена уже 2–3 раза отскакивала от уровня, а сигнал зовёт прямо в эту стену — пропускай.' },
+            { kind: 'stop', tag: 'Ловушка · Fakeout', title: 'Ложный пробой без закрепления', text: 'Свеча чуть высунулась за потолок, заманила в покупку и резко слилась обратно в канал — не входи на первом проколе.' },
+            { kind: 'go', tag: 'Рабочий вход', title: 'Свободный ход внутри канала', text: 'Цена в середине канала, до противоположной границы Боллинджера есть запас пространства — забираем.' },
         ],
         caption: 'Живой пример: вход ВВЕРХ вплотную к потолку — цена отбивается от уровня и уходит вниз',
     },
     train: {
-        title: 'Импульс: «паровоз» и резинка EMA',
-        subtitle: 'Отличаем здоровое начало движения от перегретого импульса без торможения.',
+        title: 'Импульс: паровоз, тень и откат к EMA',
+        subtitle: 'Различаем опасный безоткатный паровоз (−2.3% EV на S5 +2с) и эталонный откат к EMA по тренду.',
         badge: '5 реальных кейсов',
         audio: '/audio/trainer/train.mp3',
         audioLabel: 'Голосовой разбор · Импульс',
         demoId: 't1',
         demoChoice: 'PUT',
         rules: [
-            { kind: 'go', tag: 'По движению', title: '2–3-я свеча внутри канала', text: 'Цена рядом с бирюзовой EMA 9 и внутри Боллинджера — импульс свежий, вход по ходу надёжен.' },
-            { kind: 'warn', tag: 'Зона пропуска', title: '4–6 свечей без теней за каналом', text: 'Против безоткатного поезда вставать рано, а догонять на пятой свече поздно — резинка от EMA натянута.' },
-            { kind: 'go', tag: 'Разворот', title: 'Длинная тень торможения', text: 'Появился выраженный фитиль у границы Боллинджера — импульс выдохся, разворотный сигнал работает чисто.' },
+            { kind: 'go', tag: 'Эталонный вход', title: 'Здоровый откат к EMA 9 по тренду', text: 'Тренд идёт вверх, цена спокойно коснулась бирюзовой EMA и пошла дальше — «резинка» разряжена, вход чистый.' },
+            { kind: 'stop', tag: 'Зона пропуска', title: 'Паровоз без теней за Боллинджером', text: 'По нашей реальной базе на S5 клик +2с против паровоза даёт −2.3% EV (против +2.8% на обычном рынке). Пропускаем.' },
+            { kind: 'go', tag: 'Разворот', title: 'Длинная тень торможения', text: 'Появился выраженный фитиль у края Боллинджера — импульс выдохся, разворотный сигнал работает надёжно.' },
         ],
         caption: 'Живой пример: плотная серия свечей без верхних теней легко переезжает ранний разворот',
     },
+    noise: {
+        title: 'Фильтр рынка: пила, доджи и спайк',
+        subtitle: '50% всех лишних минусов случаются не из-за плохих сигналов, а из-за торговли в «мёртвом» или штормовом рынке.',
+        badge: '5 реальных кейсов',
+        audio: '/audio/trainer/noise.mp3',
+        audioLabel: 'Голосовой разбор · Фильтр шума',
+        demoId: 'n1',
+        demoChoice: 'BUY',
+        rules: [
+            { kind: 'stop', tag: 'Пропуск · Пила', title: 'Флэт-пила и доджи вокруг EMA', text: 'Мелкие тела, тени в обе стороны, зелёные и красные свечи чередуются — здесь монетка 50/50. Ждём выход.' },
+            { kind: 'stop', tag: 'Пропуск · Шторм', title: 'Аномальный спайк (свеча в 3–4 раза больше)', text: 'Вышла новость или вброс ликвидности — следующие 2–3 свечи цена дико штормит в обе стороны. Делаем паузу.' },
+            { kind: 'go', tag: 'Рабочий рынок', title: 'Ровные свечи нормального размера', text: 'Спокойная волатильность, понятная волна, нет хаотичной пилы — именно в таком рынке модель даёт максимальный плюс.' },
+        ],
+        caption: 'Живой пример: узкая пила из доджи вокруг EMA — движение хаотичное, вход здесь превращается в лотерею',
+    },
     timing: {
-        title: 'Тайминг: микро-откат против позднего входа',
-        subtitle: 'Почему 2 секунды переключения между ботом и терминалом решают исход сделки.',
+        title: 'Тайминг: микро-откат против позднего входа (+2с)',
+        subtitle: 'По нашей живой статистике на клике +2с: S15 держит +6.8% EV, S10 держит +2.3% EV, а S5 требует снайперской точности.',
         badge: '5 реальных кейсов',
         audio: '/audio/trainer/timing.mp3',
         audioLabel: 'Голосовой разбор · Тайминг',
         demoId: 'm1',
         demoChoice: 'BUY',
         rules: [
-            { kind: 'stop', tag: 'Поздний вход', title: 'Цена уже выстрелила в сторону сигнала', text: 'Жёлтая линия +2с заметно хуже цены бота — после резкого рывка часто идёт передышка назад. Пропускаем.' },
-            { kind: 'go', tag: 'Снайперский вход', title: 'Микро-откат против сигнала', text: 'Синяя линия +2с лучше цены бота — ты входишь с дополнительным запасом прочности.' },
-            { kind: 'warn', tag: 'Темп таймфрейма', title: 'Выбирай комфортный ТФ', text: 'На S5 каждая секунда критична; на S10 и S15 у тебя заметно больше времени спокойно оценить точку входа.' },
+            { kind: 'stop', tag: 'Поздний вход', title: 'Цена уже выстрелила в сторону сигнала', text: 'Жёлтая линия +2с хуже цены бота — после резкого рывка идёт передышка назад. Бот выиграет, а поздний клик проиграет.' },
+            { kind: 'go', tag: 'Снайперский вход', title: 'Микро-откат против сигнала', text: 'Синяя линия +2с лучше цены бота — ты входишь с дополнительным запасом прочности и выше винрейтом.' },
+            { kind: 'warn', tag: 'Выбор темпа', title: 'S15 и S10 прощают задержку', text: 'Если на S5 цена часто успевает убежать за 2 секунды — переключайся на S10 или S15: там эдж сохраняется гораздо лучше.' },
         ],
         caption: 'Живой пример: вход бота закрывается в плюс, а поздний клик на макушке выбивает на откате',
     },
@@ -1110,10 +1206,9 @@ function renderApp() {
 
     if (state.module === 'setup') {
         renderSetupModule();
-    } else if (state.module === 'free') {
-        startFreeRound();
     } else if (state.module === 'exam') {
-        if (state.view === 'lesson') renderExamIntro();
+        if (state.arenaMode === 'free' && state.view === 'practice') renderPracticeView();
+        else if (state.view === 'lesson') renderExamIntro();
         else if (state.view === 'practice') renderPracticeView();
         else renderSummaryView();
     } else {
@@ -1205,11 +1300,137 @@ function renderSetupModule() {
             </div>
         </section>
 
+        <section class="card">
+            <div class="card-head">
+                <div>
+                    <h2>Интерактивный калькулятор риска: Флэт vs Догон</h2>
+                    <p class="card-sub">Покрути ползунки и посмотри реальную математику: почему выплата решает безубыток, а догон сжигает депозит на первой же серии из 5 минусов.</p>
+                </div>
+                <span class="badge badge-green">Реальная математика</span>
+            </div>
+
+            <div class="calc-grid">
+                <div class="calc-controls">
+                    <div class="slider-row">
+                        <label><span>Твой депозит</span><strong id="calcDepLbl">$100</strong></label>
+                        <input type="range" id="calcDep" min="20" max="2000" step="10" value="100">
+                    </div>
+                    <div class="slider-row">
+                        <label><span>Ставка (% от банка)</span><strong id="calcPctLbl">2.0%</strong></label>
+                        <input type="range" id="calcPct" min="1" max="5" step="0.5" value="2">
+                    </div>
+                    <div class="slider-row">
+                        <label><span>Выплата пары (Payout)</span><strong id="calcPayLbl">84%</strong></label>
+                        <input type="range" id="calcPay" min="65" max="92" step="1" value="84">
+                    </div>
+                </div>
+
+                <div>
+                    <div class="calc-metrics">
+                        <div class="calc-stat">
+                            <div class="lbl">1 ставка</div>
+                            <div class="val" id="calcStakeVal">$2.00</div>
+                        </div>
+                        <div class="calc-stat">
+                            <div class="lbl">Безубыток (WR)</div>
+                            <div class="val" id="calcBeVal" style="color:var(--cyan)">54.3%</div>
+                        </div>
+                        <div class="calc-stat">
+                            <div class="lbl">Плюс за сделку</div>
+                            <div class="val" id="calcWinVal" style="color:var(--green)">+$1.68</div>
+                        </div>
+                    </div>
+
+                    <div class="compare-bars">
+                        <div>
+                            <div class="cbar-head">
+                                <span><strong>Флэт</strong> после 5 минусов подряд</span>
+                                <strong id="calcFlatRes" style="color:var(--green)">Остаток $90.00 (−10%)</strong>
+                            </div>
+                            <div class="cbar-track"><div class="cbar-fill" id="calcFlatBar" style="width:90%;background:var(--green)"></div></div>
+                        </div>
+                        <div>
+                            <div class="cbar-head">
+                                <span><strong>Догон (x2.2)</strong> после 5 минусов подряд</span>
+                                <strong id="calcMartRes" style="color:var(--red)">Остаток $14.30 (−86%)</strong>
+                            </div>
+                            <div class="cbar-track"><div class="cbar-fill" id="calcMartBar" style="width:14%;background:var(--red)"></div></div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <section class="card">
+            <div class="card-head">
+                <div>
+                    <h2>7 главных ошибок, на которых сливают депозит</h2>
+                    <p class="card-sub">Не книжная теория, а реальные причины потерь по нашей статистике торговли.</p>
+                </div>
+                <span class="badge badge-amber">Знать наизусть</span>
+            </div>
+
+            <div class="mistakes-grid">
+                <div class="mistake-card"><div class="mistake-num">01</div><div><h4>Догон (мартингейл)</h4><p>Серия из 5 минусов подряд бывает даже при винрейте 60%. На флэте ты теряешь 10%, на догоне — почти весь банк.</p></div></div>
+                <div class="mistake-card"><div class="mistake-num">02</div><div><h4>Тильт и «отыгрыш»</h4><p>После 2–3 минусов хочется срочно отбиться, ставки идут подряд без анализа. Правило 3 минусов → пауза 30 мин спасает счёт.</p></div></div>
+                <div class="mistake-card"><div class="mistake-num">03</div><div><h4>Торговля в флэт-пиле (доджи)</h4><p>Когда скучно ждать, рука тянется кликнуть в узком боковике с мелкими свечами. Там нет преимущества — чистая монетка.</p></div></div>
+                <div class="mistake-card"><div class="mistake-num">04</div><div><h4>Вход в стену и ложный пробой</h4><p>Покупка прямо под потолком или на первом проколе уровня без закрепления — любимая ловушка рынка.</p></div></div>
+                <div class="mistake-card"><div class="mistake-num">05</div><div><h4>Против паровоза на S5 (+2с)</h4><p>По нашей живой базе вход против 3+ свечей без теней на S5 при клике +2с даёт <strong>−2.3% EV</strong> (против +2.8% на обычном S5).</p></div></div>
+                <div class="mistake-card"><div class="mistake-num">06</div><div><h4>Догон улетевшей свечи (+2с)</h4><p>Задержка свайпа + рывок цены = покупка на самой макушке перед естественной передышкой назад.</p></div></div>
+                <div class="mistake-card"><div class="mistake-num">07</div><div><h4>Игнор низкой выплаты</h4><p>При выплате 70% нужно выигрывать 58.8% сделок только ради нуля. Выбирай пары с выплатой от 80–92%.</p></div></div>
+            </div>
+        </section>
+
         <section class="card" id="quizCard"></section>
     `;
 
     bindVoicePlayer('vpSetup', '/audio/trainer/setup.mp3');
+    bindRiskCalculator();
     renderSetupQuiz();
+}
+
+function bindRiskCalculator() {
+    const depEl = document.getElementById('calcDep');
+    const pctEl = document.getElementById('calcPct');
+    const payEl = document.getElementById('calcPay');
+    if (!depEl || !pctEl || !payEl) return;
+
+    const recalc = () => {
+        const dep = Number(depEl.value);
+        const pct = Number(pctEl.value);
+        const pay = Number(payEl.value);
+        const stake = dep * (pct / 100);
+        const be = (100 / (100 + pay)) * 100;
+        const winAmt = stake * (pay / 100);
+
+        // 5 consecutive losses: flat vs x2.2 martingale
+        const flatLoss = stake * 5;
+        const flatRem = Math.max(0, dep - flatLoss);
+        let martLoss = 0, curStake = stake;
+        for (let i = 0; i < 5; i++) { martLoss += curStake; curStake *= 2.2; }
+        const martRem = Math.max(0, dep - martLoss);
+
+        document.getElementById('calcDepLbl').textContent = `$${dep}`;
+        document.getElementById('calcPctLbl').textContent = `${pct.toFixed(1)}%`;
+        document.getElementById('calcPayLbl').textContent = `${pay}%`;
+        document.getElementById('calcStakeVal').textContent = `$${stake.toFixed(2)}`;
+        const beEl = document.getElementById('calcBeVal');
+        beEl.textContent = `${be.toFixed(1)}%`;
+        beEl.style.color = pay < 78 ? 'var(--red)' : (pay < 82 ? 'var(--amber)' : 'var(--cyan)');
+        document.getElementById('calcWinVal').textContent = `+$${winAmt.toFixed(2)}`;
+
+        const flatPctRem = (flatRem / dep) * 100;
+        const martPctRem = (martRem / dep) * 100;
+        document.getElementById('calcFlatRes').textContent = `Остаток $${flatRem.toFixed(0)} (−${Math.round(100 - flatPctRem)}%)`;
+        document.getElementById('calcFlatBar').style.width = `${Math.max(2, flatPctRem)}%`;
+        document.getElementById('calcMartRes').textContent = martRem <= 0
+            ? `СЛИВ ДЕПОЗИТА (−100%)`
+            : `Остаток $${martRem.toFixed(0)} (−${Math.round(100 - martPctRem)}%)`;
+        document.getElementById('calcMartBar').style.width = `${Math.max(2, martPctRem)}%`;
+    };
+
+    [depEl, pctEl, payEl].forEach(el => el.addEventListener('input', recalc));
+    recalc();
 }
 
 function renderSetupQuiz() {
@@ -1343,32 +1564,64 @@ function renderLessonView(mod) {
     };
 }
 
+function renderSkillMapMarkup() {
+    const defs = [
+        { k: 'levels', name: 'Уровни и ложный пробой', mod: 'walls' },
+        { k: 'impulse', name: 'Паровоз и откат к EMA', mod: 'train' },
+        { k: 'noise', name: 'Фильтр пилы и спайков', mod: 'noise' },
+        { k: 'timing', name: 'Тайминг и микро-откат +2с', mod: 'timing' },
+        { k: 'discipline', name: 'Общая дисциплина', mod: 'exam' },
+    ];
+    return `
+        <div class="skill-list">
+            ${defs.map(d => {
+                const s = state.skills[d.k] || { ok: 0, tot: 0 };
+                const pct = s.tot > 0 ? Math.round((s.ok / s.tot) * 100) : null;
+                const col = pct === null ? 'var(--muted)' : (pct >= 75 ? 'var(--green)' : (pct >= 55 ? 'var(--amber)' : 'var(--red)'));
+                return `
+                    <div class="skill-row">
+                        <div class="skill-meta">
+                            <span>${d.name}</span>
+                            <strong style="color:${col}">${pct === null ? 'нет данных' : `${pct}% (${s.ok}/${s.tot})`}</strong>
+                        </div>
+                        <div class="cp-track"><div class="cp-fill" style="width:${pct ?? 0}%;background:${col}"></div></div>
+                    </div>
+                `;
+            }).join('')}
+        </div>
+    `;
+}
+
 function renderExamIntro() {
     const root = document.getElementById('appRoot');
     root.innerHTML = `
         <section class="card">
             <div class="card-head">
                 <div>
-                    <h2>Финальный экзамен · Живая сессия ($100)</h2>
-                    <p class="card-sub">Проверь выдержку и скорость оценки на 12 реальных рыночных ситуациях подряд.</p>
+                    <h2>Арена трейдера · Экзамен и Свободный режим</h2>
+                    <p class="card-sub">Все 8 реальных сценариев рынка вперемешку: уровни, ложный пробой, паровоз, откат к EMA, флэт-пила, спайк и тайминг +2с.</p>
                 </div>
-                <span class="badge badge-amber">12 сделок · $2 ставка</span>
+                <span class="badge badge-amber">35 реальных графиков</span>
             </div>
 
-            ${voicePlayerMarkup('vpExam', 'Голосовой разбор · Экзамен')}
+            <div class="arena-switch" role="tablist">
+                <button type="button" class="arena-tab ${state.arenaMode === 'exam' ? 'active' : ''}" id="tabArenaExam">Экзамен $100 (15 сделок)</button>
+                <button type="button" class="arena-tab ${state.arenaMode === 'free' ? 'active' : ''}" id="tabArenaFree">∞ Свободная тренировка</button>
+            </div>
 
+            ${state.arenaMode === 'exam' ? `
             <div class="setup-grid">
                 <div class="info-box">
                     <div class="info-head">
                         <div class="icon-box icon-amber">
                             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
                         </div>
-                        <h3>Условия сессии</h3>
+                        <h3>Условия экзамена</h3>
                     </div>
                     <ul class="clean-list">
                         <li>Виртуальный баланс: <strong>$100.00</strong>, фиксированная ставка <strong>$2.00</strong> (2%).</li>
-                        <li><strong>12 реальных ситуаций</strong> вперемешку: чистые сигналы, уровни, импульсы и поздние входы.</li>
-                        <li>Таймфрейм свечи можно переключить прямо в терминале (<span class="code-chip">S5 / S10 / S15 / S30</span>).</li>
+                        <li><strong>15 реальных ситуаций</strong> по всем 8 рыночным сценариям без подсказок.</li>
+                        <li>Таймфрейм (<span class="code-chip">S5–M1</span>) и темп (<span class="code-chip">1x / 3x</span>) переключаются прямо в терминале.</li>
                     </ul>
                 </div>
                 <div class="info-box">
@@ -1376,25 +1629,37 @@ function renderExamIntro() {
                         <div class="icon-box icon-green">
                             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>
                         </div>
-                        <h3>Что попадёт в отчёт</h3>
+                        <h3>Твоя карта навыков</h3>
                     </div>
-                    <ul class="clean-list">
-                        <li>Итоговый <strong>PnL</strong> и процент верных решений (входы + грамотные пропуски).</li>
-                        <li>Сумма, которую ты <strong>сохранил за счёт пропусков</strong>.</li>
-                        <li>Персональная <strong>диагностика слабой зоны</strong> для повторной отработки.</li>
-                    </ul>
+                    ${renderSkillMapMarkup()}
                 </div>
             </div>
             <button type="button" class="act-btn btn-primary" id="btnStartExam">
-                Начать экзамен ($100 банк) →
+                Начать экзамен ($100 банк · 15 сделок) →
             </button>
+            ` : `
+            <div class="info-box">
+                <div class="info-head">
+                    <div class="icon-box icon-cyan">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+                    </div>
+                    <h3>Бесконечный тренажёр без таймера</h3>
+                </div>
+                <p class="info-desc">Случайный поток из всех 35 реальных графиков с живым счётчиком точности, серии и спасённых денег — идеально для разминки на 5 минут перед реальной торговлей.</p>
+                ${renderSkillMapMarkup()}
+            </div>
+            <button type="button" class="act-btn btn-primary" id="btnStartFree">
+                Запустить свободную тренировку →
+            </button>
+            `}
         </section>
     `;
-    bindVoicePlayer('vpExam', '/audio/trainer/exam.mp3');
-    document.getElementById('btnStartExam').onclick = () => {
-        sfxClick();
-        startPractice('exam');
-    };
+    document.getElementById('tabArenaExam').onclick = () => { sfxClick(); state.arenaMode = 'exam'; renderExamIntro(); };
+    document.getElementById('tabArenaFree').onclick = () => { sfxClick(); state.arenaMode = 'free'; renderExamIntro(); };
+    const bExam = document.getElementById('btnStartExam');
+    if (bExam) bExam.onclick = () => { sfxClick(); state.arenaMode = 'exam'; startPractice('exam'); };
+    const bFree = document.getElementById('btnStartFree');
+    if (bFree) bFree.onclick = () => { sfxClick(); state.arenaMode = 'free'; startFreeRound(); };
 }
 
 // ==================== INTERACTIVE PRACTICE ARENA ====================
@@ -1435,8 +1700,8 @@ function renderPracticeView() {
 
     state.answered = false;
     state.hintUsed = false;
-    const isExam = state.module === 'exam';
-    const isFree = state.module === 'free';
+    const isExam = state.module === 'exam' && state.arenaMode === 'exam';
+    const isFree = state.module === 'exam' && state.arenaMode === 'free';
     const canHint = !isExam && !isFree;
     const freeWr = state.freeTotal > 0 ? Math.round((state.freeCorrect / state.freeTotal) * 100) : 0;
 
@@ -1638,6 +1903,8 @@ function finalizeCase(sc, choice, timedOut) {
         state.savedBySkip += state.stake;
     }
 
+    recordSkill(sc.skill, isDecisionRight);
+
     if (isDecisionRight) {
         state.correctCount++;
         if (choice === 'SKIP') sfxSkipOk(); else sfxWin();
@@ -1646,7 +1913,7 @@ function finalizeCase(sc, choice, timedOut) {
         state.mistakesByTag[sc.tag] = (state.mistakesByTag[sc.tag] || 0) + 1;
     }
 
-    if (state.module === 'free') {
+    if (state.module === 'exam' && state.arenaMode === 'free') {
         state.freeTotal++;
         if (isDecisionRight) {
             state.freeCorrect++;
@@ -1710,12 +1977,16 @@ function renderSummaryView() {
 
     const tagNames = {
         wall: 'Вход в потолок или пол',
-        train: 'Вход против безоткатного импульса',
+        fakeout: 'Ложный пробой (Fakeout)',
+        train: 'Вход против паровоза без теней',
+        ema_pullback: 'Пропуск здорового отката к EMA',
+        chop: 'Торговля в флэт-пиле (доджи)',
+        spike: 'Вход сразу после аномального спайка',
         chase: 'Поздний вход после рывка +2с',
         good: 'Пропуск чистых рабочих сигналов',
     };
     const topMistake = Object.entries(state.mistakesByTag).sort((a, b) => b[1] - a[1])[0];
-    const nextModMap = { walls: 'train', train: 'timing', timing: 'exam', exam: 'exam' };
+    const nextModMap = { walls: 'train', train: 'noise', noise: 'timing', timing: 'exam', exam: 'exam' };
     const nextMod = nextModMap[state.module] || 'exam';
 
     const pnl = state.balance - 100.0;
@@ -1759,11 +2030,12 @@ function renderSummaryView() {
                     </div>
                     <h3>Диагностика</h3>
                 </div>
-                <p style="font-size:13.5px;color:var(--text-2)">
+                <p style="font-size:13.5px;color:var(--text-2);margin-bottom:10px">
                     ${topMistake
                         ? `Чаще всего ошибка встречалась здесь: <strong style="color:var(--text)">${tagNames[topMistake[0]] || topMistake[0]}</strong> (${topMistake[1]} раз). Пройди этот блок ещё раз, чтобы закрепить навык.`
                         : 'Ноль ошибок. Ты забрал все сильные входы и спокойно пропустил каждую ловушку.'}
                 </p>
+                ${renderSkillMapMarkup()}
             </div>
 
             <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
@@ -1778,7 +2050,12 @@ function renderSummaryView() {
     document.getElementById('btnRetry').onclick = () => { sfxClick(); startPractice(state.module); };
     document.getElementById('btnNextMod').onclick = () => {
         sfxClick();
-        switchModule(state.module === 'exam' ? 'free' : nextMod);
+        if (state.module === 'exam') {
+            state.arenaMode = 'free';
+            startFreeRound();
+        } else {
+            switchModule(nextMod);
+        }
     };
 }
 
@@ -1807,28 +2084,29 @@ btnSfx.onclick = () => {
 };
 
 // ==================== CHEAT SHEET DRAWER & 1-CLICK COPY ====================
-const CHEAT_SHEET_TEXT = `📋 ШПАРГАЛКА ТРЕЙДЕРА — VALUTABOT + POCKET OPTION
+const CHEAT_SHEET_TEXT = `📋 ШПАРГАЛКА ТРЕЙДЕРА — VALUTABOT + POCKET OPTION (ВСЕ 8 СЦЕНАРИЕВ)
 
 1) ИНДИКАТОРЫ В POCKET OPTION:
 • Bollinger Bands: 20 / 2 (границы канала и «паровоз»)
 • Moving Average: EMA 9 (линия средней цены / «резинка»)
-• Опционально: RSI 14 (перегрев >70 / <30), ADX 14 (<25 спокойный рынок)
+• Опционально: RSI 14 (>70 / <30), ADX 14 (<25 спокойный рынок)
 
-2) ТРИ СТОП-СИГНАЛА (ПРОПУСКАЕМ):
-⛔ Вход в стену — цена 2–3 раза билась в потолок (для ВВЕРХ) или в пол (для ВНИЗ) и отскакивала.
-⛔ Паровоз без теней — 4–6 длинных свечей подряд у границы Боллинджера далеко от EMA без фитиля торможения.
-⛔ Поздний рывок (+2с) — пока переключался в терминал, цена уже резко выстрелила в сторону сигнала.
+2) ПЯТЬ СТОП-СЦЕНАРИЕВ (ПРОПУСКАЕМ):
+⛔ Удар в стену — цена 2–3 раза билась в потолок (для ВВЕРХ) или в пол (для ВНИЗ).
+⛔ Ложный пробой (Fakeout) — свеча только высунулась за потолок без закрепления.
+⛔ Паровоз без теней — 3–5 свечей у края BB далеко от EMA (по базе на S5 +2с: −2.3% EV).
+⛔ Флэт-пила (доджи) — мелкие свечи с тенями в обе стороны вокруг EMA (рандом 50/50).
+⛔ Аномальный спайк / Поздний рывок (+2с) — гигантская новостная свеча или цена уже улетела.
 
-3) ТРИ ЗЕЛЁНЫХ СИГНАЛА (ХОРОШИЙ ВХОД):
-✅ Свободная дорога — цена в середине канала, до границы Боллинджера есть запас.
-✅ Тень торможения — длинный фитиль у границы канала после импульса.
-✅ Микро-откат (+2с) — цена чуть дёрнулась против сигнала, вход выгоднее цены бота.
+3) ТРИ ЗЕЛЁНЫХ СЦЕНАРИЯ (ЛУЧШИЕ ВХОДЫ):
+✅ Здоровый откат к EMA 9 по тренду — «резинка» разряжена, движение продолжается.
+✅ Тень торможения у края BB — длинный фитиль после импульса (чистый разворот).
+✅ Свободная дорога / Микро-откат (+2с) — середина канала или вход лучше цены бота.
 
-4) ЧЕКЛИСТ И РИСК-МЕНЕДЖМЕНТ:
-• Зелёный светофор (0:00) + таймфрейм в терминале = таймфрейм в боте.
-• Ставка всегда флэт 1%–3% от депозита, БЕЗ догона (мартингейла).
-• 3 минуса подряд → закрыл терминал минимум на 30 минут.
-• Пауза ±5 минут вокруг важных новостей по USD / EUR.`;
+4) МАТЕМАТИКА И РИСК-МЕНЕДЖМЕНТ:
+• Точка безубыточности: 92% → 52.1% | 84% → 54.3% | 70% → 58.8%.
+• Клик +2с (данные бота): S15 (+6.8% EV) и S10 (+2.3% EV) прощают задержку лучше S5.
+• Ставка флэт 1%–3%, БЕЗ догона. 3 минуса подряд → пауза 30 минут.`;
 
 const cheatBackdrop = document.getElementById('cheatBackdrop');
 const btnCheatSheet = document.getElementById('btnCheatSheet');

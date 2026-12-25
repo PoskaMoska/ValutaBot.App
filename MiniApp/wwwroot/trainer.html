@@ -7,7 +7,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="/css/trainer.css?v=20261225_v8">
+    <link rel="stylesheet" href="/css/trainer.css?v=20261225_v9">
 </head>
 <body>
     <div class="app-shell">
@@ -21,7 +21,7 @@
                 </div>
                 <div class="brand-text">
                     <h1>ValutaBot Academy</h1>
-                    <p>Интерактивный тренажёр на реальных котировках</p>
+                    <p>Тренажёр всех рыночных сценариев на реальных котировках</p>
                 </div>
             </div>
 
@@ -29,7 +29,7 @@
                 <div class="course-progress" title="Прогресс прохождения Академии">
                     <div class="cp-meta">
                         <span>Прогресс</span>
-                        <strong id="courseProgressText">0 / 5</strong>
+                        <strong id="courseProgressText">0 / 6</strong>
                     </div>
                     <div class="cp-track"><div class="cp-fill" id="courseProgressFill"></div></div>
                 </div>
@@ -54,27 +54,27 @@
         <nav class="module-nav" id="moduleNav" aria-label="Модули тренажёра">
             <button type="button" class="mod-tab active" data-mod="setup">
                 <div class="mod-num"><span>01 · Старт</span><span class="mod-done" id="done-setup"></span></div>
-                <div class="mod-title">Настройка и бот</div>
+                <div class="mod-title">База, риск и ошибки</div>
             </button>
             <button type="button" class="mod-tab" data-mod="walls">
                 <div class="mod-num"><span>02 · Уровни</span><span class="mod-done" id="done-walls"></span></div>
-                <div class="mod-title">Потолок и пол</div>
+                <div class="mod-title">Стены и фейкаут</div>
             </button>
             <button type="button" class="mod-tab" data-mod="train">
                 <div class="mod-num"><span>03 · Импульс</span><span class="mod-done" id="done-train"></span></div>
-                <div class="mod-title">Паровоз и EMA</div>
+                <div class="mod-title">Паровоз и откат EMA</div>
+            </button>
+            <button type="button" class="mod-tab" data-mod="noise">
+                <div class="mod-num"><span>04 · Фильтр</span><span class="mod-done" id="done-noise"></span></div>
+                <div class="mod-title">Пила, доджи и спайк</div>
             </button>
             <button type="button" class="mod-tab" data-mod="timing">
-                <div class="mod-num"><span>04 · Тайминг</span><span class="mod-done" id="done-timing"></span></div>
+                <div class="mod-num"><span>05 · Тайминг</span><span class="mod-done" id="done-timing"></span></div>
                 <div class="mod-title">Микро-откат +2с</div>
             </button>
             <button type="button" class="mod-tab" data-mod="exam">
-                <div class="mod-num"><span>05 · Финал</span><span class="mod-done" id="done-exam"></span></div>
-                <div class="mod-title">Экзамен $100</div>
-            </button>
-            <button type="button" class="mod-tab" data-mod="free">
-                <div class="mod-num"><span>∞ · Тренировка</span><span class="mod-done" id="done-free"></span></div>
-                <div class="mod-title">Свободный режим</div>
+                <div class="mod-num"><span>06 · Арена</span><span class="mod-done" id="done-exam"></span></div>
+                <div class="mod-title">Экзамен и тренажёр</div>
             </button>
         </nav>
 
@@ -87,7 +87,7 @@
             <div class="drawer-head">
                 <div>
                     <h2 id="cheatTitle">Шпаргалка трейдера ValutaBot</h2>
-                    <p>Сохрани в «Избранное» в Telegram или заметки — всё главное на одном экране</p>
+                    <p>Все 8 сценариев рынка + реальная математика ставок на одном экране</p>
                 </div>
                 <button type="button" class="icon-close" id="btnCloseCheat" aria-label="Закрыть шпаргалку">✕</button>
             </div>
@@ -111,47 +111,48 @@
                 </div>
 
                 <div class="cheat-block stop-block">
-                    <h3>2. Три СТОП-сигнала (лучше пропустить)</h3>
+                    <h3>2. Пять СТОП-сценариев (лучше пропустить)</h3>
                     <ul class="clean-list">
-                        <li><strong>Вход в стену:</strong> цена уже 2–3 раза билась в потолок (для ВВЕРХ) или в пол (для ВНИЗ) и отскакивала.</li>
-                        <li><strong>Паровоз без теней:</strong> 4–6 длинных свечей подряд ползут по границе Боллинджера далеко от EMA без фитиля торможения.</li>
-                        <li><strong>Поздний рывок (+2с):</strong> пока ты переключался в терминал, цена уже резко выстрелила в сторону сигнала.</li>
+                        <li><strong>Удар в стену:</strong> цена 2–3 раза билась в потолок (для ВВЕРХ) или в пол (для ВНИЗ).</li>
+                        <li><strong>Ложный пробой (Fakeout):</strong> свеча только высунулась за потолок без закрепления — частый возврат обратно.</li>
+                        <li><strong>Паровоз без теней:</strong> 3–5 свечей по границе BB далеко от EMA (по базе на S5 +2с даёт <strong>−2.3% EV</strong>).</li>
+                        <li><strong>Флэт-пила (доджи):</strong> мелкие свечи с тенями в обе стороны вокруг EMA — рандом 50/50.</li>
+                        <li><strong>Аномальный спайк / Поздний рывок (+2с):</strong> гигантская новостная свеча или цена уже улетела до клика.</li>
                     </ul>
                 </div>
 
                 <div class="cheat-block go-block">
-                    <h3>3. Три ЗЕЛЁНЫХ сигнала (хороший вход)</h3>
+                    <h3>3. Три ЗЕЛЁНЫХ сценария (лучшие входы)</h3>
                     <ul class="clean-list">
-                        <li><strong>Свободная дорога:</strong> цена в середине канала, до противоположной границы Боллинджера есть запас.</li>
-                        <li><strong>Тень торможения:</strong> после импульса у границы канала появился длинный фитиль — разворот надёжен.</li>
-                        <li><strong>Микро-откат (+2с):</strong> цена перед кликом чуть дёрнулась против сигнала — ты входишь лучше цены бота.</li>
+                        <li><strong>Здоровый откат к EMA по тренду:</strong> цена коснулась EMA 9 и пошла дальше по движению.</li>
+                        <li><strong>Тень торможения у края BB:</strong> длинный фитиль после импульса — чистый разворот.</li>
+                        <li><strong>Свободная дорога / Микро-откат (+2с):</strong> середина канала или вход выгоднее цены бота.</li>
                     </ul>
                 </div>
 
                 <div class="cheat-block">
-                    <h3>4. Чеклист за 2 секунды и риск-менеджмент</h3>
+                    <h3>4. Математика и риск-менеджмент</h3>
                     <ul class="clean-list">
-                        <li>Светофор зелёный (<span class="code-chip">0:00</span>), таймфрейм в терминале совпадает с ботом.</li>
-                        <li>Фиксированная ставка <span class="code-chip">1% – 3%</span> от депозита, <strong>без догона (мартингейла)</strong>.</li>
-                        <li><strong>3 минуса подряд</strong> → закрыл терминал минимум на 30 минут.</li>
-                        <li>Пауза ±5 минут вокруг важных новостей по USD и EUR.</li>
+                        <li><strong>Точка безубыточности:</strong> при выплате <span class="code-chip">92% → 52.1%</span>, при <span class="code-chip">84% → 54.3%</span>, при <span class="code-chip">70% → 58.8%</span>.</li>
+                        <li><strong>Реальный клик +2с (данные бота):</strong> <span class="code-chip">S15 (+6.8% EV)</span> и <span class="code-chip">S10 (+2.3% EV)</span> прощают задержку гораздо лучше, чем S5.</li>
+                        <li>Ставка всегда флэт <span class="code-chip">1% – 3%</span>, <strong>без догона</strong>. 3 минуса подряд → пауза 30 минут.</li>
                     </ul>
                 </div>
 
                 <div class="cheat-block">
                     <h3>5. Словарь на человеческом</h3>
                     <div class="glossary-grid">
-                        <div class="gloss-item"><strong>Тело свечи</strong><span>Прямоугольник от цены открытия до цены закрытия. Большое тело = сильный импульс.</span></div>
-                        <div class="gloss-item"><strong>Тень (фитиль)</strong><span>Тонкая линия сверху или снизу. Длинная тень у границы канала = цена ударилась и затормозила.</span></div>
-                        <div class="gloss-item"><strong>Потолок / Пол</strong><span>Высота или минимум, от которого цена уже 2–3 раза отскакивала раньше.</span></div>
-                        <div class="gloss-item"><strong>Bollinger 20/2</strong><span>Коридор, внутри которого цена ходит ~95% времени. Его края — естественные границы.</span></div>
-                        <div class="gloss-item"><strong>EMA 9 («резинка»)</strong><span>Плавная линия средней цены. Если цена оторвалась слишком далеко — резинка тянет её назад.</span></div>
+                        <div class="gloss-item"><strong>Тело свечи</strong><span>Прямоугольник от открытия до закрытия. Большое тело = уверенный ход цены.</span></div>
+                        <div class="gloss-item"><strong>Тень (фитиль)</strong><span>Тонкая линия сверху или снизу. Длинный фитиль у края канала = цена затормозила.</span></div>
+                        <div class="gloss-item"><strong>Ложный пробой (Fakeout)</strong><span>Свеча пробила потолок/пол, заманила в сделку и резко вернулась обратно.</span></div>
+                        <div class="gloss-item"><strong>Флэт-пила (Доджи)</strong><span>Свечи-крестики почти без тела, рынок стоит в узком коридоре.</span></div>
+                        <div class="gloss-item"><strong>EMA 9 («резинка»)</strong><span>Линия средней цены: далеко от неё опасно догонять, а откат к ней по тренду — отличный вход.</span></div>
                     </div>
                 </div>
             </div>
         </aside>
     </div>
 
-    <script type="module" src="/js/trainer.js?v=20261225_v7"></script>
+    <script type="module" src="/js/trainer.js?v=20261225_v9"></script>
 </body>
 </html>
