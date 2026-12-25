@@ -1471,7 +1471,7 @@ function tfSelectorMarkup(id) {
                 <button type="button" class="tf-btn ${state.selectedTf === tf ? 'active' : ''}" data-tf="${tf}">${tf.toUpperCase()}</button>
             `).join('')}
             <span class="tf-sep" aria-hidden="true"></span>
-            <button type="button" class="speed-btn ${state.speedMult > 1 ? 'fast' : ''}" data-role="speed" title="Темп воспроизведения (1x реальное время / 3x ускорение)">${state.speedMult}x</button>
+            <button type="button" class="speed-btn ${state.speedMult > 1 ? 'fast' : ''}" data-role="speed" title="Темп воспроизведения (1x реальное время / 3x ускорение)">${state.speedMult > 1 ? '⚡ 3x' : 'Темп 1x'}</button>
         </div>
     `;
 }
@@ -1484,7 +1484,7 @@ function bindTfSelector(id, getEngine, onChange) {
         if (spBtn) {
             sfxClick();
             state.speedMult = state.speedMult === 1 ? 3 : 1;
-            spBtn.textContent = `${state.speedMult}x`;
+            spBtn.textContent = state.speedMult > 1 ? '⚡ 3x' : 'Темп 1x';
             spBtn.classList.toggle('fast', state.speedMult > 1);
             const eng = getEngine();
             if (eng) eng.setSpeed(state.speedMult);
@@ -2293,6 +2293,7 @@ function startPractice(mod) {
     state.mistakesByTag = {};
     state.view = 'practice';
     renderPracticeView();
+    window.scrollTo({ top: 0, behavior: 'smooth' });
 }
 
 function pickNextFreeScenario() {
@@ -2524,6 +2525,7 @@ function handleDecision(choice, timedOut = false) {
     }
 
     if (state.chartEngine) {
+        if (choice === 'SKIP') state.chartEngine.setSpeed(Math.max(state.speedMult, 3));
         state.chartEngine.options.onExpiryDone = () => {
             finalizeCase(sc, choice, timedOut);
         };
@@ -2653,7 +2655,7 @@ function renderSummaryView() {
                 <span class="badge ${pct >= 75 ? 'badge-green' : 'badge-amber'}">${state.correctCount} / ${state.totalCount} (${pct}%)</span>
             </div>
 
-            <div class="summary-grid">
+            <div class="summary-grid ${state.module === 'exam' ? '' : 'cols-2'}">
                 <div class="hud-box">
                     <div class="lbl">Точность</div>
                     <div class="val" style="color:${pct >= 75 ? 'var(--green)' : 'var(--amber)'}">${pct}%</div>
@@ -2726,6 +2728,7 @@ function switchModule(mod) {
     state.quizIdx = 0;
     state.quizScore = 0;
     renderApp();
+    window.scrollTo({ top: 0, behavior: 'smooth' });
 }
 
 // ==================== INIT ====================
