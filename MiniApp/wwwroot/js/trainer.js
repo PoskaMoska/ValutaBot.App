@@ -819,7 +819,7 @@ class PoChartEngine {
         ctx.beginPath(); ctx.arc(padL + 11, 18, 4.2, 0, Math.PI * 2); ctx.fillStyle = '#2563eb'; ctx.fill();
         ctx.beginPath(); ctx.arc(padL + 18, 18, 4.2, 0, Math.PI * 2); ctx.fillStyle = '#ef4444'; ctx.fill();
         ctx.fillStyle = '#f1f5f9';
-        ctx.font = '700 10.5px "Plus Jakarta Sans", sans-serif';
+        ctx.font = '700 10.5px "Inter", sans-serif';
         ctx.fillText(sc.pair, padL + 27, 21.5);
         ctx.fillStyle = '#94a3b8';
         ctx.font = '700 9px "JetBrains Mono", monospace';
@@ -833,7 +833,7 @@ class PoChartEngine {
         ctx.font = '600 9px "JetBrains Mono", monospace';
         ctx.fillText(`${formatClockTimeSec(nowSec)} ${tzStr}`, padL + 2, 41);
         ctx.fillStyle = 'rgba(163, 230, 53, 0.65)';
-        ctx.font = '600 9px "Plus Jakarta Sans", sans-serif';
+        ctx.font = '600 9px "Inter", sans-serif';
         ctx.fillText('Bollinger 20/2 · EMA 9', padL + 2, 53);
         ctx.restore();
 
@@ -932,7 +932,7 @@ class PoChartEngine {
             ctx.restore();
 
             const txt = isCeil ? 'ПОТОЛОК · СТЕНА' : 'ПОЛ · СТЕНА';
-            ctx.font = '700 9px "Plus Jakarta Sans", sans-serif';
+            ctx.font = '700 9px "Inter", sans-serif';
             const tw = ctx.measureText(txt).width + 12;
             const tx = W - padR - tw - 6;
             const ty = isCeil ? Math.max(padT + 2, ly - 20) : Math.min(padT + plotH - 18, ly + 5);
@@ -962,7 +962,7 @@ class PoChartEngine {
             const mm = Math.floor(remSec / 60);
             const ss = remSec % 60;
             const cdTxt = `${mm < 10 ? '0' : ''}${mm}:${ss < 10 ? '0' : ''}${ss}`;
-            ctx.font = '600 9px "Plus Jakarta Sans", sans-serif';
+            ctx.font = '600 9px "Inter", sans-serif';
             ctx.fillStyle = this.mode === 'playing' && !expiryDone ? '#fbbf24' : 'rgba(148, 163, 184, 0.72)';
             ctx.fillText('Время закрытия', expX + 12, 13);
             ctx.font = '700 9.5px "JetBrains Mono", monospace';
@@ -1028,7 +1028,7 @@ class PoChartEngine {
 
             // Place +2s badge cleanly to the right of the expiry line (never collides with $0/+$3.68 pill)
             const lbl = isBetter ? 'ВХОД +2с · ОТКАТ' : 'ВХОД +2с · ПОЗДНО';
-            ctx.font = '700 8.5px "Plus Jakarta Sans", sans-serif';
+            ctx.font = '700 8.5px "Inter", sans-serif';
             const lw = ctx.measureText(lbl).width + 10;
             const lx = Math.max(padL + 6, Math.min(W - padR - lw - 4, expX + 8));
             const lyTag = Math.max(padT + 4, Math.min(padT + plotH - 18, entryY - 19));
@@ -1230,7 +1230,7 @@ class PoChartEngine {
         }
         const curRsi = inds.rsi[endIdx - 1];
         ctx.fillStyle = 'rgba(203, 213, 225, 0.8)';
-        ctx.font = '700 9.5px "Plus Jakarta Sans", sans-serif';
+        ctx.font = '700 9.5px "Inter", sans-serif';
         ctx.fillText('RSI 14', padL + 2, rsiTop + 8);
         ctx.fillStyle = curRsi >= 70 ? '#ff6b5b' : (curRsi <= 30 ? '#4ade80' : '#a3e635');
         ctx.font = '700 9.5px "JetBrains Mono", monospace';
@@ -1262,7 +1262,7 @@ class PoChartEngine {
             }
             const curAdx = inds.adx[endIdx - 1];
             ctx.fillStyle = 'rgba(203, 213, 225, 0.8)';
-            ctx.font = '700 9.5px "Plus Jakarta Sans", sans-serif';
+            ctx.font = '700 9.5px "Inter", sans-serif';
             ctx.fillText('ADX 14', padL + 2, adxTop + 8);
             ctx.fillStyle = '#fb923c';
             ctx.font = '700 9.5px "JetBrains Mono", monospace';
@@ -1279,7 +1279,7 @@ class PoChartEngine {
         if (lastPreIdx <= startIdx + 2) return;
 
         const drawTag = (x, y, text, bg, fg = '#fff') => {
-            ctx.font = '700 9.5px "Plus Jakarta Sans", sans-serif';
+            ctx.font = '700 9.5px "Inter", sans-serif';
             const tw = ctx.measureText(text).width + 12;
             const tx = Math.max(padL + 4, Math.min(W - padR - tw - 4, x - tw / 2));
             const ty = Math.max(padT + 4, Math.min(padT + plotH - 20, y));
@@ -1761,55 +1761,55 @@ function renderSetupModule() {
                         <!-- Callout lines (Bull) -->
                         <line x1="116" y1="32" x2="152" y2="32" stroke="rgba(148,163,184,0.5)" stroke-width="1"/>
                         <circle cx="112" cy="32" r="3" fill="#4ade80"/>
-                        <text x="157" y="35" fill="#94a3b8" font-size="10.5" font-family="Plus Jakarta Sans, sans-serif" font-weight="600">Максимум (тень)</text>
+                        <text x="157" y="35" fill="#94a3b8" font-size="10.5" font-family="Inter, sans-serif" font-weight="500">Максимум (тень)</text>
 
                         <line x1="132" y1="68" x2="152" y2="68" stroke="rgba(74,222,128,0.65)" stroke-width="1"/>
-                        <text x="157" y="71" fill="#86efac" font-size="10.5" font-family="Plus Jakarta Sans, sans-serif" font-weight="700">Закрытие ▲</text>
+                        <text x="157" y="71" fill="#86efac" font-size="10.5" font-family="Inter, sans-serif" font-weight="700">Закрытие ▲</text>
 
                         <line x1="132" y1="108" x2="152" y2="108" stroke="rgba(148,163,184,0.45)" stroke-width="1"/>
-                        <text x="157" y="111" fill="#f8fafc" font-size="10.5" font-family="Plus Jakarta Sans, sans-serif" font-weight="700">Тело свечи</text>
+                        <text x="157" y="111" fill="#f8fafc" font-size="10.5" font-family="Inter, sans-serif" font-weight="700">Тело свечи</text>
 
                         <line x1="132" y1="148" x2="152" y2="148" stroke="rgba(74,222,128,0.65)" stroke-width="1"/>
-                        <text x="157" y="151" fill="#cbd5e1" font-size="10.5" font-family="Plus Jakarta Sans, sans-serif" font-weight="600">Открытие</text>
+                        <text x="157" y="151" fill="#cbd5e1" font-size="10.5" font-family="Inter, sans-serif" font-weight="600">Открытие</text>
 
                         <line x1="116" y1="186" x2="152" y2="186" stroke="rgba(148,163,184,0.5)" stroke-width="1"/>
                         <circle cx="112" cy="186" r="3" fill="#4ade80"/>
-                        <text x="157" y="189" fill="#94a3b8" font-size="10.5" font-family="Plus Jakarta Sans, sans-serif" font-weight="600">Минимум (тень)</text>
+                        <text x="157" y="189" fill="#94a3b8" font-size="10.5" font-family="Inter, sans-serif" font-weight="500">Минимум (тень)</text>
 
-                        <text x="112" y="210" text-anchor="middle" fill="#4ade80" font-size="11.5" font-family="Plus Jakarta Sans, sans-serif" font-weight="800">РОСТ (ВВЕРХ)</text>
+                        <text x="112" y="210" text-anchor="middle" fill="#4ade80" font-size="11" font-family="Manrope, Inter, sans-serif" font-weight="800" letter-spacing="0.04em">РОСТ (ВВЕРХ)</text>
 
                         <!-- 2. BEAR CANDLE (RED) -->
                         <line x1="300" y1="30" x2="300" y2="188" stroke="#ff6b5b" stroke-width="2.6" stroke-linecap="round"/>
                         <rect x="282" y="64" width="36" height="88" rx="5" fill="url(#bearGrad)" filter="url(#glowR)"/>
                         <line x1="320" y1="68" x2="338" y2="68" stroke="rgba(255,107,91,0.65)" stroke-width="1"/>
-                        <text x="343" y="71" fill="#cbd5e1" font-size="10.5" font-family="Plus Jakarta Sans, sans-serif" font-weight="600">Открытие</text>
+                        <text x="343" y="71" fill="#cbd5e1" font-size="10.5" font-family="Inter, sans-serif" font-weight="600">Открытие</text>
 
                         <line x1="320" y1="148" x2="338" y2="148" stroke="rgba(255,107,91,0.65)" stroke-width="1"/>
-                        <text x="343" y="151" fill="#fca5a5" font-size="10.5" font-family="Plus Jakarta Sans, sans-serif" font-weight="700">Закрытие ▼</text>
+                        <text x="343" y="151" fill="#fca5a5" font-size="10.5" font-family="Inter, sans-serif" font-weight="700">Закрытие ▼</text>
 
-                        <text x="300" y="210" text-anchor="middle" fill="#ff6b5b" font-size="11.5" font-family="Plus Jakarta Sans, sans-serif" font-weight="800">ПАДЕНИЕ (ВНИЗ)</text>
+                        <text x="300" y="210" text-anchor="middle" fill="#ff6b5b" font-size="11" font-family="Manrope, Inter, sans-serif" font-weight="800" letter-spacing="0.04em">ПАДЕНИЕ (ВНИЗ)</text>
 
                         <!-- 3. BRAKE WICK CANDLE (REJECTION) -->
                         <line x1="464" y1="30" x2="464" y2="162" stroke="#ff6b5b" stroke-width="2.6" stroke-linecap="round"/>
                         <circle cx="464" cy="48" r="16" stroke="#f59e0b" stroke-width="1.8" stroke-dasharray="3 3"/>
                         <rect x="448" y="124" width="32" height="24" rx="4" fill="url(#bearGrad)"/>
-                        <text x="464" y="22" text-anchor="middle" fill="#fde68a" font-size="10" font-family="Plus Jakarta Sans, sans-serif" font-weight="700">Длинная тень</text>
-                        <text x="464" y="210" text-anchor="middle" fill="#fde68a" font-size="11.5" font-family="Plus Jakarta Sans, sans-serif" font-weight="800">ТОРМОЖЕНИЕ</text>
+                        <text x="464" y="22" text-anchor="middle" fill="#fde68a" font-size="10.5" font-family="Inter, sans-serif" font-weight="700">Длинная тень</text>
+                        <text x="464" y="210" text-anchor="middle" fill="#fde68a" font-size="11" font-family="Manrope, Inter, sans-serif" font-weight="800" letter-spacing="0.04em">ТОРМОЖЕНИЕ</text>
                     </svg>
                 </div>
 
                 <div class="candle-notes">
-                    <div class="cn-item">
-                        <strong style="color:var(--green)">Тело свечи (прямоугольник)</strong>
-                        <span>Показывает, куда и насколько сильно сдвинулась цена за время свечи. Большое тело без теней = сильный «паровоз».</span>
+                    <div class="cn-item cn-bull">
+                        <strong style="color:#4ade80">Тело свечи (прямоугольник)</strong>
+                        <span>Показывает, куда и насколько сильно сдвинулась цена за время свечи. Большое тело без теней — <b>сильный «паровоз»</b>.</span>
                     </div>
-                    <div class="cn-item">
-                        <strong style="color:var(--amber)">Тень / фитиль (тонкая линия)</strong>
-                        <span>Показывает, докуда цена доходила, но её оттолкнули обратно. Длинная тень у границы канала = импульс затормозил.</span>
+                    <div class="cn-item cn-wick">
+                        <strong style="color:#fbbf24">Тень / фитиль (тонкая линия)</strong>
+                        <span>Показывает, докуда цена доходила, но её оттолкнули обратно. Длинная тень у границы канала — <b>импульс затормозил</b>.</span>
                     </div>
-                    <div class="cn-item">
-                        <strong style="color:var(--cyan)">Крошечное тело с тенями (Доджи)</strong>
-                        <span>Цена почти не сдвинулась — на рынке неопределённость (пила). Такие участки лучше пропускать.</span>
+                    <div class="cn-item cn-doji">
+                        <strong style="color:#38bdf8">Крошечное тело с тенями (Доджи)</strong>
+                        <span>Цена почти не сдвинулась — на рынке <b>неопределённость (пила)</b>. Такие участки лучше пропускать.</span>
                     </div>
                 </div>
             </div>
