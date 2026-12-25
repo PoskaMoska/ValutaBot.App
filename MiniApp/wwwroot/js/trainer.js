@@ -213,6 +213,15 @@ function computeIndicators(candles) {
     }
     const bbMid = [], bbUp = [], bbDn = [];
     const win = 14;
+    // Pre-compute initial channel width from first ~8 bars so BB never pinches into a cone at bar 0
+    const initWin = Math.min(n, 8);
+    let initSum = 0;
+    for (let j = 0; j < initWin; j++) initSum += closes[j];
+    const initMean = initSum / Math.max(1, initWin);
+    let initSq = 0;
+    for (let j = 0; j < initWin; j++) initSq += (closes[j] - initMean) ** 2;
+    const initStd = Math.sqrt(initSq / Math.max(1, initWin));
+
     for (let i = 0; i < n; i++) {
         const from = Math.max(0, i - win + 1);
         const len = i - from + 1;
@@ -221,7 +230,10 @@ function computeIndicators(candles) {
         const mean = sum / len;
         let sq = 0;
         for (let j = from; j <= i; j++) sq += (closes[j] - mean) ** 2;
-        const std = Math.sqrt(sq / len);
+        const rawStd = Math.sqrt(sq / len);
+        // Smoothly blend initial full-channel std into rolling std over the first 6 bars
+        const blend = Math.min(1, i / 6);
+        const std = initStd * (1 - blend) + rawStd * blend;
         bbMid.push(mean);
         bbUp.push(mean + 2 * std);
         bbDn.push(mean - 2 * std);
@@ -755,8 +767,13 @@ class PoChartEngine {
             }
         }
 
-        // 3. Authentic Pocket Option Bollinger Bands (olive cloud) & crisp teal EMA 9
+        // 3. Authentic Pocket Option Bollinger Bands (olive cloud) & crisp teal EMA 9 — flush to left edge x=0
         const upPts = [], dnPts = [], emaPts = [];
+        if (endIdx > startIdx) {
+            upPts.push({ x: 0, y: toY(inds.bbUp[startIdx]) });
+            dnPts.push({ x: 0, y: toY(inds.bbDn[startIdx]) });
+            emaPts.push({ x: 0, y: toY(inds.ema[startIdx]) });
+        }
         for (let i = startIdx; i < endIdx; i++) {
             const x = toX(i);
             upPts.push({ x, y: toY(inds.bbUp[i]) });
