@@ -1055,14 +1055,113 @@ body {
     font-weight: 600;
 }
 
+/* ==================== MODULE 01 INTERNAL STEPPER ==================== */
+.setup-stepper-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 14px;
+    flex-wrap: wrap;
+}
+.setup-stepper {
+    display: inline-flex;
+    gap: 4px;
+    padding: 4px;
+    background: rgba(12, 18, 32, 0.9);
+    border: 1px solid var(--border);
+    border-radius: 13px;
+    max-width: 100%;
+    overflow-x: auto;
+}
+.setup-step-btn {
+    border: none;
+    background: transparent;
+    color: var(--muted);
+    font-family: var(--font-display);
+    font-size: 13px;
+    font-weight: 700;
+    padding: 8px 14px;
+    border-radius: 9px;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: all 0.15s ease;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+}
+.setup-step-btn:hover { color: var(--text); }
+.setup-step-btn.active {
+    background: linear-gradient(135deg, #7c5cff, #2563eb);
+    color: #fff;
+    box-shadow: 0 4px 14px rgba(124, 92, 255, 0.32);
+}
+.setup-step-num {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 19px;
+    height: 19px;
+    border-radius: 6px;
+    font-family: var(--font-mono);
+    font-size: 11px;
+    background: rgba(255, 255, 255, 0.08);
+}
+.setup-step-btn.active .setup-step-num {
+    background: rgba(255, 255, 255, 0.22);
+}
+.step-footer {
+    display: flex;
+    gap: 10px;
+    margin-top: 18px;
+    align-items: center;
+}
+.step-footer .btn-step-back {
+    flex: 0 0 auto;
+    padding: 13px 18px;
+    border-radius: 13px;
+    border: 1px solid var(--border-strong);
+    background: rgba(12, 18, 32, 0.9);
+    color: var(--text-2);
+    font-family: var(--font-sans);
+    font-size: 14px;
+    font-weight: 700;
+    cursor: pointer;
+    transition: all 0.15s ease;
+}
+.step-footer .btn-step-back:hover {
+    border-color: var(--accent);
+    color: #fff;
+}
+.step-footer .btn-primary {
+    margin-top: 0;
+    flex: 1;
+}
+
 @media (max-width: 820px) {
     .calc-grid, .mistakes-grid, .skill-list, .candle-anatomy { grid-template-columns: 1fr; }
     .calc-metrics { grid-template-columns: 1fr; }
-    .module-nav { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .module-nav {
+        display: flex;
+        overflow-x: auto;
+        gap: 8px;
+        padding-bottom: 6px;
+        margin-bottom: 12px;
+        -webkit-overflow-scrolling: touch;
+        scroll-snap-type: x proximity;
+    }
+    .mod-tab {
+        flex: 0 0 152px;
+        padding: 9px 11px;
+        scroll-snap-align: start;
+    }
+    .mod-tab .mod-title { font-size: 12.5px; }
     .setup-grid, .lesson-split { grid-template-columns: 1fr; }
     .signal-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .exam-hud, .summary-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .action-row { grid-template-columns: 1fr; }
+    .step-footer { flex-direction: column-reverse; }
+    .step-footer .btn-step-back, .step-footer .btn-primary { width: 100%; }
     #trainerCanvas { height: 325px; }
     #lessonCanvas { height: 265px; }
     .card { padding: 18px; }
