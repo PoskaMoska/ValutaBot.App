@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>ValutaBot Academy — Тренажёр торговли на Pocket Option</title>
+    <link rel="stylesheet" href="/css/trainer.css?v=20261225_v1">
+</head>
+<body>
+    <div class="app-shell">
+        <header class="topbar">
+            <div class="brand">
+                <div class="brand-icon">🎯</div>
+                <div>
+                    <h1>ValutaBot Academy</h1>
+                    <p>Тренажёр реальных сделок Pocket Option + ValutaBot</p>
+                </div>
+            </div>
+            <div class="top-controls">
+                <button type="button" class="pill-btn active" id="btnVoiceToggle" title="Включить или выключить голосовую озвучку">
+                    🔊 Озвучка: ВКЛ
+                </button>
+                <button type="button" class="pill-btn active" id="btnSfxToggle" title="Звуковые эффекты">
+                    🔔 Звук
+                </button>
+                <a class="pill-btn" href="/" title="Вернуться в MiniApp">⚡ В бота</a>
+            </div>
+        </header>
+
+        <nav class="module-nav" id="moduleNav" aria-label="Модули тренажёра">
+            <button type="button" class="mod-tab active" data-mod="setup">
+                <div class="mod-num"><span>Модуль 0</span><span class="mod-done" id="done-setup"></span></div>
+                <div class="mod-title">Настройка PO</div>
+            </button>
+            <button type="button" class="mod-tab" data-mod="walls">
+                <div class="mod-num"><span>Модуль 1</span><span class="mod-done" id="done-walls"></span></div>
+                <div class="mod-title">Стена (Пол/Потолок)</div>
+            </button>
+            <button type="button" class="mod-tab" data-mod="train">
+                <div class="mod-num"><span>Модуль 2</span><span class="mod-done" id="done-train"></span></div>
+                <div class="mod-title">Паровоз и EMA</div>
+            </button>
+            <button type="button" class="mod-tab" data-mod="timing">
+                <div class="mod-num"><span>Модуль 3</span><span class="mod-done" id="done-timing"></span></div>
+                <div class="mod-title">Микро-откат +2с</div>
+            </button>
+            <button type="button" class="mod-tab" data-mod="exam">
+                <div class="mod-num"><span>Модуль 4</span><span class="mod-done" id="done-exam"></span></div>
+                <div class="mod-title">🏆 Экзамен $100</div>
+            </button>
+        </nav>
+
+        <main id="appRoot"></main>
+    </div>
+
+    <script type="module" src="/js/trainer.js?v=20261225_v1"></script>
+</body>
+</html>
