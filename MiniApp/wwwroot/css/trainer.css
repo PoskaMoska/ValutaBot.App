@@ -385,10 +385,43 @@ body {
     border-left: 3px solid var(--accent);
     border-radius: 13px;
     padding: 13px 15px;
+    width: 100%;
+    text-align: left;
+    font-family: var(--font-sans);
+    cursor: pointer;
+    transition: background 0.16s ease, border-color 0.16s ease, transform 0.14s ease, box-shadow 0.16s ease;
+}
+.rule-card:hover {
+    background: rgba(15, 23, 42, 0.92);
+    border-color: var(--border-strong);
+    transform: translateX(2px);
+}
+.rule-card.active {
+    background: linear-gradient(135deg, rgba(124, 92, 255, 0.14), rgba(15, 23, 42, 0.96));
+    border-color: rgba(124, 92, 255, 0.55);
+    box-shadow: 0 8px 22px rgba(124, 92, 255, 0.16);
 }
 .rule-card.stop { border-left-color: var(--red); }
 .rule-card.warn { border-left-color: var(--amber); }
 .rule-card.go { border-left-color: var(--green); }
+.rule-card.stop.active { border-color: rgba(255, 75, 58, 0.55); background: linear-gradient(135deg, rgba(255, 75, 58, 0.12), rgba(15, 23, 42, 0.96)); }
+.rule-card.go.active { border-color: rgba(34, 197, 94, 0.52); background: linear-gradient(135deg, rgba(34, 197, 94, 0.11), rgba(15, 23, 42, 0.96)); }
+.rule-card.warn.active { border-color: rgba(245, 158, 11, 0.52); background: linear-gradient(135deg, rgba(245, 158, 11, 0.11), rgba(15, 23, 42, 0.96)); }
+
+.rule-top {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 4px;
+}
+.rule-cta {
+    font-size: 10.5px;
+    font-weight: 700;
+    color: var(--muted);
+    white-space: nowrap;
+}
+.rule-card.active .rule-cta { color: #c4b5fd; }
 
 .rule-tag {
     font-size: 10.5px;

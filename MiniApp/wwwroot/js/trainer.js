@@ -1358,63 +1358,111 @@ function bindTfSelector(id, getEngine, onChange) {
 const LESSON_META = {
     walls: {
         title: 'Уровни: потолок, пол и ложный пробой',
-        subtitle: 'Учимся отличать чистый вход от удара лбом в стену и самой частой ловушки новичков — ложного пробоя (Fakeout).',
-        badge: '5 реальных кейсов',
+        subtitle: 'Нажимай на любую карточку слева, чтобы переключить живой график справа и сравнить сценарии глазами.',
+        badge: '3 сценария · 5 кейсов',
         audio: '/audio/trainer/walls.mp3',
         audioLabel: 'Голосовой разбор · Уровни',
-        demoId: 'w1',
-        demoChoice: 'BUY',
         rules: [
-            { kind: 'stop', tag: 'Пропуск · Стена', title: 'Потолок сверху / пол снизу', text: 'Если цена уже 2–3 раза отскакивала от уровня, а сигнал зовёт прямо в эту стену — пропускай.' },
-            { kind: 'stop', tag: 'Ловушка · Fakeout', title: 'Ложный пробой без закрепления', text: 'Свеча чуть высунулась за потолок, заманила в покупку и резко слилась обратно в канал — не входи на первом проколе.' },
-            { kind: 'go', tag: 'Рабочий вход', title: 'Свободный ход внутри канала', text: 'Цена в середине канала, до противоположной границы Боллинджера есть запас пространства — забираем.' },
+            {
+                kind: 'stop', tag: 'Пропуск · Стена', title: 'Потолок сверху / пол снизу',
+                text: 'Если цена уже 2–3 раза отскакивала от уровня, а сигнал зовёт прямо в эту стену — пропускай.',
+                demoId: 'w1', demoChoice: 'BUY',
+                caption: 'Пример 1 (Удар в потолок): вход ВВЕРХ вплотную к стене → цена отбивается вниз ($0)',
+            },
+            {
+                kind: 'stop', tag: 'Ловушка · Fakeout', title: 'Ложный пробой без закрепления',
+                text: 'Свеча чуть высунулась за потолок, заманила в покупку и резко слилась обратно в канал — не входи на первом проколе.',
+                demoId: 'w2', demoChoice: 'BUY',
+                caption: 'Пример 2 (Ложный пробой): свеча проколола потолок, заманила в BUY и резко вернулась под уровень ($0)',
+            },
+            {
+                kind: 'go', tag: 'Рабочий вход', title: 'Свободный ход внутри канала',
+                text: 'Цена в середине канала, до противоположной границы Боллинджера есть запас пространства — забираем.',
+                demoId: 'w3', demoChoice: 'BUY',
+                caption: 'Пример 3 (Свободная дорога): стены сверху нет, цена спокойно идёт вверх в плюс',
+            },
         ],
-        caption: 'Живой пример: вход ВВЕРХ вплотную к потолку — цена отбивается от уровня и уходит вниз',
     },
     train: {
         title: 'Импульс: паровоз, тень и откат к EMA',
-        subtitle: 'Различаем опасный безоткатный паровоз (−2.3% EV на S5 +2с) и эталонный откат к EMA по тренду.',
-        badge: '5 реальных кейсов',
+        subtitle: 'Нажимай на карточки слева, чтобы сравнить опасный паровоз (−2.3% EV на S5 +2с) и эталонный откат к EMA.',
+        badge: '3 сценария · 5 кейсов',
         audio: '/audio/trainer/train.mp3',
         audioLabel: 'Голосовой разбор · Импульс',
-        demoId: 't1',
-        demoChoice: 'PUT',
         rules: [
-            { kind: 'go', tag: 'Эталонный вход', title: 'Здоровый откат к EMA 9 по тренду', text: 'Тренд идёт вверх, цена спокойно коснулась бирюзовой EMA и пошла дальше — «резинка» разряжена, вход чистый.' },
-            { kind: 'stop', tag: 'Зона пропуска', title: 'Паровоз без теней за Боллинджером', text: 'По нашей реальной базе на S5 клик +2с против паровоза даёт −2.3% EV (против +2.8% на обычном рынке). Пропускаем.' },
-            { kind: 'go', tag: 'Разворот', title: 'Длинная тень торможения', text: 'Появился выраженный фитиль у края Боллинджера — импульс выдохся, разворотный сигнал работает надёжно.' },
+            {
+                kind: 'stop', tag: 'Зона пропуска', title: 'Паровоз без теней за Боллинджером',
+                text: 'По нашей реальной базе на S5 клик +2с против паровоза даёт −2.3% EV (против +2.8% на обычном рынке). Пропускаем.',
+                demoId: 't1', demoChoice: 'PUT',
+                caption: 'Пример 1 (Паровоз без теней): серия свечей вдоль границы BB переезжает ранний разворот ($0)',
+            },
+            {
+                kind: 'go', tag: 'Эталонный вход', title: 'Здоровый откат к EMA 9 по тренду',
+                text: 'Тренд идёт вверх, цена спокойно коснулась бирюзовой EMA и пошла дальше — «резинка» разряжена, вход чистый.',
+                demoId: 't2', demoChoice: 'BUY',
+                caption: 'Пример 2 (Откат к EMA): цена коснулась EMA 9 по тренду вверх и уверенно закрылась в плюс',
+            },
+            {
+                kind: 'go', tag: 'Разворот', title: 'Длинная тень торможения',
+                text: 'Появился выраженный фитиль у края Боллинджера — импульс выдохся, разворотный сигнал работает надёжно.',
+                demoId: 't3', demoChoice: 'PUT',
+                caption: 'Пример 3 (Тень торможения): длинный верхний фитиль показал выдох импульса → чистый разворот ВНИЗ',
+            },
         ],
-        caption: 'Живой пример: плотная серия свечей без верхних теней легко переезжает ранний разворот',
     },
     noise: {
         title: 'Фильтр рынка: пила, доджи и спайк',
-        subtitle: '50% всех лишних минусов случаются не из-за плохих сигналов, а из-за торговли в «мёртвом» или штормовом рынке.',
-        badge: '5 реальных кейсов',
+        subtitle: 'Нажимай на карточки слева, чтобы увидеть разницу между шумной пилой, аномальным спайком и чистым рынком.',
+        badge: '3 сценария · 5 кейсов',
         audio: '/audio/trainer/noise.mp3',
         audioLabel: 'Голосовой разбор · Фильтр шума',
-        demoId: 'n1',
-        demoChoice: 'BUY',
         rules: [
-            { kind: 'stop', tag: 'Пропуск · Пила', title: 'Флэт-пила и доджи вокруг EMA', text: 'Мелкие тела, тени в обе стороны, зелёные и красные свечи чередуются — здесь монетка 50/50. Ждём выход.' },
-            { kind: 'stop', tag: 'Пропуск · Шторм', title: 'Аномальный спайк (свеча в 3–4 раза больше)', text: 'Вышла новость или вброс ликвидности — следующие 2–3 свечи цена дико штормит в обе стороны. Делаем паузу.' },
-            { kind: 'go', tag: 'Рабочий рынок', title: 'Ровные свечи нормального размера', text: 'Спокойная волатильность, понятная волна, нет хаотичной пилы — именно в таком рынке модель даёт максимальный плюс.' },
+            {
+                kind: 'stop', tag: 'Пропуск · Пила', title: 'Флэт-пила и доджи вокруг EMA',
+                text: 'Мелкие тела, тени в обе стороны, зелёные и красные свечи чередуются — здесь монетка 50/50. Ждём выход.',
+                demoId: 'n1', demoChoice: 'BUY',
+                caption: 'Пример 1 (Флэт-пила): мелкие свечи вокруг EMA — движение хаотичное, вход здесь лотерея ($0)',
+            },
+            {
+                kind: 'stop', tag: 'Пропуск · Шторм', title: 'Аномальный спайк (свеча в 3–4 раза больше)',
+                text: 'Вышла новость или вброс ликвидности — следующие 2–3 свечи цена дико штормит в обе стороны. Делаем паузу.',
+                demoId: 'n2', demoChoice: 'BUY',
+                caption: 'Пример 2 (Аномальный спайк): после гигантской свечи цена резко откатывает в обратную сторону ($0)',
+            },
+            {
+                kind: 'go', tag: 'Рабочий рынок', title: 'Ровные свечи нормального размера',
+                text: 'Спокойная волатильность, понятная волна, нет хаотичной пилы — именно в таком рынке модель даёт максимальный плюс.',
+                demoId: 'n3', demoChoice: 'BUY',
+                caption: 'Пример 3 (Рабочий рынок): ровные свечи без пилы и спайков → уверенное движение в плюс',
+            },
         ],
-        caption: 'Живой пример: узкая пила из доджи вокруг EMA — движение хаотичное, вход здесь превращается в лотерею',
     },
     timing: {
         title: 'Тайминг: микро-откат против позднего входа (+2с)',
-        subtitle: 'По нашей живой статистике на клике +2с: S15 держит +6.8% EV, S10 держит +2.3% EV, а S5 требует снайперской точности.',
-        badge: '5 реальных кейсов',
+        subtitle: 'Нажимай на карточки слева: по базе на клике +2с S15 держит +6.8% EV, S10 держит +2.3% EV.',
+        badge: '3 сценария · 5 кейсов',
         audio: '/audio/trainer/timing.mp3',
         audioLabel: 'Голосовой разбор · Тайминг',
-        demoId: 'm1',
-        demoChoice: 'BUY',
         rules: [
-            { kind: 'stop', tag: 'Поздний вход', title: 'Цена уже выстрелила в сторону сигнала', text: 'Жёлтая линия +2с хуже цены бота — после резкого рывка идёт передышка назад. Бот выиграет, а поздний клик проиграет.' },
-            { kind: 'go', tag: 'Снайперский вход', title: 'Микро-откат против сигнала', text: 'Синяя линия +2с лучше цены бота — ты входишь с дополнительным запасом прочности и выше винрейтом.' },
-            { kind: 'warn', tag: 'Выбор темпа', title: 'S15 и S10 прощают задержку', text: 'Если на S5 цена часто успевает убежать за 2 секунды — переключайся на S10 или S15: там эдж сохраняется гораздо лучше.' },
+            {
+                kind: 'stop', tag: 'Поздний вход', title: 'Цена уже выстрелила в сторону сигнала',
+                text: 'Жёлтая линия +2с хуже цены бота — после резкого рывка идёт передышка назад. Бот выиграет, а поздний клик проиграет.',
+                demoId: 'm1', demoChoice: 'BUY',
+                caption: 'Пример 1 (Поздний рывок +2с): бот в плюсе, а клик на макушке закрывается в минус ($0)',
+            },
+            {
+                kind: 'go', tag: 'Снайперский вход', title: 'Микро-откат против сигнала',
+                text: 'Синяя линия +2с лучше цены бота — ты входишь с дополнительным запасом прочности и выше винрейтом.',
+                demoId: 'm2', demoChoice: 'BUY',
+                caption: 'Пример 2 (Микро-откат +2с): цена на секунду просела против сигнала → вход выгоднее бота в плюс',
+            },
+            {
+                kind: 'warn', tag: 'Выбор темпа', title: 'S15 и S10 прощают задержку',
+                text: 'Если на S5 цена часто успевает убежать за 2 секунды — переключайся на S10 или S15: там эдж сохраняется гораздо лучше.',
+                demoId: 'm4', demoChoice: 'BUY',
+                caption: 'Пример 3 (Спокойный S15): комфортный таймфрейм с запасом времени на оценку и чистым плюсом',
+            },
         ],
-        caption: 'Живой пример: вход бота закрывается в плюс, а поздний клик на макушке выбивает на откате',
     },
 };
 
@@ -1726,8 +1774,8 @@ function renderSetupQuiz() {
 // ==================== LESSON INTRO (STRUCTURED CARDS + CALM LIVE PREVIEW) ====================
 function renderLessonView(mod) {
     const meta = LESSON_META[mod];
-    const demoSc = TRAINER_SCENARIOS.find(s => s.id === meta.demoId) || TRAINER_SCENARIOS[0];
     const root = document.getElementById('appRoot');
+    let activeRuleIdx = 0;
 
     root.innerHTML = `
         <section class="card">
@@ -1742,13 +1790,16 @@ function renderLessonView(mod) {
             ${voicePlayerMarkup('vpLesson', meta.audioLabel)}
 
             <div class="lesson-split">
-                <div class="rule-stack">
-                    ${meta.rules.map(r => `
-                        <div class="rule-card ${r.kind}">
-                            <span class="rule-tag">${r.tag}</span>
+                <div class="rule-stack" id="lessonRuleStack">
+                    ${meta.rules.map((r, idx) => `
+                        <button type="button" class="rule-card ${r.kind} ${idx === 0 ? 'active' : ''}" data-ridx="${idx}">
+                            <div class="rule-top">
+                                <span class="rule-tag">${r.tag}</span>
+                                <span class="rule-cta">${idx === 0 ? '● На графике' : 'Показать пример →'}</span>
+                            </div>
                             <h4>${r.title}</h4>
                             <p>${r.text}</p>
-                        </div>
+                        </button>
                     `).join('')}
                 </div>
 
@@ -1761,7 +1812,7 @@ function renderLessonView(mod) {
                         ${tfSelectorMarkup('lessonTfBar')}
                     </div>
                     <canvas id="lessonCanvas"></canvas>
-                    <div class="live-caption">${meta.caption}</div>
+                    <div class="live-caption" id="lessonCaption">${meta.rules[0].caption}</div>
                 </div>
             </div>
 
@@ -1773,14 +1824,43 @@ function renderLessonView(mod) {
 
     bindVoicePlayer('vpLesson', meta.audio);
 
-    const canvas = document.getElementById('lessonCanvas');
-    state.lessonEngine = new PoChartEngine(canvas, demoSc, {
-        loopDemo: true,
-        demoChoice: meta.demoChoice,
-        stake: 2.0,
-        tf: state.selectedTf,
+    const mountDemo = (idx) => {
+        activeRuleIdx = idx;
+        const rule = meta.rules[idx] || meta.rules[0];
+        const demoSc = TRAINER_SCENARIOS.find(s => s.id === rule.demoId) || TRAINER_SCENARIOS[0];
+        if (state.lessonEngine) { state.lessonEngine.destroy(); state.lessonEngine = null; }
+        const canvas = document.getElementById('lessonCanvas');
+        state.lessonEngine = new PoChartEngine(canvas, demoSc, {
+            loopDemo: true,
+            demoChoice: rule.demoChoice,
+            stake: 2.0,
+            tf: state.selectedTf,
+            speedMult: state.speedMult,
+            showHint: true,
+        });
+        state.lessonEngine.triggerPlay(rule.demoChoice);
+
+        const capEl = document.getElementById('lessonCaption');
+        if (capEl) capEl.textContent = rule.caption;
+
+        document.querySelectorAll('#lessonRuleStack .rule-card').forEach((card, i) => {
+            const isAct = i === idx;
+            card.classList.toggle('active', isAct);
+            const cta = card.querySelector('.rule-cta');
+            if (cta) cta.textContent = isAct ? '● На графике' : 'Показать пример →';
+        });
+    };
+
+    mountDemo(0);
+
+    document.getElementById('lessonRuleStack').addEventListener('click', (e) => {
+        const card = e.target.closest('.rule-card');
+        if (!card) return;
+        const idx = Number(card.dataset.ridx);
+        if (Number.isNaN(idx) || idx === activeRuleIdx) return;
+        sfxClick();
+        mountDemo(idx);
     });
-    state.lessonEngine.triggerPlay(meta.demoChoice);
 
     bindTfSelector('lessonTfBar', () => state.lessonEngine);
 
