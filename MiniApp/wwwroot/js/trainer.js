@@ -1,4 +1,4 @@
-import { SETUP_QUIZ, TRAINER_SCENARIOS } from './trainer-data.js?v=20261225_v1';
+import { SETUP_QUIZ, TRAINER_SCENARIOS } from './trainer-data.js?v=20261225_v3';
 
 const STORAGE_KEY = 'vbot_trainer_progress_v2';
 
@@ -78,6 +78,10 @@ const sfxLoss = () => playTone([240, 185], 0.16, 'triangle', 0.06);
 
 // ==================== STUDIO VOICE PLAYER (DmitryNeural MP3) ====================
 function stopActiveAudio() {
+    if (state.audioRafId) {
+        cancelAnimationFrame(state.audioRafId);
+        state.audioRafId = null;
+    }
     if (state.activeAudio) {
         try {
             state.activeAudio.pause();
@@ -94,7 +98,10 @@ function fmtSec(sec) {
     return `${m}:${s < 10 ? '0' : ''}${s}`;
 }
 
+const VOICEOVER_ENABLED = false; // Enable once studio/ElevenLabs or real voice MP3s are placed in /audio/trainer/
+
 function voicePlayerMarkup(id, label) {
+    if (!VOICEOVER_ENABLED) return '';
     return `
         <div class="voice-player" id="${id}">
             <button type="button" class="vp-play" data-role="play" aria-label="Воспроизвести озвучку">▶</button>
@@ -122,31 +129,56 @@ function bindVoicePlayer(id, audioUrl) {
     const track = wrap.querySelector('[data-role="track"]');
     const fill = wrap.querySelector('[data-role="fill"]');
 
-    const audio = new Audio(`${audioUrl}?v=20261225_v2`);
+    const audio = new Audio(`${audioUrl}?v=20261225_v3`);
     audio.preload = 'metadata';
+
+    let rafId = null;
+    const stopLoop = () => {
+        if (rafId) { cancelAnimationFrame(rafId); rafId = null; }
+        if (state.audioRafId === rafId) state.audioRafId = null;
+    };
 
     const syncUI = () => {
         const dur = audio.duration || 0;
         const cur = audio.currentTime || 0;
-        const pct = dur > 0 ? Math.min(100, (cur / dur) * 100) : 0;
-        fill.style.width = `${pct}%`;
+        const ratio = dur > 0 ? Math.max(0, Math.min(1, cur / dur)) : 0;
+        fill.style.transform = `scaleX(${ratio})`;
         timeEl.textContent = `${fmtSec(cur)} / ${dur > 0 ? fmtSec(dur) : '--:--'}`;
     };
 
+    const startSmoothLoop = () => {
+        stopLoop();
+        const step = () => {
+            if (!wrap.isConnected || audio.paused || audio.ended) {
+                syncUI();
+                rafId = null;
+                return;
+            }
+            syncUI();
+            rafId = requestAnimationFrame(step);
+            state.audioRafId = rafId;
+        };
+        rafId = requestAnimationFrame(step);
+        state.audioRafId = rafId;
+    };
+
     audio.addEventListener('loadedmetadata', syncUI);
-    audio.addEventListener('timeupdate', syncUI);
     audio.addEventListener('ended', () => {
+        stopLoop();
         wrap.classList.remove('playing');
         btn.textContent = '▶';
-        fill.style.width = '100%';
+        fill.style.transform = 'scaleX(1)';
     });
     audio.addEventListener('pause', () => {
+        stopLoop();
         wrap.classList.remove('playing');
         btn.textContent = '▶';
+        syncUI();
     });
     audio.addEventListener('play', () => {
         wrap.classList.add('playing');
         btn.textContent = '⏸';
+        startSmoothLoop();
     });
 
     btn.onclick = () => {
@@ -191,7 +223,26 @@ function computeIndicators(candles) {
         bbUp.push(mean + 2 * std);
         bbDn.push(mean - 2 * std);
     }
-    return { ema, bbMid, bbUp, bbDn };
+    // RSI 14 (Wilder smoothing)
+    const rsi = [];
+    let avgGain = 0, avgLoss = 0;
+    const rsiPeriod = 14;
+    for (let i = 0; i < closes.length; i++) {
+        if (i === 0) { rsi.push(50); continue; }
+        const diff = closes[i] - closes[i - 1];
+        const g = Math.max(0, diff);
+        const l = Math.max(0, -diff);
+        if (i <= rsiPeriod) {
+            avgGain = (avgGain * (i - 1) + g) / i;
+            avgLoss = (avgLoss * (i - 1) + l) / i;
+        } else {
+            avgGain = (avgGain * (rsiPeriod - 1) + g) / rsiPeriod;
+            avgLoss = (avgLoss * (rsiPeriod - 1) + l) / rsiPeriod;
+        }
+        const rs = avgLoss === 0 ? 100 : avgGain / avgLoss;
+        rsi.push(avgLoss === 0 && avgGain === 0 ? 50 : 100 - 100 / (1 + rs));
+    }
+    return { ema, bbMid, bbUp, bbDn, rsi };
 }
 
 // ==================== 60 FPS POCKET OPTION TERMINAL ENGINE ====================
@@ -272,7 +323,7 @@ class PoChartEngine {
         this.canvas = canvas;
         this.scenario = scenario;
         this.options = options; // { loopDemo, demoChoice, demoLabel, onExpiryDone, onComplete }
-        this.startIdx = 13; // BB(14) is 100% warmed up from bar 13 -> zero left cut-off!
+        this.startIdx = 5; // 19 pre-candles + 5 post-candles = 24 bars -> rich wave & channel contour!
         this.preCount = scenario.preCount; // 24 -> 11 dense pre-candles + 5 post-candles = 16 total slots
         this.allCandles = scenario.candles;
         this.digits = scenario.pair.includes('JPY') ? 3 : 5;
@@ -430,23 +481,34 @@ class PoChartEngine {
         const minP = this.curMinP;
         const maxP = this.curMaxP;
 
-        const padL = 12, padR = 66, padT = 18, padB = 24;
+        const padL = 12, padR = 66, padT = 18, padB = 22;
+        const rsiH = H >= 270 ? 64 : 50;
+        const gapH = 12;
         const plotW = W - padL - padR;
-        const plotH = H - padT - padB;
+        const plotH = H - padT - padB - rsiH - gapH;
+        const rsiTop = padT + plotH + gapH;
         const toY = p => padT + ((maxP - p) / (maxP - minP)) * plotH;
+        const toRsiY = v => rsiTop + ((100 - Math.max(0, Math.min(100, v))) / 100) * rsiH;
         const stepX = plotW / totalSlots;
         const toX = idx => padL + (idx - startIdx + 0.5) * stepX;
 
-        // 1. Deep Pocket Option terminal background
+        // 1. Stylish deep terminal background with subtle atmospheric radial glow
         const bgGrad = ctx.createLinearGradient(0, 0, 0, H);
-        bgGrad.addColorStop(0, '#0d1527');
-        bgGrad.addColorStop(1, '#080d19');
+        bgGrad.addColorStop(0, '#0f172a');
+        bgGrad.addColorStop(0.6, '#0a1020');
+        bgGrad.addColorStop(1, '#070b15');
         ctx.fillStyle = bgGrad;
         ctx.fillRect(0, 0, W, H);
 
-        // Subtle watermark pair name in center
-        ctx.fillStyle = 'rgba(148, 163, 184, 0.05)';
-        ctx.font = '800 32px -apple-system, BlinkMacSystemFont, sans-serif';
+        const radGrad = ctx.createRadialGradient(W * 0.45, padT + plotH * 0.35, 10, W * 0.45, padT + plotH * 0.35, W * 0.55);
+        radGrad.addColorStop(0, 'rgba(56, 189, 248, 0.055)');
+        radGrad.addColorStop(1, 'rgba(15, 23, 42, 0)');
+        ctx.fillStyle = radGrad;
+        ctx.fillRect(0, 0, W, H);
+
+        // Subtle watermark pair name
+        ctx.fillStyle = 'rgba(148, 163, 184, 0.045)';
+        ctx.font = '800 30px -apple-system, BlinkMacSystemFont, sans-serif';
         ctx.textAlign = 'center';
         ctx.fillText(sc.pair, padL + plotW / 2, padT + plotH / 2 + 10);
         ctx.textAlign = 'left';
@@ -471,18 +533,18 @@ class PoChartEngine {
         ctx.fillStyle = '#64748b';
         ctx.font = '10px ui-monospace, Consolas, monospace';
         const timeMarks = [
-            { idx: startIdx + 1, lbl: '-2:30' },
-            { idx: startIdx + 5, lbl: '-1:30' },
-            { idx: startIdx + 9, lbl: '-0:30' },
+            { idx: startIdx + 2, lbl: '-4:15' },
+            { idx: startIdx + 8, lbl: '-2:45' },
+            { idx: startIdx + 14, lbl: '-1:15' },
             { idx: this.preCount, lbl: '0:00' },
-            { idx: this.preCount + 3, lbl: '+0:45' },
+            { idx: this.preCount + 4, lbl: '+1:00' },
         ];
         for (const tm of timeMarks) {
             const x = toX(tm.idx);
             if (x > padL + 10 && x < W - padR - 18) {
-                ctx.strokeStyle = 'rgba(148, 163, 184, 0.045)';
-                ctx.beginPath(); ctx.moveTo(x, padT); ctx.lineTo(x, H - padB); ctx.stroke();
-                ctx.fillText(tm.lbl, x - 14, H - 7);
+                ctx.strokeStyle = 'rgba(148, 163, 184, 0.04)';
+                ctx.beginPath(); ctx.moveTo(x, padT); ctx.lineTo(x, padT + plotH); ctx.stroke();
+                ctx.fillText(tm.lbl, x - 14, H - 6);
             }
         }
 
@@ -570,7 +632,7 @@ class PoChartEngine {
                 ? 'rgba(251, 191, 36, 0.72)'
                 : 'rgba(148, 163, 184, 0.3)';
             ctx.lineWidth = 1.3;
-            ctx.beginPath(); ctx.moveTo(expX, padT); ctx.lineTo(expX, H - padB); ctx.stroke();
+            ctx.beginPath(); ctx.moveTo(expX, padT); ctx.lineTo(expX, padT + plotH); ctx.stroke();
             ctx.restore();
 
             const remSec = this.mode === 'idle' ? 15 : Math.max(0, Math.ceil((1 - expiryFrac) * 15));
@@ -584,39 +646,49 @@ class PoChartEngine {
             ctx.fillText(flagTxt, expX - fw / 2 + 6, 13.5);
         }
 
-        // 6. Dense, crisp Pocket Option candlesticks
-        const candleW = Math.max(9, Math.min(28, stepX * 0.72));
+        // 6. Crisp, balanced candlesticks + local High/Low tags
+        const candleW = Math.max(6, Math.min(18, stepX * 0.62));
+        let hiIdx = startIdx, loIdx = startIdx;
         for (let i = startIdx; i < endIdx; i++) {
             const [o, h, l, c] = candles[i];
+            if (h > candles[hiIdx][1]) hiIdx = i;
+            if (l < candles[loIdx][2]) loIdx = i;
             const x = toX(i);
             const isUp = c >= o;
             const yH = toY(h);
             const yL = toY(l);
             const yTop = toY(Math.max(o, c));
             const yBot = toY(Math.min(o, c));
-            const bodyH = Math.max(2.5, yBot - yTop);
+            const bodyH = Math.max(2, yBot - yTop);
 
-            // Wick
             ctx.strokeStyle = isUp ? '#4ade80' : '#ff6b5b';
-            ctx.lineWidth = 1.6;
+            ctx.lineWidth = 1.3;
             ctx.beginPath();
             ctx.moveTo(Math.round(x) + 0.5, yH);
             ctx.lineTo(Math.round(x) + 0.5, yL);
             ctx.stroke();
 
-            // Body with subtle PO vertical sheen
             const grad = ctx.createLinearGradient(0, yTop, 0, yTop + bodyH);
             if (isUp) {
-                grad.addColorStop(0, '#34d363');
-                grad.addColorStop(1, '#18a34a');
+                grad.addColorStop(0, '#2ce065');
+                grad.addColorStop(1, '#16a34a');
             } else {
-                grad.addColorStop(0, '#ff5c4d');
+                grad.addColorStop(0, '#ff5947');
                 grad.addColorStop(1, '#dc2626');
             }
-            drawRoundedRect(ctx, x - candleW / 2, yTop, candleW, bodyH, 1.8);
+            drawRoundedRect(ctx, x - candleW / 2, yTop, candleW, bodyH, 1.5);
             ctx.fillStyle = grad;
             ctx.fill();
         }
+
+        // Local high/low price tags (like Pocket Option)
+        ctx.font = '600 9.5px ui-monospace, Consolas, monospace';
+        const hiVal = candles[hiIdx][1], loVal = candles[loIdx][2];
+        const hiX = toX(hiIdx), hiY = toY(hiVal);
+        const loX = toX(loIdx), loY = toY(loVal);
+        ctx.fillStyle = 'rgba(148, 163, 184, 0.72)';
+        ctx.fillText(hiVal.toFixed(this.digits), Math.max(padL + 2, Math.min(W - padR - 46, hiX - 18)), Math.max(padT + 10, hiY - 5));
+        ctx.fillText(loVal.toFixed(this.digits), Math.max(padL + 2, Math.min(W - padR - 46, loX - 18)), Math.min(padT + plotH - 4, loY + 11));
 
         // 7. Signal / Entry lines & Live Pocket Option P&L Badge!
         const sigX = padL + (this.preCount - startIdx) * stepX;
@@ -719,6 +791,50 @@ class PoChartEngine {
         ctx.fillStyle = '#fff';
         ctx.font = '700 10px ui-monospace, Consolas, monospace';
         ctx.fillText(livePrice.toFixed(this.digits), W - padR + 6, liveY + 3.5);
+
+        // 9. Stylish RSI 14 sub-panel at bottom
+        ctx.strokeStyle = 'rgba(148, 163, 184, 0.16)';
+        ctx.lineWidth = 1;
+        ctx.beginPath(); ctx.moveTo(padL, rsiTop - 4); ctx.lineTo(W - padR, rsiTop - 4); ctx.stroke();
+
+        // RSI 70 / 30 shaded band
+        const y70 = toRsiY(70), y30 = toRsiY(30);
+        ctx.fillStyle = 'rgba(148, 163, 184, 0.04)';
+        ctx.fillRect(padL, y70, plotW, y30 - y70);
+
+        [70, 50, 30].forEach(lvl => {
+            const ry = Math.round(toRsiY(lvl)) + 0.5;
+            ctx.save();
+            ctx.setLineDash(lvl === 50 ? [2, 3] : [4, 4]);
+            ctx.strokeStyle = lvl === 70 ? 'rgba(255, 75, 58, 0.35)' : (lvl === 30 ? 'rgba(34, 197, 94, 0.35)' : 'rgba(148, 163, 184, 0.14)');
+            ctx.beginPath(); ctx.moveTo(padL, ry); ctx.lineTo(W - padR, ry); ctx.stroke();
+            ctx.restore();
+            ctx.fillStyle = '#64748b';
+            ctx.font = '9.5px ui-monospace, Consolas, monospace';
+            ctx.fillText(String(lvl), W - padR + 7, ry + 3);
+        });
+
+        const rsiPts = [];
+        for (let i = startIdx; i < endIdx; i++) {
+            rsiPts.push({ x: toX(i), y: toRsiY(inds.rsi[i]) });
+        }
+        if (rsiPts.length >= 2) {
+            ctx.save();
+            ctx.beginPath();
+            drawSmoothCurve(ctx, rsiPts);
+            ctx.strokeStyle = '#a3e635';
+            ctx.lineWidth = 1.6;
+            ctx.shadowColor = 'rgba(163, 230, 53, 0.35)';
+            ctx.shadowBlur = 4;
+            ctx.stroke();
+            ctx.restore();
+        }
+        const curRsi = inds.rsi[endIdx - 1];
+        ctx.fillStyle = 'rgba(148, 163, 184, 0.78)';
+        ctx.font = '700 9.5px -apple-system, sans-serif';
+        ctx.fillText(`RSI 14`, padL + 4, rsiTop + 9);
+        ctx.fillStyle = curRsi >= 70 ? '#ff6b5b' : (curRsi <= 30 ? '#4ade80' : '#a3e635');
+        ctx.fillText(curRsi.toFixed(0), padL + 42, rsiTop + 9);
 
         ctx.restore();
     }
@@ -823,12 +939,12 @@ function renderSetupModule() {
                 </div>
 
                 <div class="info-box">
-                    <h3>⚡ 2. Алгоритм клика в ValutaBot</h3>
+                    <h3>⚡ 2. Весь функционал ValutaBot</h3>
                     <ul>
-                        <li><b>График в PO</b>: Японские свечи, ТФ в PO = ТФ в боте (лучше всего держат ручной клик <span class="code-chip">S15</span> и <span class="code-chip">S10</span>).</li>
-                        <li><b>Колонка активов</b>: левая колонка <b>FX LIVE</b> (6 мажоров: <span class="code-chip">EUR/USD</span>, <span class="code-chip">GBP/USD</span>, <span class="code-chip">USD/CAD</span>, <span class="code-chip">AUD/USD</span>, <span class="code-chip">USD/JPY</span>, <span class="code-chip">USD/CHF</span>).</li>
-                        <li><b>Светофор</b>: жмём «Получить анализ», когда индикатор <b>ЗЕЛЁНЫЙ (<span class="code-chip">0:00</span>)</b>.</li>
-                        <li><b>Пропускаем</b>: <span class="code-chip">OTC (51–52%)</span>, JPY-кроссы (<span class="code-chip">EUR/JPY, GBP/JPY, AUD/JPY</span>), уверенность <span class="code-chip">&lt;65%</span> и выплату <span class="code-chip">&lt;80%</span>.</li>
+                        <li><b>Две колонки активов</b>: <span class="code-chip">FX LIVE</span> (живой валютный рынок в будни) и <span class="code-chip">OTC 24/7</span> (круглосуточно, включая выходные).</li>
+                        <li><b>Линейка таймфреймов</b>: выбирай любой темп от <span class="code-chip">S5 / S10 / S15 / S30</span> до <span class="code-chip">M1 / M3 / M5</span> — ставь такой же таймфрейм в Pocket Option.</li>
+                        <li><b>Живой светофор (<span class="code-chip">0:00</span>)</b>: зелёный индикатор показывает лучший момент нажать «Получить анализ» прямо на открытии свечи.</li>
+                        <li><b>Погода рынка и шкала %</b>: смотри сессию, фазу рынка, шум и фактический винрейт пары прямо в карточке сигнала.</li>
                     </ul>
                 </div>
 
@@ -845,7 +961,7 @@ function renderSetupModule() {
                 <div class="info-box">
                     <h3>🧠 4. Чеклист перед кликом (2 секунды)</h3>
                     <ul>
-                        <li>Живой FX-мажор, уверенность <b>&ge; 65%</b>, выплата <b>&ge; 80%</b>?</li>
+                        <li>Светофор зелёный (<span class="code-chip">0:00</span>) и таймфрейм в PO совпадает с ботом?</li>
                         <li>Впереди <b>нет потолка/пола</b> («входа в стену»)?</li>
                         <li>Не встаёшь против <b>«паровоза» без теней</b> и не покупаешь далеко от EMA?</li>
                         <li>За 2 секунды свайпа цена <b>не улетела далеко</b> в сторону сигнала?</li>
@@ -1040,8 +1156,8 @@ function renderPracticeView() {
 
     state.answered = false;
     const isExam = state.module === 'exam';
-    const isWarnPair = /OTC|JPY/i.test(sc.pair) && !/USD\/JPY/i.test(sc.pair);
-    const isWarnProb = sc.botProb < 65;
+    const isWarnPair = false;
+    const isWarnProb = false;
 
     const root = document.getElementById('appRoot');
     root.innerHTML = `
