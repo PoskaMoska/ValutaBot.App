@@ -23,6 +23,32 @@
 
 * { box-sizing: border-box; margin: 0; padding: 0; }
 
+html {
+    color-scheme: dark;
+    scrollbar-width: thin;
+    scrollbar-color: rgba(124, 92, 255, 0.45) #060912;
+}
+
+/* Custom dark fintech scrollbar (Chrome / Edge / Safari / WebView) */
+::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+}
+::-webkit-scrollbar-track {
+    background: #060912;
+}
+::-webkit-scrollbar-thumb {
+    background: linear-gradient(180deg, rgba(124, 92, 255, 0.55), rgba(56, 189, 248, 0.42));
+    border-radius: 999px;
+    border: 2px solid #060912;
+}
+::-webkit-scrollbar-thumb:hover {
+    background: linear-gradient(180deg, rgba(124, 92, 255, 0.85), rgba(56, 189, 248, 0.7));
+}
+::-webkit-scrollbar-corner {
+    background: #060912;
+}
+
 body {
     font-family: var(--font-sans);
     background:
