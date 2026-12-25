@@ -1724,6 +1724,100 @@ function renderSetupModule() {
         <section class="card">
             <div class="card-head">
                 <div>
+                    <h2>Как читать свечу за 10 секунд</h2>
+                    <p class="card-sub">Если ты впервые видишь свечной график — вот вся анатомия одной свечи, которая понадобится во всех уроках.</p>
+                </div>
+                <span class="badge badge-purple">База графика</span>
+            </div>
+
+            <div class="candle-anatomy">
+                <div class="candle-svg-box">
+                    <svg viewBox="0 0 540 220" fill="none" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Строение зелёной свечи, красной свечи и свечи торможения с длинной тенью">
+                        <defs>
+                            <linearGradient id="bullGrad" x1="0" y1="0" x2="0" y2="1">
+                                <stop offset="0%" stop-color="#34e870"/>
+                                <stop offset="100%" stop-color="#15803d"/>
+                            </linearGradient>
+                            <linearGradient id="bearGrad" x1="0" y1="0" x2="0" y2="1">
+                                <stop offset="0%" stop-color="#ff6250"/>
+                                <stop offset="100%" stop-color="#b91c1c"/>
+                            </linearGradient>
+                            <filter id="glowG" x="-30%" y="-20%" width="160%" height="140%">
+                                <feDropShadow dx="0" dy="0" stdDeviation="5" flood-color="#22c55e" flood-opacity="0.32"/>
+                            </filter>
+                            <filter id="glowR" x="-30%" y="-20%" width="160%" height="140%">
+                                <feDropShadow dx="0" dy="0" stdDeviation="5" flood-color="#ff4b3a" flood-opacity="0.32"/>
+                            </filter>
+                        </defs>
+
+                        <!-- Subtle grid lines -->
+                        <line x1="16" y1="45" x2="524" y2="45" stroke="rgba(148,163,184,0.08)" stroke-dasharray="4 4"/>
+                        <line x1="16" y1="110" x2="524" y2="110" stroke="rgba(148,163,184,0.08)" stroke-dasharray="4 4"/>
+                        <line x1="16" y1="175" x2="524" y2="175" stroke="rgba(148,163,184,0.08)" stroke-dasharray="4 4"/>
+
+                        <!-- 1. BULL CANDLE (GREEN) -->
+                        <line x1="112" y1="30" x2="112" y2="188" stroke="#4ade80" stroke-width="2.6" stroke-linecap="round"/>
+                        <rect x="94" y="64" width="36" height="88" rx="5" fill="url(#bullGrad)" filter="url(#glowG)"/>
+                        <!-- Callout lines (Bull) -->
+                        <line x1="116" y1="32" x2="152" y2="32" stroke="rgba(148,163,184,0.5)" stroke-width="1"/>
+                        <circle cx="112" cy="32" r="3" fill="#4ade80"/>
+                        <text x="157" y="35" fill="#94a3b8" font-size="10.5" font-family="Plus Jakarta Sans, sans-serif" font-weight="600">Максимум (тень)</text>
+
+                        <line x1="132" y1="68" x2="152" y2="68" stroke="rgba(74,222,128,0.65)" stroke-width="1"/>
+                        <text x="157" y="71" fill="#86efac" font-size="10.5" font-family="Plus Jakarta Sans, sans-serif" font-weight="700">Закрытие ▲</text>
+
+                        <line x1="132" y1="108" x2="152" y2="108" stroke="rgba(148,163,184,0.45)" stroke-width="1"/>
+                        <text x="157" y="111" fill="#f8fafc" font-size="10.5" font-family="Plus Jakarta Sans, sans-serif" font-weight="700">Тело свечи</text>
+
+                        <line x1="132" y1="148" x2="152" y2="148" stroke="rgba(74,222,128,0.65)" stroke-width="1"/>
+                        <text x="157" y="151" fill="#cbd5e1" font-size="10.5" font-family="Plus Jakarta Sans, sans-serif" font-weight="600">Открытие</text>
+
+                        <line x1="116" y1="186" x2="152" y2="186" stroke="rgba(148,163,184,0.5)" stroke-width="1"/>
+                        <circle cx="112" cy="186" r="3" fill="#4ade80"/>
+                        <text x="157" y="189" fill="#94a3b8" font-size="10.5" font-family="Plus Jakarta Sans, sans-serif" font-weight="600">Минимум (тень)</text>
+
+                        <text x="112" y="210" text-anchor="middle" fill="#4ade80" font-size="11.5" font-family="Plus Jakarta Sans, sans-serif" font-weight="800">РОСТ (ВВЕРХ)</text>
+
+                        <!-- 2. BEAR CANDLE (RED) -->
+                        <line x1="300" y1="30" x2="300" y2="188" stroke="#ff6b5b" stroke-width="2.6" stroke-linecap="round"/>
+                        <rect x="282" y="64" width="36" height="88" rx="5" fill="url(#bearGrad)" filter="url(#glowR)"/>
+                        <line x1="320" y1="68" x2="338" y2="68" stroke="rgba(255,107,91,0.65)" stroke-width="1"/>
+                        <text x="343" y="71" fill="#cbd5e1" font-size="10.5" font-family="Plus Jakarta Sans, sans-serif" font-weight="600">Открытие</text>
+
+                        <line x1="320" y1="148" x2="338" y2="148" stroke="rgba(255,107,91,0.65)" stroke-width="1"/>
+                        <text x="343" y="151" fill="#fca5a5" font-size="10.5" font-family="Plus Jakarta Sans, sans-serif" font-weight="700">Закрытие ▼</text>
+
+                        <text x="300" y="210" text-anchor="middle" fill="#ff6b5b" font-size="11.5" font-family="Plus Jakarta Sans, sans-serif" font-weight="800">ПАДЕНИЕ (ВНИЗ)</text>
+
+                        <!-- 3. BRAKE WICK CANDLE (REJECTION) -->
+                        <line x1="464" y1="30" x2="464" y2="162" stroke="#ff6b5b" stroke-width="2.6" stroke-linecap="round"/>
+                        <circle cx="464" cy="48" r="16" stroke="#f59e0b" stroke-width="1.8" stroke-dasharray="3 3"/>
+                        <rect x="448" y="124" width="32" height="24" rx="4" fill="url(#bearGrad)"/>
+                        <text x="464" y="22" text-anchor="middle" fill="#fde68a" font-size="10" font-family="Plus Jakarta Sans, sans-serif" font-weight="700">Длинная тень</text>
+                        <text x="464" y="210" text-anchor="middle" fill="#fde68a" font-size="11.5" font-family="Plus Jakarta Sans, sans-serif" font-weight="800">ТОРМОЖЕНИЕ</text>
+                    </svg>
+                </div>
+
+                <div class="candle-notes">
+                    <div class="cn-item">
+                        <strong style="color:var(--green)">Тело свечи (прямоугольник)</strong>
+                        <span>Показывает, куда и насколько сильно сдвинулась цена за время свечи. Большое тело без теней = сильный «паровоз».</span>
+                    </div>
+                    <div class="cn-item">
+                        <strong style="color:var(--amber)">Тень / фитиль (тонкая линия)</strong>
+                        <span>Показывает, докуда цена доходила, но её оттолкнули обратно. Длинная тень у границы канала = импульс затормозил.</span>
+                    </div>
+                    <div class="cn-item">
+                        <strong style="color:var(--cyan)">Крошечное тело с тенями (Доджи)</strong>
+                        <span>Цена почти не сдвинулась — на рынке неопределённость (пила). Такие участки лучше пропускать.</span>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <section class="card">
+            <div class="card-head">
+                <div>
                     <h2>Интерактивный калькулятор риска: Флэт vs Догон</h2>
                     <p class="card-sub">Покрути ползунки и посмотри реальную математику: почему выплата решает безубыток, а догон сжигает депозит на первой же серии из 5 минусов.</p>
                 </div>
