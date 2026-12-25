@@ -1,14 +1,15 @@
-import { SETUP_QUIZ, TRAINER_SCENARIOS } from './trainer-data.js?v=20261225_v3';
+import { SETUP_QUIZ, TRAINER_SCENARIOS } from './trainer-data.js?v=20261225_v5';
 
 const STORAGE_KEY = 'vbot_trainer_progress_v2';
 const VOICEOVER_ENABLED = false; // Enable once ElevenLabs / real studio MP3s are placed in /audio/trainer/
 
-const TF_SECONDS = { s5: 5, s10: 10, s15: 15, s30: 30 };
+const TF_SECONDS = { s5: 5, s10: 10, s15: 15, s30: 30, m1: 60 };
 
 const state = {
     module: 'setup',
     sfxOn: true,
-    selectedTf: 's5', // User-selectable timeframe: s5 (5s), s10 (10s), s15 (15s), s30 (30s)
+    selectedTf: 's15', // Native reference TF (user can switch S5 / S10 / S15 / S30 / M1 -> real OHLC rebuild!)
+    speedMult: 1, // 1x real-time or 3x accelerated (handy for S30 / M1)
     progress: loadProgress(),
     view: 'lesson', // 'lesson' | 'practice' | 'summary'
     caseIdx: 0,
@@ -312,17 +313,11 @@ class PoChartEngine {
         this.canvas = canvas;
         this.scenario = scenario;
         this.options = options;
-        this.startIdx = 5; // 19 pre-candles + 5 post-candles = 24 bars
-        this.preCount = scenario.preCount;
-        this.allCandles = scenario.candles;
+        this.startIdx = 5; // 19 pre-candles + post-candles
         this.digits = scenario.pair.includes('JPY') ? 3 : 5;
-        this.tfSec = TF_SECONDS[options.tf || state.selectedTf] || 5;
-
-        // Precompute calm keyframes for every post-candle
-        this.postKeyframes = [];
-        for (let k = this.preCount; k < this.allCandles.length; k++) {
-            this.postKeyframes.push(buildCalmCandleKeyframes(this.allCandles[k], 12));
-        }
+        this.tfKey = options.tf || state.selectedTf || 's15';
+        this.tfSec = TF_SECONDS[this.tfKey] || 15;
+        this.speedMult = options.speedMult || state.speedMult || 1;
 
         this.mode = 'idle';
         this.choice = null;
@@ -335,20 +330,51 @@ class PoChartEngine {
 
         this.curMinP = null;
         this.curMaxP = null;
+        this.loadSeriesForTf(this.tfKey);
         this.start();
     }
 
-    setTimeframe(tfKey) {
-        const nextSec = TF_SECONDS[tfKey] || 5;
-        if (nextSec === this.tfSec) return;
-        // Preserve relative progress if currently playing
-        if (this.mode === 'playing') {
-            const elapsed = (performance.now() - this.playStartTs) / 1000;
-            const ratio = elapsed / this.tfSec;
-            this.tfSec = nextSec;
-            this.playStartTs = performance.now() - ratio * this.tfSec * 1000;
+    loadSeriesForTf(tfKey) {
+        const series = this.scenario.tfSeries && this.scenario.tfSeries[tfKey];
+        if (series && series.candles && series.candles.length) {
+            this.allCandles = series.candles;
+            this.preCount = series.preCount;
         } else {
-            this.tfSec = nextSec;
+            this.allCandles = this.scenario.candles;
+            this.preCount = this.scenario.preCount;
+        }
+        this.tfKey = tfKey;
+        this.tfSec = TF_SECONDS[tfKey] || 15;
+        this.postKeyframes = [];
+        for (let k = this.preCount; k < this.allCandles.length; k++) {
+            this.postKeyframes.push(buildCalmCandleKeyframes(this.allCandles[k], 14));
+        }
+    }
+
+    getExpiryClosePrice() {
+        return this.allCandles[this.preCount][3];
+    }
+
+    setSpeed(mult) {
+        if (mult === this.speedMult) return;
+        if (this.mode === 'playing') {
+            const elapsedReal = (performance.now() - this.playStartTs) / 1000;
+            const simElapsed = elapsedReal * this.speedMult;
+            this.speedMult = mult;
+            this.playStartTs = performance.now() - (simElapsed / this.speedMult) * 1000;
+        } else {
+            this.speedMult = mult;
+        }
+    }
+
+    setTimeframe(tfKey) {
+        if (tfKey === this.tfKey) return;
+        this.loadSeriesForTf(tfKey);
+        if (this.mode === 'playing') {
+            // Restart playback cleanly on the new real timeframe candles
+            this.playStartTs = performance.now();
+            this.expiryFired = false;
+            this.completeFired = false;
         }
     }
 
@@ -388,14 +414,14 @@ class PoChartEngine {
             return { candles: pre, expiryFrac: 0, expiryDone: false, remSec: this.tfSec };
         }
 
-        const elapsed = (ts - this.playStartTs) / 1000;
-        const barSec = this.tfSec; // Honest 1:1 candle duration matching selected TF!
+        const elapsedReal = (ts - this.playStartTs) / 1000;
+        const elapsed = elapsedReal * this.speedMult;
+        const barSec = this.tfSec; // Honest 1:1 candle duration (or 3x when accelerated)
         const postCount = this.allCandles.length - this.preCount;
 
         if (this.options.loopDemo) {
-            // In lesson preview: show 2 full calm candles (expiry + confirmation) then pause 2.5s and smoothly restart
-            const demoBars = 2;
-            const totalDur = demoBars * barSec + 2.5;
+            const demoBars = Math.min(2, postCount);
+            const totalDur = demoBars * barSec + 2.5 * this.speedMult;
             const cycle = elapsed % totalDur;
             return this.evalPostProgress(pre, cycle, barSec, demoBars, false);
         }
@@ -629,7 +655,9 @@ class PoChartEngine {
             ctx.beginPath(); ctx.moveTo(expX, padT); ctx.lineTo(expX, padT + plotH); ctx.stroke();
             ctx.restore();
 
-            const flagTxt = `00:${remSec < 10 ? '0' : ''}${remSec}`;
+            const mm = Math.floor(remSec / 60);
+            const ss = remSec % 60;
+            const flagTxt = `${mm < 10 ? '0' : ''}${mm}:${ss < 10 ? '0' : ''}${ss}`;
             ctx.font = '700 10.5px "JetBrains Mono", monospace';
             const fw = ctx.measureText(flagTxt).width + 16;
             drawRoundedRect(ctx, expX - fw / 2, 2, fw, 17, 5);
@@ -826,9 +854,11 @@ class PoChartEngine {
 function tfSelectorMarkup(id) {
     return `
         <div class="tf-bar" id="${id}" role="group" aria-label="Таймфрейм свечи">
-            ${['s5', 's10', 's15', 's30'].map(tf => `
+            ${['s5', 's10', 's15', 's30', 'm1'].map(tf => `
                 <button type="button" class="tf-btn ${state.selectedTf === tf ? 'active' : ''}" data-tf="${tf}">${tf.toUpperCase()}</button>
             `).join('')}
+            <span class="tf-sep" aria-hidden="true"></span>
+            <button type="button" class="speed-btn ${state.speedMult > 1 ? 'fast' : ''}" data-role="speed" title="Темп воспроизведения (1x реальное время / 3x ускорение)">${state.speedMult}x</button>
         </div>
     `;
 }
@@ -837,6 +867,16 @@ function bindTfSelector(id, getEngine, onChange) {
     const bar = document.getElementById(id);
     if (!bar) return;
     bar.addEventListener('click', (e) => {
+        const spBtn = e.target.closest('[data-role="speed"]');
+        if (spBtn) {
+            sfxClick();
+            state.speedMult = state.speedMult === 1 ? 3 : 1;
+            spBtn.textContent = `${state.speedMult}x`;
+            spBtn.classList.toggle('fast', state.speedMult > 1);
+            const eng = getEngine();
+            if (eng) eng.setSpeed(state.speedMult);
+            return;
+        }
         const btn = e.target.closest('.tf-btn');
         if (!btn) return;
         const tf = btn.dataset.tf;
@@ -1368,7 +1408,7 @@ function handleDecision(choice, timedOut = false) {
 }
 
 function finalizeCase(sc, choice, timedOut) {
-    const exitPx = sc.candles[sc.preCount][3];
+    const exitPx = state.chartEngine ? state.chartEngine.getExpiryClosePrice() : sc.candles[sc.preCount][3];
     const userEntry = sc.userEntryPrice;
     const isDecisionRight = choice === sc.expected;
 
