@@ -1,4 +1,4 @@
-import { SETUP_QUIZ, TRAINER_SCENARIOS } from './trainer-data.js?v=20261225_v9';
+import { SETUP_QUIZ, TRAINER_SCENARIOS } from './trainer-data.js?v=20261225_v17';
 
 const STORAGE_KEY = 'vbot_trainer_progress_v3';
 const SKILLS_KEY = 'vbot_trainer_skills_v1';
@@ -746,7 +746,7 @@ class PoChartEngine {
             targetMax = Math.max(targetMax, c[1], inds.bbUp[i]);
         }
         const sc = this.scenario;
-        if (sc.levelPrice && (this.mode !== 'idle' || sc.module === 'walls' || this.options.loopDemo)) {
+        if (sc.levelPrice && (this.mode !== 'idle' || this.showHint || this.options.loopDemo)) {
             targetMin = Math.min(targetMin, sc.levelPrice);
             targetMax = Math.max(targetMax, sc.levelPrice);
         }
@@ -906,7 +906,7 @@ class PoChartEngine {
         }
 
         // 4. Clean Wall (Ceiling / Floor) zone — tag placed in open right future space (NEVER overlaps candles!)
-        if (sc.levelPrice && (this.mode !== 'idle' || sc.module === 'walls' || this.options.loopDemo)) {
+        if (sc.levelPrice && (this.mode !== 'idle' || this.showHint || this.options.loopDemo)) {
             const ly = Math.round(toY(sc.levelPrice)) + 0.5;
             const isCeil = sc.levelType === 'ceiling';
             ctx.fillStyle = isCeil ? 'rgba(239, 68, 68, 0.08)' : 'rgba(34, 197, 94, 0.08)';
@@ -1572,8 +1572,8 @@ const LESSON_META = {
             {
                 kind: 'warn', tag: 'Выбор темпа', title: 'S15 и S10 прощают задержку',
                 text: 'Если на S5 цена часто успевает убежать за 2 секунды — переключайся на S10 или S15: там эдж сохраняется гораздо лучше.',
-                demoId: 'm4', demoChoice: 'BUY',
-                caption: 'Пример 3 (Спокойный S15): комфортный таймфрейм с запасом времени на оценку и чистым плюсом',
+                demoId: 'm4', demoChoice: 'PUT',
+                caption: 'Пример 3 (Спокойный S15): микро-откат вверх перед сигналом ВНИЗ → чистый плюс с запасом',
             },
         ],
     },
@@ -2147,7 +2147,7 @@ function renderPracticeView() {
 
         <section class="card">
             <div class="arena-header">
-                <span class="badge badge-purple">${isFree ? `Свободный режим · ${sc.title}` : `${sc.title} · ${state.caseIdx + 1} / ${state.cases.length}`}</span>
+                <span class="badge badge-purple" id="caseBadge">${isFree ? `Свободный режим · Кейс #${state.freeTotal + 1}` : `Кейс ${state.caseIdx + 1} / ${state.cases.length} · Оцени график`}</span>
                 <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
                     ${canHint ? `
                     <button type="button" class="pill-btn" id="btnToggleHint" title="Подсветить ключевой паттерн прямо на графике">
@@ -2294,11 +2294,22 @@ function handleDecision(choice, timedOut = false) {
     if (choice === 'SKIP') sfxClick(); else sfxOrder();
 
     const sc = state.cases[state.caseIdx];
+    // Lock expiry execution to the signal's native timeframe (user can freely inspect S5..M1 before clicking!)
+    const nativeTf = sc.tf || 's15';
+    if (state.selectedTf !== nativeTf) {
+        state.selectedTf = nativeTf;
+        if (state.chartEngine) state.chartEngine.setTimeframe(nativeTf);
+        const tfBar = document.getElementById('practiceTfBar');
+        if (tfBar) tfBar.querySelectorAll('.tf-btn').forEach(b => b.classList.toggle('active', b.dataset.tf === nativeTf));
+        const tfCell = document.getElementById('sigTfVal');
+        if (tfCell) tfCell.textContent = nativeTf.toUpperCase();
+    }
+
     const statusEl = document.getElementById('chartStatus');
     if (statusEl) {
         statusEl.textContent = choice === 'SKIP'
-            ? `● Пропуск · ждём закрытие (${TF_SECONDS[state.selectedTf]}с)`
-            : `● Сделка открыта · экспирация ${TF_SECONDS[state.selectedTf]}с`;
+            ? `● Пропуск · смотрим закрытие (${TF_SECONDS[nativeTf]}с)`
+            : `● Сделка открыта · экспирация ${nativeTf.toUpperCase()} (${TF_SECONDS[nativeTf]}с)`;
         statusEl.style.color = '#fbbf24';
     }
 
@@ -2371,6 +2382,9 @@ function finalizeCase(sc, choice, timedOut) {
             statusEl.style.color = tradeWon ? '#4ade80' : '#ff6b5b';
         }
     }
+
+    const badgeEl = document.getElementById('caseBadge');
+    if (badgeEl) badgeEl.textContent = `Паттерн: ${sc.title}`;
 
     const fb = document.getElementById('caseFeedback');
     if (!fb) return;
