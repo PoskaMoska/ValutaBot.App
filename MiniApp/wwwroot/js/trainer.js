@@ -202,17 +202,18 @@ function bindVoicePlayer(id, audioUrl) {
     };
 }
 
-// ==================== INDICATORS MATH (BB 14/2, EMA 9, RSI 14) ====================
+// ==================== INDICATORS MATH (BB 20/2, EMA 9, RSI 14, ADX 14) ====================
 function computeIndicators(candles) {
+    const n = candles.length;
     const closes = candles.map(c => c[3]);
     const ema = [];
     const alpha = 2 / (9 + 1);
-    for (let i = 0; i < closes.length; i++) {
+    for (let i = 0; i < n; i++) {
         ema.push(i === 0 ? closes[i] : alpha * closes[i] + (1 - alpha) * ema[i - 1]);
     }
     const bbMid = [], bbUp = [], bbDn = [];
     const win = 14;
-    for (let i = 0; i < closes.length; i++) {
+    for (let i = 0; i < n; i++) {
         const from = Math.max(0, i - win + 1);
         const len = i - from + 1;
         let sum = 0;
@@ -228,7 +229,7 @@ function computeIndicators(candles) {
     const rsi = [];
     let avgGain = 0, avgLoss = 0;
     const rsiPeriod = 14;
-    for (let i = 0; i < closes.length; i++) {
+    for (let i = 0; i < n; i++) {
         if (i === 0) { rsi.push(50); continue; }
         const diff = closes[i] - closes[i - 1];
         const g = Math.max(0, diff);
@@ -243,7 +244,101 @@ function computeIndicators(candles) {
         const rs = avgLoss === 0 ? 100 : avgGain / avgLoss;
         rsi.push(avgLoss === 0 && avgGain === 0 ? 50 : 100 - 100 / (1 + rs));
     }
-    return { ema, bbMid, bbUp, bbDn, rsi };
+    // Wilder ADX 14
+    const adx = new Array(n).fill(20);
+    const adxP = 14;
+    let smTr = 0, smPlus = 0, smMinus = 0, smAdx = 20;
+    for (let i = 1; i < n; i++) {
+        const [, h, l] = candles[i];
+        const [, ph, pl, pc] = candles[i - 1];
+        const tr = Math.max(h - l, Math.abs(h - pc), Math.abs(l - pc));
+        const upMove = h - ph;
+        const dnMove = pl - l;
+        const pDm = (upMove > dnMove && upMove > 0) ? upMove : 0;
+        const mDm = (dnMove > upMove && dnMove > 0) ? dnMove : 0;
+        if (i <= adxP) {
+            smTr += tr;
+            smPlus += pDm;
+            smMinus += mDm;
+        } else {
+            smTr = smTr - smTr / adxP + tr;
+            smPlus = smPlus - smPlus / adxP + pDm;
+            smMinus = smMinus - smMinus / adxP + mDm;
+        }
+        const pDi = smTr > 1e-9 ? (100 * smPlus) / smTr : 0;
+        const mDi = smTr > 1e-9 ? (100 * smMinus) / smTr : 0;
+        const dx = (pDi + mDi) > 1e-9 ? (100 * Math.abs(pDi - mDi)) / (pDi + mDi) : 0;
+        smAdx = i === 1 ? dx : ((smAdx * (Math.min(i, adxP) - 1) + dx) / Math.min(i, adxP));
+        adx[i] = Math.max(5, Math.min(65, smAdx));
+    }
+    return { ema, bbMid, bbUp, bbDn, rsi, adx };
+}
+
+function drawBrokerMountains(ctx, W, plotT, plotH, padR) {
+    const right = W - padR;
+    const baseY = plotT + plotH;
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(0, plotT, right, plotH);
+    ctx.clip();
+
+    const ridges = [
+        {
+            colorTop: 'rgba(42, 53, 78, 0.34)',
+            colorBot: 'rgba(20, 25, 38, 0.04)',
+            pts: [
+                [0.00, 0.72], [0.09, 0.56], [0.17, 0.64], [0.27, 0.42], [0.36, 0.54],
+                [0.47, 0.25], [0.56, 0.45], [0.66, 0.34], [0.76, 0.49], [0.87, 0.32], [1.00, 0.52]
+            ]
+        },
+        {
+            colorTop: 'rgba(30, 39, 60, 0.52)',
+            colorBot: 'rgba(17, 22, 33, 0.08)',
+            pts: [
+                [0.00, 0.80], [0.12, 0.63], [0.22, 0.71], [0.33, 0.52], [0.43, 0.66],
+                [0.54, 0.39], [0.64, 0.58], [0.75, 0.44], [0.86, 0.60], [0.95, 0.48], [1.00, 0.62]
+            ]
+        },
+        {
+            colorTop: 'rgba(22, 29, 46, 0.68)',
+            colorBot: 'rgba(16, 20, 30, 0.14)',
+            pts: [
+                [0.00, 0.88], [0.15, 0.74], [0.28, 0.80], [0.41, 0.64], [0.52, 0.76],
+                [0.65, 0.59], [0.78, 0.73], [0.91, 0.66], [1.00, 0.78]
+            ]
+        }
+    ];
+
+    for (const r of ridges) {
+        ctx.beginPath();
+        ctx.moveTo(0, baseY);
+        for (const [fx, fy] of r.pts) {
+            ctx.lineTo(fx * right, plotT + fy * plotH);
+        }
+        ctx.lineTo(right, baseY);
+        ctx.closePath();
+        const g = ctx.createLinearGradient(0, plotT + plotH * 0.2, 0, baseY);
+        g.addColorStop(0, r.colorTop);
+        g.addColorStop(1, r.colorBot);
+        ctx.fillStyle = g;
+        ctx.fill();
+    }
+    ctx.restore();
+}
+
+function formatClockTime(unixSec) {
+    const d = new Date(unixSec * 1000);
+    const hh = String(d.getHours()).padStart(2, '0');
+    const mm = String(d.getMinutes()).padStart(2, '0');
+    return `${hh}:${mm}`;
+}
+
+function formatClockTimeSec(unixSec) {
+    const d = new Date(unixSec * 1000);
+    const hh = String(d.getHours()).padStart(2, '0');
+    const mm = String(d.getMinutes()).padStart(2, '0');
+    const ss = String(d.getSeconds()).padStart(2, '0');
+    return `${hh}:${mm}:${ss}`;
 }
 
 // ==================== CALM, REAL-TIME CANDLE PHYSICS ====================
@@ -337,11 +432,12 @@ class PoChartEngine {
         this.canvas = canvas;
         this.scenario = scenario;
         this.options = options;
-        this.startIdx = 5; // 19 pre-candles + post-candles
+        this.startIdx = 0; // Show full 24 pre-candles + post-candles for authentic broker density
         this.digits = scenario.pair.includes('JPY') ? 3 : 5;
         this.tfKey = options.tf || state.selectedTf || 's15';
         this.tfSec = TF_SECONDS[this.tfKey] || 15;
         this.speedMult = options.speedMult || state.speedMult || 1;
+        this.anchorUnixSec = Math.floor(Date.now() / 1000);
 
         this.mode = 'idle';
         this.choice = null;
@@ -355,6 +451,15 @@ class PoChartEngine {
 
         this.curMinP = null;
         this.curMaxP = null;
+        this.hoverPos = null;
+        this._onMouseMove = (e) => {
+            const r = this.canvas.getBoundingClientRect();
+            this.hoverPos = { x: e.clientX - r.left, y: e.clientY - r.top };
+        };
+        this._onMouseLeave = () => { this.hoverPos = null; };
+        this.canvas.addEventListener('mousemove', this._onMouseMove);
+        this.canvas.addEventListener('mouseleave', this._onMouseLeave);
+
         this.loadSeriesForTf(this.tfKey);
         this.start();
     }
@@ -420,6 +525,10 @@ class PoChartEngine {
         this.destroyed = true;
         if (this.rafId) cancelAnimationFrame(this.rafId);
         this.rafId = null;
+        if (this.canvas) {
+            this.canvas.removeEventListener('mousemove', this._onMouseMove);
+            this.canvas.removeEventListener('mouseleave', this._onMouseLeave);
+        }
     }
 
     triggerPlay(choice) {
@@ -511,7 +620,9 @@ class PoChartEngine {
         const startIdx = this.startIdx;
         const endIdx = candles.length;
         const maxBars = this.options.loopDemo ? (this.preCount + 2) : this.allCandles.length;
-        const totalSlots = maxBars - startIdx + 1.2;
+        // Authentic Pocket Option right-side future margin (~5.5 empty candle slots before right axis)
+        const futureSlots = 5.5;
+        const totalSlots = (maxBars - startIdx) + futureSlots;
 
         // Smooth Y-axis bounds
         let targetMin = Infinity, targetMax = -Infinity;
@@ -529,7 +640,7 @@ class PoChartEngine {
             targetMin = Math.min(targetMin, sc.userEntryPrice);
             targetMax = Math.max(targetMax, sc.userEntryPrice);
         }
-        const padP = Math.max((targetMax - targetMin) * 0.14, 1e-5);
+        const padP = Math.max((targetMax - targetMin) * 0.16, 1e-5);
         targetMin -= padP;
         targetMax += padP;
 
@@ -543,68 +654,88 @@ class PoChartEngine {
         const minP = this.curMinP;
         const maxP = this.curMaxP;
 
-        const padL = 12, padR = 68, padT = 20, padB = 22;
-        const rsiH = H >= 290 ? 64 : 52;
-        const gapH = 12;
+        const padL = 10, padR = 66, padT = 30, padB = 20;
+        const showAdx = H >= 340;
+        const rsiH = showAdx ? 48 : (H >= 280 ? 56 : 46);
+        const adxH = showAdx ? 44 : 0;
+        const gapH = 8;
+        const subTotalH = rsiH + (showAdx ? adxH + gapH : 0) + gapH;
         const plotW = W - padL - padR;
-        const plotH = H - padT - padB - rsiH - gapH;
+        const plotH = H - padT - padB - subTotalH;
         const rsiTop = padT + plotH + gapH;
+        const adxTop = rsiTop + rsiH + gapH;
         const toY = p => padT + ((maxP - p) / (maxP - minP)) * plotH;
         const toRsiY = v => rsiTop + ((100 - Math.max(0, Math.min(100, v))) / 100) * rsiH;
+        const toAdxY = v => adxTop + ((65 - Math.max(5, Math.min(65, v))) / 60) * adxH;
         const stepX = plotW / totalSlots;
         const toX = idx => padL + (idx - startIdx + 0.5) * stepX;
 
-        // 1. Deep stylish background
+        // 1. Pocket Option deep charcoal-slate background + misty mountain silhouette
         const bgGrad = ctx.createLinearGradient(0, 0, 0, H);
-        bgGrad.addColorStop(0, '#0e1629');
-        bgGrad.addColorStop(0.6, '#09101f');
-        bgGrad.addColorStop(1, '#060a14');
+        bgGrad.addColorStop(0, '#181e2c');
+        bgGrad.addColorStop(0.65, '#141925');
+        bgGrad.addColorStop(1, '#10141f');
         ctx.fillStyle = bgGrad;
         ctx.fillRect(0, 0, W, H);
 
-        const radGrad = ctx.createRadialGradient(W * 0.44, padT + plotH * 0.35, 10, W * 0.44, padT + plotH * 0.35, W * 0.55);
-        radGrad.addColorStop(0, 'rgba(56, 189, 248, 0.055)');
-        radGrad.addColorStop(1, 'rgba(15, 23, 42, 0)');
-        ctx.fillStyle = radGrad;
-        ctx.fillRect(0, 0, W, H);
+        drawBrokerMountains(ctx, W, 0, padT + plotH, padR);
 
-        // Subtle pair watermark
-        ctx.fillStyle = 'rgba(148, 163, 184, 0.045)';
-        ctx.font = '800 28px "Plus Jakarta Sans", sans-serif';
-        ctx.textAlign = 'center';
-        ctx.fillText(sc.pair, padL + plotW / 2, padT + plotH / 2 + 10);
-        ctx.textAlign = 'left';
-
-        // 2. Grid & price scale
-        ctx.strokeStyle = 'rgba(148, 163, 184, 0.06)';
+        // Top-left broker pair badge + subtle inline indicator info
+        ctx.save();
+        drawRoundedRect(ctx, padL + 2, 6, 94, 20, 5);
+        ctx.fillStyle = 'rgba(30, 39, 58, 0.85)';
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(148, 163, 184, 0.16)';
         ctx.lineWidth = 1;
-        for (let g = 0; g <= 4; g++) {
-            const y = Math.round(padT + (plotH * g) / 4) + 0.5;
-            ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(W - padR, y); ctx.stroke();
-            const pVal = maxP - ((maxP - minP) * g) / 4;
-            ctx.fillStyle = '#64748b';
-            ctx.font = '10.5px "JetBrains Mono", monospace';
-            ctx.fillText(pVal.toFixed(this.digits), W - padR + 7, y + 3.5);
-        }
-
-        ctx.strokeStyle = 'rgba(148, 163, 184, 0.14)';
-        ctx.beginPath(); ctx.moveTo(W - padR + 0.5, 0); ctx.lineTo(W - padR + 0.5, H - padB); ctx.stroke();
-
-        // Dynamic time marks matching selected TF
+        ctx.stroke();
+        ctx.fillStyle = '#e2e8f0';
+        ctx.font = '700 10.5px "Plus Jakarta Sans", sans-serif';
+        ctx.fillText(sc.pair, padL + 10, 19.5);
         ctx.fillStyle = '#64748b';
-        ctx.font = '10px "JetBrains Mono", monospace';
-        const markIndices = [startIdx + 2, startIdx + 8, startIdx + 14, this.preCount, this.preCount + 3];
-        for (const idx of markIndices) {
-            const x = toX(idx);
-            if (x > padL + 12 && x < W - padR - 20) {
-                ctx.strokeStyle = 'rgba(148, 163, 184, 0.04)';
-                ctx.beginPath(); ctx.moveTo(x, padT); ctx.lineTo(x, padT + plotH); ctx.stroke();
-                const offsetSec = (idx - this.preCount) * this.tfSec;
-                ctx.fillText(formatTimeOffset(offsetSec), x - 14, H - 6);
+        ctx.font = '600 9.5px "JetBrains Mono", monospace';
+        ctx.fillText(this.tfKey.toUpperCase(), padL + 70, 19.5);
+        ctx.restore();
+
+        // Precompute live price Y so grid labels never collide with live price pill
+        const lastBar = candles[endIdx - 1];
+        const livePrice = lastBar[3];
+        const liveX = toX(endIdx - 1);
+        const liveY = toY(livePrice);
+
+        // 2. Crisp razor-thin 1px broker grid & right price scale (anti-overlap)
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.045)';
+        ctx.lineWidth = 1;
+        const gridSteps = 5;
+        for (let g = 0; g <= gridSteps; g++) {
+            const y = Math.round(padT + (plotH * g) / gridSteps) + 0.5;
+            ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W - padR, y); ctx.stroke();
+            if (Math.abs(y - liveY) > 15) {
+                const pVal = maxP - ((maxP - minP) * g) / gridSteps;
+                ctx.fillStyle = '#738299';
+                ctx.font = '10px "JetBrains Mono", monospace';
+                ctx.fillText(pVal.toFixed(this.digits), W - padR + 7, y + 3.5);
             }
         }
 
-        // 3. Smooth Bollinger Bands & EMA 9
+        // Right price axis separator
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.09)';
+        ctx.beginPath(); ctx.moveTo(W - padR + 0.5, 0); ctx.lineTo(W - padR + 0.5, H - padB); ctx.stroke();
+
+        // Dynamic vertical grid & real broker clock timestamps along bottom
+        ctx.fillStyle = '#64748b';
+        ctx.font = '9.5px "JetBrains Mono", monospace';
+        const stepSlots = Math.max(4, Math.round(totalSlots / 6));
+        for (let idx = startIdx + 2; idx < startIdx + totalSlots - 1; idx += stepSlots) {
+            const x = Math.round(toX(idx)) + 0.5;
+            if (x > padL + 16 && x < W - padR - 24) {
+                ctx.strokeStyle = 'rgba(255, 255, 255, 0.035)';
+                ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H - padB); ctx.stroke();
+                const barUnix = this.anchorUnixSec + (idx - this.preCount) * this.tfSec;
+                ctx.fillText(formatClockTime(barUnix), x - 14, H - 5);
+            }
+        }
+
+        // 3. Authentic Pocket Option Bollinger Bands (olive cloud) & crisp teal EMA 9
         const upPts = [], dnPts = [], emaPts = [];
         for (let i = startIdx; i < endIdx; i++) {
             const x = toX(i);
@@ -618,139 +749,124 @@ class PoChartEngine {
             drawSmoothCurve(ctx, upPts);
             for (let i = dnPts.length - 1; i >= 0; i--) ctx.lineTo(dnPts[i].x, dnPts[i].y);
             ctx.closePath();
-            const bbGrad = ctx.createLinearGradient(0, padT, 0, padT + plotH);
-            bbGrad.addColorStop(0, 'rgba(132, 204, 22, 0.10)');
-            bbGrad.addColorStop(0.5, 'rgba(34, 197, 94, 0.04)');
-            bbGrad.addColorStop(1, 'rgba(234, 179, 8, 0.08)');
-            ctx.fillStyle = bbGrad;
+            ctx.fillStyle = 'rgba(110, 152, 68, 0.13)';
             ctx.fill();
 
             ctx.beginPath();
             drawSmoothCurve(ctx, upPts);
-            ctx.strokeStyle = 'rgba(163, 230, 53, 0.52)';
-            ctx.lineWidth = 1.2;
+            ctx.strokeStyle = 'rgba(138, 186, 78, 0.62)';
+            ctx.lineWidth = 1;
             ctx.stroke();
 
             ctx.beginPath();
             drawSmoothCurve(ctx, dnPts);
-            ctx.strokeStyle = 'rgba(250, 204, 21, 0.46)';
-            ctx.lineWidth = 1.2;
+            ctx.strokeStyle = 'rgba(176, 166, 72, 0.56)';
+            ctx.lineWidth = 1;
             ctx.stroke();
 
-            ctx.save();
             ctx.beginPath();
             drawSmoothCurve(ctx, emaPts);
-            ctx.strokeStyle = '#22d3ee';
-            ctx.lineWidth = 1.9;
-            ctx.shadowColor = 'rgba(34, 211, 238, 0.4)';
-            ctx.shadowBlur = 6;
+            ctx.strokeStyle = 'rgba(45, 212, 191, 0.78)';
+            ctx.lineWidth = 1.25;
             ctx.stroke();
-            ctx.restore();
         }
 
-        // 4. Wall (Ceiling / Floor) zone
+        // 4. Clean Wall (Ceiling / Floor) zone — tag placed in open right future space (NEVER overlaps candles!)
         if (sc.levelPrice && (this.mode !== 'idle' || sc.module === 'walls' || this.options.loopDemo)) {
-            const ly = toY(sc.levelPrice);
+            const ly = Math.round(toY(sc.levelPrice)) + 0.5;
             const isCeil = sc.levelType === 'ceiling';
-            ctx.fillStyle = isCeil ? 'rgba(255, 75, 58, 0.11)' : 'rgba(34, 197, 94, 0.11)';
-            ctx.fillRect(padL, ly - 5, plotW, 10);
+            ctx.fillStyle = isCeil ? 'rgba(239, 68, 68, 0.08)' : 'rgba(34, 197, 94, 0.08)';
+            ctx.fillRect(0, ly - 4, W - padR, 8);
 
             ctx.save();
-            ctx.setLineDash([6, 4]);
-            ctx.strokeStyle = isCeil ? 'rgba(255, 75, 58, 0.85)' : 'rgba(34, 197, 94, 0.85)';
-            ctx.lineWidth = 1.5;
-            ctx.beginPath(); ctx.moveTo(padL, ly); ctx.lineTo(W - padR, ly); ctx.stroke();
+            ctx.setLineDash([5, 4]);
+            ctx.strokeStyle = isCeil ? 'rgba(248, 113, 113, 0.72)' : 'rgba(74, 222, 128, 0.72)';
+            ctx.lineWidth = 1.1;
+            ctx.beginPath(); ctx.moveTo(0, ly); ctx.lineTo(W - padR, ly); ctx.stroke();
             ctx.restore();
 
             const txt = isCeil ? 'ПОТОЛОК · СТЕНА' : 'ПОЛ · СТЕНА';
-            ctx.font = '700 10px "Plus Jakarta Sans", sans-serif';
-            const tw = ctx.measureText(txt).width + 14;
-            drawRoundedRect(ctx, padL + 8, isCeil ? ly - 24 : ly + 8, tw, 18, 5);
-            ctx.fillStyle = isCeil ? 'rgba(185, 28, 28, 0.88)' : 'rgba(21, 128, 61, 0.88)';
+            ctx.font = '700 9px "Plus Jakarta Sans", sans-serif';
+            const tw = ctx.measureText(txt).width + 12;
+            const tx = W - padR - tw - 6;
+            const ty = isCeil ? Math.max(padT + 2, ly - 20) : Math.min(padT + plotH - 18, ly + 5);
+            drawRoundedRect(ctx, tx, ty, tw, 15, 4);
+            ctx.fillStyle = isCeil ? 'rgba(185, 28, 28, 0.86)' : 'rgba(21, 128, 61, 0.86)';
             ctx.fill();
             ctx.fillStyle = '#fff';
-            ctx.fillText(txt, padL + 15, (isCeil ? ly - 11.5 : ly + 20.5));
+            ctx.fillText(txt, tx + 6, ty + 10.5);
         }
 
-        // 5. Expiry vertical line with honest real-time countdown
-        const expX = padL + (this.preCount - startIdx + 1) * stepX;
-        if (expX < W - padR) {
+        // 5. Broker Expiry vertical line with white flag icon & «Время закрытия»
+        const expX = Math.round(padL + (this.preCount - startIdx + 1) * stepX) + 0.5;
+        if (expX < W - padR - 10) {
             ctx.save();
-            ctx.setLineDash([4, 4]);
             ctx.strokeStyle = this.mode === 'playing' && !expiryDone
-                ? 'rgba(251, 191, 36, 0.72)'
+                ? 'rgba(251, 191, 36, 0.65)'
                 : 'rgba(148, 163, 184, 0.28)';
-            ctx.lineWidth = 1.25;
-            ctx.beginPath(); ctx.moveTo(expX, padT); ctx.lineTo(expX, padT + plotH); ctx.stroke();
+            ctx.lineWidth = 1;
+            ctx.beginPath(); ctx.moveTo(expX, 16); ctx.lineTo(expX, padT + plotH); ctx.stroke();
             ctx.restore();
+
+            // Crisp miniature flag icon at top of expiry line
+            ctx.fillStyle = this.mode === 'playing' && !expiryDone ? '#fbbf24' : '#cbd5e1';
+            ctx.fillRect(expX - 0.5, 4, 1.5, 11);
+            ctx.fillRect(expX + 1, 4, 8, 6);
 
             const mm = Math.floor(remSec / 60);
             const ss = remSec % 60;
-            const flagTxt = `${mm < 10 ? '0' : ''}${mm}:${ss < 10 ? '0' : ''}${ss}`;
-            ctx.font = '700 10.5px "JetBrains Mono", monospace';
-            const fw = ctx.measureText(flagTxt).width + 16;
-            drawRoundedRect(ctx, expX - fw / 2, 2, fw, 17, 5);
-            ctx.fillStyle = this.mode === 'playing' && !expiryDone ? 'rgba(245, 158, 11, 0.92)' : 'rgba(30, 41, 59, 0.92)';
-            ctx.fill();
-            ctx.fillStyle = this.mode === 'playing' && !expiryDone ? '#090d16' : '#cbd5e1';
-            ctx.fillText(flagTxt, expX - fw / 2 + 8, 14);
+            const cdTxt = `${mm < 10 ? '0' : ''}${mm}:${ss < 10 ? '0' : ''}${ss}`;
+            ctx.font = '600 9px "Plus Jakarta Sans", sans-serif';
+            ctx.fillStyle = this.mode === 'playing' && !expiryDone ? '#fbbf24' : 'rgba(148, 163, 184, 0.72)';
+            ctx.fillText('Время закрытия', expX + 12, 11);
+            ctx.font = '700 9.5px "JetBrains Mono", monospace';
+            ctx.fillStyle = this.mode === 'playing' && !expiryDone ? '#fde68a' : '#94a3b8';
+            ctx.fillText(this.mode === 'playing' ? cdTxt : formatClockTimeSec(this.anchorUnixSec + this.tfSec), expX + 12, 22);
         }
 
-        // 6. Balanced candlesticks + local min/max tags
-        const candleW = Math.max(6, Math.min(18, stepX * 0.62));
+        // 6. Slender, razor-sharp broker candlesticks + subtle local min/max tags
+        const candleW = Math.max(4, Math.min(9.5, stepX * 0.48));
         let hiIdx = startIdx, loIdx = startIdx;
         for (let i = startIdx; i < endIdx; i++) {
             const [o, h, l, c] = candles[i];
             if (h > candles[hiIdx][1]) hiIdx = i;
             if (l < candles[loIdx][2]) loIdx = i;
-            const x = toX(i);
+            const x = Math.round(toX(i)) + 0.5;
             const isUp = c >= o;
             const yH = toY(h);
             const yL = toY(l);
             const yTop = toY(Math.max(o, c));
             const yBot = toY(Math.min(o, c));
-            const bodyH = Math.max(2, yBot - yTop);
+            const bodyH = Math.max(1.5, yBot - yTop);
 
-            ctx.strokeStyle = isUp ? '#4ade80' : '#ff6b5b';
-            ctx.lineWidth = 1.3;
+            const col = isUp ? '#22c55e' : '#f04438';
+            ctx.strokeStyle = col;
+            ctx.lineWidth = 1;
             ctx.beginPath();
-            ctx.moveTo(Math.round(x) + 0.5, yH);
-            ctx.lineTo(Math.round(x) + 0.5, yL);
+            ctx.moveTo(x, yH);
+            ctx.lineTo(x, yL);
             ctx.stroke();
 
-            const grad = ctx.createLinearGradient(0, yTop, 0, yTop + bodyH);
-            if (isUp) {
-                grad.addColorStop(0, '#2ce065');
-                grad.addColorStop(1, '#16a34a');
-            } else {
-                grad.addColorStop(0, '#ff5947');
-                grad.addColorStop(1, '#dc2626');
-            }
-            drawRoundedRect(ctx, x - candleW / 2, yTop, candleW, bodyH, 1.6);
-            ctx.fillStyle = grad;
-            ctx.fill();
+            ctx.fillStyle = col;
+            ctx.fillRect(x - candleW / 2, yTop, candleW, bodyH);
         }
 
-        ctx.font = '600 9.5px "JetBrains Mono", monospace';
+        ctx.font = '600 9px "JetBrains Mono", monospace';
         const hiVal = candles[hiIdx][1], loVal = candles[loIdx][2];
         const hiX = toX(hiIdx), hiY = toY(hiVal);
         const loX = toX(loIdx), loY = toY(loVal);
-        ctx.fillStyle = 'rgba(148, 163, 184, 0.72)';
-        ctx.fillText(hiVal.toFixed(this.digits), Math.max(padL + 2, Math.min(W - padR - 48, hiX - 18)), Math.max(padT + 10, hiY - 5));
-        ctx.fillText(loVal.toFixed(this.digits), Math.max(padL + 2, Math.min(W - padR - 48, loX - 18)), Math.min(padT + plotH - 4, loY + 11));
+        ctx.fillStyle = 'rgba(148, 163, 184, 0.58)';
+        ctx.fillText(hiVal.toFixed(this.digits), Math.max(padL + 2, Math.min(W - padR - 46, hiX - 18)), Math.max(padT + 10, hiY - 5));
+        ctx.fillText(loVal.toFixed(this.digits), Math.max(padL + 2, Math.min(W - padR - 46, loX - 18)), Math.min(padT + plotH - 4, loY + 11));
 
         // 7. Entry lines & Live Trade Badge
         const sigX = padL + (this.preCount - startIdx) * stepX;
-        const lastBar = candles[endIdx - 1];
-        const livePrice = lastBar[3];
-        const liveX = toX(endIdx - 1);
-        const liveY = toY(livePrice);
 
         const botY = toY(sc.botEntryPrice);
         ctx.save();
         ctx.setLineDash([4, 4]);
-        ctx.strokeStyle = 'rgba(139, 92, 246, 0.65)';
-        ctx.lineWidth = 1.2;
+        ctx.strokeStyle = 'rgba(139, 92, 246, 0.55)';
+        ctx.lineWidth = 1;
         ctx.beginPath(); ctx.moveTo(sigX - stepX * 0.5, botY); ctx.lineTo(W - padR, botY); ctx.stroke();
         ctx.restore();
 
@@ -761,14 +877,14 @@ class PoChartEngine {
         if (hasShift) {
             const isBetter = sc.botDir === 'BUY' ? entryPx < sc.botEntryPrice : entryPx > sc.botEntryPrice;
             ctx.strokeStyle = isBetter ? '#38bdf8' : '#fbbf24';
-            ctx.lineWidth = 1.7;
+            ctx.lineWidth = 1.4;
             ctx.beginPath(); ctx.moveTo(sigX, entryY); ctx.lineTo(W - padR, entryY); ctx.stroke();
 
             const lbl = isBetter ? 'ВХОД +2с · МИКРО-ОТКАТ' : 'ВХОД +2с · ПОЗДНО';
-            ctx.font = '700 9.5px "Plus Jakarta Sans", sans-serif';
+            ctx.font = '700 9px "Plus Jakarta Sans", sans-serif';
             const lw = ctx.measureText(lbl).width + 12;
             const lx = Math.max(padL + 6, Math.min(W - padR - lw - 6, sigX - lw * 0.4));
-            drawRoundedRect(ctx, lx, entryY - 22, lw, 17, 4);
+            drawRoundedRect(ctx, lx, entryY - 21, lw, 16, 4);
             ctx.fillStyle = isBetter ? 'rgba(2, 132, 199, 0.92)' : 'rgba(217, 119, 6, 0.92)';
             ctx.fill();
             ctx.fillStyle = '#fff';
@@ -776,52 +892,53 @@ class PoChartEngine {
         }
 
         const activeChoice = this.options.loopDemo ? this.options.demoChoice : this.choice;
+        let inTradeWinning = null;
         if (this.mode !== 'idle' && (activeChoice === 'BUY' || activeChoice === 'PUT')) {
             const evalPx = expiryDone ? this.allCandles[this.preCount][3] : livePrice;
             const winning = activeChoice === 'BUY' ? evalPx > entryPx : evalPx < entryPx;
-            const badgeColor = winning ? '#16a34a' : '#dc2626';
+            inTradeWinning = winning;
+            const badgeColor = winning ? '#22c55e' : '#f04438';
 
-            ctx.strokeStyle = winning ? 'rgba(34, 197, 94, 0.85)' : 'rgba(255, 75, 58, 0.85)';
-            ctx.lineWidth = 1.5;
+            ctx.strokeStyle = winning ? 'rgba(34, 197, 94, 0.85)' : 'rgba(240, 68, 56, 0.85)';
+            ctx.lineWidth = 1.25;
             ctx.beginPath(); ctx.moveTo(sigX, entryY); ctx.lineTo(W - padR, entryY); ctx.stroke();
 
             ctx.beginPath();
-            ctx.arc(sigX, entryY, 4.5, 0, Math.PI * 2);
-            ctx.fillStyle = activeChoice === 'BUY' ? '#22c55e' : '#ff4b3a';
+            ctx.arc(sigX, entryY, 4, 0, Math.PI * 2);
+            ctx.fillStyle = activeChoice === 'BUY' ? '#22c55e' : '#f04438';
             ctx.fill();
             ctx.strokeStyle = '#fff';
-            ctx.lineWidth = 1.5;
+            ctx.lineWidth = 1.4;
             ctx.stroke();
 
             const payoutAmt = (this.stake * (1 + sc.payout / 100)).toFixed(2);
             const badgeTxt = winning ? `+$${payoutAmt}` : `$0`;
-            ctx.font = '800 11px "JetBrains Mono", monospace';
-            const bw = ctx.measureText(badgeTxt).width + 16;
+            ctx.font = '700 10.5px "JetBrains Mono", monospace';
+            const bw = ctx.measureText(badgeTxt).width + 14;
             const bx = Math.max(padL + 6, Math.min(W - padR - bw - 6, sigX - bw / 2));
-            const by = Math.max(padT + 4, entryY - 28);
-            drawRoundedRect(ctx, bx, by, bw, 20, 10);
-            ctx.fillStyle = '#090d16';
+            const by = Math.max(padT + 4, entryY - 26);
+            drawRoundedRect(ctx, bx, by, bw, 19, 9);
+            ctx.fillStyle = '#101520';
             ctx.fill();
             ctx.strokeStyle = badgeColor;
-            ctx.lineWidth = 1.7;
+            ctx.lineWidth = 1.5;
             ctx.stroke();
             ctx.fillStyle = winning ? '#4ade80' : '#ff6b5b';
-            ctx.fillText(badgeTxt, bx + 8, by + 13.5);
+            ctx.fillText(badgeTxt, bx + 7, by + 13);
 
-            // Visual outcome highlight on the expiry candle once closed
             if (expiryDone) {
                 const expBarX = toX(this.preCount);
                 const closeY = toY(evalPx);
                 const topZ = Math.min(entryY, closeY);
                 const hZ = Math.max(3, Math.abs(closeY - entryY));
-                ctx.fillStyle = winning ? 'rgba(34, 197, 94, 0.16)' : 'rgba(255, 75, 58, 0.16)';
-                ctx.fillRect(expBarX - candleW * 0.7, topZ, candleW * 1.4, hZ);
+                ctx.fillStyle = winning ? 'rgba(34, 197, 94, 0.16)' : 'rgba(240, 68, 56, 0.16)';
+                ctx.fillRect(expBarX - candleW * 0.9, topZ, candleW * 1.8, hZ);
                 ctx.beginPath();
-                ctx.arc(expBarX, closeY, 4.5, 0, Math.PI * 2);
-                ctx.fillStyle = winning ? '#22c55e' : '#ff4b3a';
+                ctx.arc(expBarX, closeY, 4, 0, Math.PI * 2);
+                ctx.fillStyle = winning ? '#22c55e' : '#f04438';
                 ctx.fill();
                 ctx.strokeStyle = '#fff';
-                ctx.lineWidth = 1.6;
+                ctx.lineWidth = 1.5;
                 ctx.stroke();
             }
         }
@@ -831,72 +948,129 @@ class PoChartEngine {
             this.drawVisualCallouts(ctx, candles, inds, toX, toY, padL, padT, plotW, plotH, W, padR, stepX);
         }
 
-        // 8. Live price line, calm pulsing dot, and right-axis pill
-        ctx.save();
-        ctx.setLineDash([2, 3]);
-        ctx.strokeStyle = 'rgba(96, 165, 250, 0.5)';
+        // 8. Pocket Option live price hairline, pulsing dot, inline candle timer, and crisp blue price pill
+        const lyRound = Math.round(liveY) + 0.5;
+        ctx.strokeStyle = 'rgba(59, 130, 246, 0.52)';
         ctx.lineWidth = 1;
-        ctx.beginPath(); ctx.moveTo(padL, liveY); ctx.lineTo(W - padR, liveY); ctx.stroke();
-        ctx.restore();
+        ctx.beginPath(); ctx.moveTo(0, lyRound); ctx.lineTo(W - padR, lyRound); ctx.stroke();
 
         const pulse = 0.5 + 0.5 * Math.sin(ts * 0.004);
         ctx.beginPath();
-        ctx.arc(liveX, liveY, 4 + pulse * 4.5, 0, Math.PI * 2);
-        ctx.fillStyle = `rgba(96, 165, 250, ${0.28 - pulse * 0.18})`;
+        ctx.arc(liveX, liveY, 3.5 + pulse * 3.5, 0, Math.PI * 2);
+        ctx.fillStyle = `rgba(59, 130, 246, ${0.26 - pulse * 0.16})`;
         ctx.fill();
         ctx.beginPath();
-        ctx.arc(liveX, liveY, 2.8, 0, Math.PI * 2);
+        ctx.arc(liveX, liveY, 2.4, 0, Math.PI * 2);
         ctx.fillStyle = '#fff';
         ctx.fill();
 
-        drawRoundedRect(ctx, W - padR + 2, liveY - 9, padR - 4, 18, 4);
-        ctx.fillStyle = lastBar[3] >= lastBar[0] ? '#16a34a' : '#dc2626';
+        // Inline candle timer right next to current price (like Pocket Option's "S15 / 00:14")
+        if (liveX + 46 < W - padR) {
+            const mmC = Math.floor(remSec / 60);
+            const ssC = remSec % 60;
+            const tStr = `${mmC < 10 ? '0' : ''}${mmC}:${ssC < 10 ? '0' : ''}${ssC}`;
+            ctx.font = '600 9px "JetBrains Mono", monospace';
+            ctx.fillStyle = 'rgba(148, 163, 184, 0.78)';
+            ctx.fillText(this.tfKey.toUpperCase(), liveX + 10, lyRound - 3);
+            ctx.fillStyle = 'rgba(203, 213, 225, 0.85)';
+            ctx.fillText(tStr, liveX + 10, lyRound + 10);
+        }
+
+        drawRoundedRect(ctx, W - padR + 2, liveY - 9, padR - 4, 18, 3);
+        ctx.fillStyle = inTradeWinning === true ? '#16a34a' : (inTradeWinning === false ? '#dc2626' : '#3b82f6');
         ctx.fill();
         ctx.fillStyle = '#fff';
         ctx.font = '700 10px "JetBrains Mono", monospace';
         ctx.fillText(livePrice.toFixed(this.digits), W - padR + 6, liveY + 3.5);
 
-        // 9. RSI 14 sub-panel
-        ctx.strokeStyle = 'rgba(148, 163, 184, 0.16)';
+        // 8b. Interactive broker crosshair on hover
+        if (this.hoverPos && this.hoverPos.x > 0 && this.hoverPos.x < W - padR && this.hoverPos.y > padT && this.hoverPos.y < padT + plotH) {
+            const hx = Math.round(this.hoverPos.x) + 0.5;
+            const hy = Math.round(this.hoverPos.y) + 0.5;
+            ctx.save();
+            ctx.setLineDash([3, 3]);
+            ctx.strokeStyle = 'rgba(203, 213, 225, 0.28)';
+            ctx.lineWidth = 1;
+            ctx.beginPath(); ctx.moveTo(0, hy); ctx.lineTo(W - padR, hy); ctx.stroke();
+            ctx.beginPath(); ctx.moveTo(hx, padT); ctx.lineTo(hx, H - padB); ctx.stroke();
+            ctx.restore();
+
+            const hovPrice = maxP - ((hy - padT) / plotH) * (maxP - minP);
+            drawRoundedRect(ctx, W - padR + 2, hy - 8.5, padR - 4, 17, 3);
+            ctx.fillStyle = '#334155';
+            ctx.fill();
+            ctx.fillStyle = '#f8fafc';
+            ctx.font = '600 9.5px "JetBrains Mono", monospace';
+            ctx.fillText(hovPrice.toFixed(this.digits), W - padR + 6, hy + 3.5);
+        }
+
+        // 9. RSI 14 sub-panel (razor-thin Pocket Option style)
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.09)';
         ctx.lineWidth = 1;
-        ctx.beginPath(); ctx.moveTo(padL, rsiTop - 4); ctx.lineTo(W - padR, rsiTop - 4); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(0, rsiTop - 4); ctx.lineTo(W - padR, rsiTop - 4); ctx.stroke();
 
         const y70 = toRsiY(70), y30 = toRsiY(30);
-        ctx.fillStyle = 'rgba(148, 163, 184, 0.035)';
-        ctx.fillRect(padL, y70, plotW, y30 - y70);
+        ctx.fillStyle = 'rgba(148, 163, 184, 0.03)';
+        ctx.fillRect(0, y70, W - padR, y30 - y70);
 
         [70, 50, 30].forEach(lvl => {
             const ry = Math.round(toRsiY(lvl)) + 0.5;
-            ctx.save();
-            ctx.setLineDash(lvl === 50 ? [2, 3] : [4, 4]);
-            ctx.strokeStyle = lvl === 70 ? 'rgba(255, 75, 58, 0.34)' : (lvl === 30 ? 'rgba(34, 197, 94, 0.34)' : 'rgba(148, 163, 184, 0.12)');
-            ctx.beginPath(); ctx.moveTo(padL, ry); ctx.lineTo(W - padR, ry); ctx.stroke();
-            ctx.restore();
+            ctx.strokeStyle = lvl === 70 ? 'rgba(138, 186, 78, 0.25)' : (lvl === 30 ? 'rgba(217, 119, 6, 0.28)' : 'rgba(255, 255, 255, 0.06)');
+            ctx.beginPath(); ctx.moveTo(0, ry); ctx.lineTo(W - padR, ry); ctx.stroke();
             ctx.fillStyle = '#64748b';
-            ctx.font = '9.5px "JetBrains Mono", monospace';
+            ctx.font = '9px "JetBrains Mono", monospace';
             ctx.fillText(String(lvl), W - padR + 7, ry + 3);
         });
 
         const rsiPts = [];
         for (let i = startIdx; i < endIdx; i++) rsiPts.push({ x: toX(i), y: toRsiY(inds.rsi[i]) });
         if (rsiPts.length >= 2) {
-            ctx.save();
             ctx.beginPath();
             drawSmoothCurve(ctx, rsiPts);
             ctx.strokeStyle = '#a3e635';
-            ctx.lineWidth = 1.6;
-            ctx.shadowColor = 'rgba(163, 230, 53, 0.3)';
-            ctx.shadowBlur = 4;
+            ctx.lineWidth = 1.25;
             ctx.stroke();
-            ctx.restore();
         }
         const curRsi = inds.rsi[endIdx - 1];
-        ctx.fillStyle = 'rgba(148, 163, 184, 0.78)';
+        ctx.fillStyle = 'rgba(203, 213, 225, 0.8)';
         ctx.font = '700 9.5px "Plus Jakarta Sans", sans-serif';
-        ctx.fillText('RSI 14', padL + 4, rsiTop + 9);
+        ctx.fillText('RSI 14', padL + 2, rsiTop + 8);
         ctx.fillStyle = curRsi >= 70 ? '#ff6b5b' : (curRsi <= 30 ? '#4ade80' : '#a3e635');
         ctx.font = '700 9.5px "JetBrains Mono", monospace';
-        ctx.fillText(curRsi.toFixed(0), padL + 44, rsiTop + 9);
+        ctx.fillText(curRsi.toFixed(0), padL + 42, rsiTop + 8);
+
+        // 10. ADX 14 sub-panel (authentic Pocket Option orange line)
+        if (showAdx) {
+            ctx.strokeStyle = 'rgba(255, 255, 255, 0.09)';
+            ctx.lineWidth = 1;
+            ctx.beginPath(); ctx.moveTo(0, adxTop - 4); ctx.lineTo(W - padR, adxTop - 4); ctx.stroke();
+
+            [45, 25, 10].forEach(lvl => {
+                const ay = Math.round(toAdxY(lvl)) + 0.5;
+                ctx.strokeStyle = lvl === 25 ? 'rgba(249, 115, 22, 0.24)' : 'rgba(255, 255, 255, 0.05)';
+                ctx.beginPath(); ctx.moveTo(0, ay); ctx.lineTo(W - padR, ay); ctx.stroke();
+                ctx.fillStyle = '#64748b';
+                ctx.font = '9px "JetBrains Mono", monospace';
+                ctx.fillText(String(lvl), W - padR + 7, ay + 3);
+            });
+
+            const adxPts = [];
+            for (let i = startIdx; i < endIdx; i++) adxPts.push({ x: toX(i), y: toAdxY(inds.adx[i]) });
+            if (adxPts.length >= 2) {
+                ctx.beginPath();
+                drawSmoothCurve(ctx, adxPts);
+                ctx.strokeStyle = '#ea580c';
+                ctx.lineWidth = 1.25;
+                ctx.stroke();
+            }
+            const curAdx = inds.adx[endIdx - 1];
+            ctx.fillStyle = 'rgba(203, 213, 225, 0.8)';
+            ctx.font = '700 9.5px "Plus Jakarta Sans", sans-serif';
+            ctx.fillText('ADX 14', padL + 2, adxTop + 8);
+            ctx.fillStyle = '#fb923c';
+            ctx.font = '700 9.5px "JetBrains Mono", monospace';
+            ctx.fillText(curAdx.toFixed(0), padL + 45, adxTop + 8);
+        }
 
         ctx.restore();
     }
