@@ -2,7 +2,7 @@ import { SETUP_QUIZ, TRAINER_SCENARIOS } from './trainer-data.js?v=20261225_v9';
 
 const STORAGE_KEY = 'vbot_trainer_progress_v3';
 const SKILLS_KEY = 'vbot_trainer_skills_v1';
-const VOICEOVER_ENABLED = false; // Enable once ElevenLabs / real studio MP3s are placed in /audio/trainer/
+const VOICEOVER_ENABLED = true; // ElevenLabs eleven_multilingual_v2 studio MP3s in /audio/trainer/
 
 const TF_SECONDS = { s5: 5, s10: 10, s15: 15, s30: 30, m1: 60 };
 
@@ -154,7 +154,7 @@ function bindVoicePlayer(id, audioUrl) {
     const timeEl = wrap.querySelector('[data-role="time"]');
     const track = wrap.querySelector('[data-role="track"]');
     const fill = wrap.querySelector('[data-role="fill"]');
-    const audio = new Audio(`${audioUrl}?v=20261225_v4`);
+    const audio = new Audio(`${audioUrl}?v=20261225_v14`);
     audio.preload = 'metadata';
 
     let rafId = null;
@@ -2028,6 +2028,8 @@ function renderExamIntro() {
                 <button type="button" class="arena-tab ${state.arenaMode === 'free' ? 'active' : ''}" id="tabArenaFree">∞ Свободная тренировка</button>
             </div>
 
+            ${voicePlayerMarkup('vpExam', 'Голосовой разбор · Арена и экзамен')}
+
             ${state.arenaMode === 'exam' ? `
             <div class="setup-grid">
                 <div class="info-box">
@@ -2073,6 +2075,7 @@ function renderExamIntro() {
             `}
         </section>
     `;
+    bindVoicePlayer('vpExam', '/audio/trainer/exam.mp3');
     document.getElementById('tabArenaExam').onclick = () => { sfxClick(); state.arenaMode = 'exam'; renderExamIntro(); };
     document.getElementById('tabArenaFree').onclick = () => { sfxClick(); state.arenaMode = 'free'; renderExamIntro(); };
     const bExam = document.getElementById('btnStartExam');
