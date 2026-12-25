@@ -2591,4 +2591,32 @@ if (btnCopyCheat) {
     };
 }
 
+// ==================== TELEGRAM WEBAPP INTEGRATION (PRESERVE INITDATA ON BACK-TO-BOT) ====================
+try {
+    const tgApp = window.Telegram && window.Telegram.WebApp;
+    if (tgApp) {
+        tgApp.ready();
+        tgApp.expand();
+    }
+} catch (_) {}
+
+const btnOpenBot = document.getElementById('btnOpenBot');
+if (btnOpenBot) {
+    btnOpenBot.addEventListener('click', (e) => {
+        const search = window.location.search || '';
+        let hash = window.location.hash || '';
+        try {
+            const tgApp = window.Telegram && window.Telegram.WebApp;
+            if (tgApp && tgApp.initData && !hash.includes('tgWebAppData=')) {
+                const sep = hash && hash.length > 1 ? '&' : '#';
+                hash = `${hash}${sep}tgWebAppData=${encodeURIComponent(tgApp.initData)}`;
+            }
+        } catch (_) {}
+        if (search || hash) {
+            e.preventDefault();
+            window.location.assign(`/${search}${hash}`);
+        }
+    });
+}
+
 renderApp();

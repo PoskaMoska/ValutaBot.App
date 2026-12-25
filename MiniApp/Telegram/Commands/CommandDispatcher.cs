@@ -64,7 +64,7 @@ namespace ValutaBot.App.MiniApp.Telegram.Commands
                 }
                 else
                 {
-                    await TelegramBotService.SendGatedWelcome(token, chatId);
+                    await TelegramBotService.SendGatedWelcome(token, chatId, webAppUrl);
                 }
             }
         }

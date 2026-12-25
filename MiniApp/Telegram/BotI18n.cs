@@ -36,6 +36,13 @@ public static class BotI18n
         _ => "📊 Открыть TradeAI"
     };
 
+    public static string BtnTrainer(string lang) => lang switch
+    {
+        "uk" => "🎓 Тренажер (без ризику)",
+        "en" => "🎓 Trainer (risk-free)",
+        _ => "🎓 Тренажёр (без риска)"
+    };
+
     public static string BtnHelp(string lang) => lang switch
     {
         "uk" => "❓ Інструкція як користуватись ботом",
@@ -91,21 +98,24 @@ public static class BotI18n
     public static string GatedWelcome(string lang, string promoCode) => lang switch
     {
         "uk" => "🤖 <b>TradeAI — AI аналіз графіків</b>\n\n" +
-                "Щоб отримати доступ до аналізатора:\n" +
+                "🎓 <b>Спробуйте безкоштовний інтерактивний тренажер прямо зараз</b> — тренуйтесь на реальних графіках без реєстрації та ризику!\n\n" +
+                "Щоб відкрити доступ до бойового AI-аналізатора:\n" +
                 "1. Зареєструйтеся на Pocket Option\n" +
                 "2. Натисніть «Я зареєструвався»\n\n" +
                 "🎁 <b>Вам буде нараховано безкоштовний тест-драйв на 3 дні</b> для перевірки сигналів на демо-рахунку без ризику!\n" +
                 $"💎 Промокод <code>{promoCode}</code> дає <b>+60% бонус</b> до депозиту (від $50).\n\n" +
                 "Це займає 1 хвилину.",
         "en" => "🤖 <b>TradeAI — AI Chart Analysis</b>\n\n" +
-                "To unlock the analyzer:\n" +
+                "🎓 <b>Try our free interactive trainer right now</b> — practice on real charts with zero risk and no registration required!\n\n" +
+                "To unlock the live AI analyzer:\n" +
                 "1. Register on Pocket Option\n" +
                 "2. Tap \"I registered\"\n\n" +
                 "🎁 <b>You will get a free 3-day test drive</b> to test signals on a demo account with zero risk!\n" +
                 $"💎 Promo code <code>{promoCode}</code> gives a <b>+60% deposit bonus</b> (from $50).\n\n" +
                 "Takes less than 1 minute.",
         _ => "🤖 <b>TradeAI — AI анализ графиков</b>\n\n" +
-             "Для доступа к анализатору нужно:\n" +
+             "🎓 <b>Попробуйте бесплатный интерактивный тренажёр прямо сейчас</b> — тренируйтесь на реальных графиках без регистрации и риска!\n\n" +
+             "Чтобы открыть доступ к боевому AI-анализатору:\n" +
              "1. Зарегистрироваться на Pocket Option\n" +
              "2. Нажать «Я зарегистрировался»\n\n" +
              "🎁 <b>Вам будет начислен бесплатный тест-драйв на 3 дня</b> для проверки сигналов на демо-счёте без риска!\n" +

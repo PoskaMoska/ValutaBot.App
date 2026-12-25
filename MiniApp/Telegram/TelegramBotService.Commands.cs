@@ -69,16 +69,30 @@ public partial class TelegramBotService
         await SendMessageWithKeyboard(token, chatId, BotI18n.ChooseLanguagePrompt(lang), inlineKeyboard);
     }
 
-    internal static async Task SendGatedWelcome(string token, long chatId)
+    internal static string GetTrainerWebAppUrl(string baseUrl, long chatId, string botToken)
+    {
+        string cleanBase = string.IsNullOrWhiteSpace(baseUrl) ? _webAppUrl : baseUrl;
+        int qIdx = cleanBase.IndexOf('?');
+        if (qIdx >= 0) cleanBase = cleanBase[..qIdx];
+        string trainerBase = $"{cleanBase.TrimEnd('/')}/trainer.html";
+        return GetCustomWebAppUrl(trainerBase, chatId, botToken);
+    }
+
+    internal static async Task SendGatedWelcome(string token, long chatId, string? webAppUrl = null)
     {
         string lang = await ValutaBot.App.MiniApp.Data.Repositories.UserRepository.GetUserLanguageAsync(chatId);
         string promoCode = System.Net.WebUtility.HtmlEncode(GetReferralPromoCode());
         string text = BotI18n.GatedWelcome(lang, promoCode);
+        string trainerUrl = GetTrainerWebAppUrl(string.IsNullOrWhiteSpace(webAppUrl) ? _webAppUrl : webAppUrl, chatId, token);
 
         var inlineKeyboard = new
         {
             inline_keyboard = new object[]
             {
+                new object[]
+                {
+                    new { text = BotI18n.BtnTrainer(lang), web_app = new { url = trainerUrl } }
+                },
                 new object[]
                 {
                     new { text = BotI18n.BtnRegister(lang), url = BuildReferralUrl(chatId) }
@@ -113,6 +127,7 @@ public partial class TelegramBotService
     internal static object BuildUserReplyKeyboard(string token, long chatId, string webAppUrl, string lang = "ru")
     {
         string customUrl = GetCustomWebAppUrl(webAppUrl, chatId, token);
+        string trainerUrl = GetTrainerWebAppUrl(webAppUrl, chatId, token);
         return new
         {
             keyboard = new object[]
@@ -120,6 +135,10 @@ public partial class TelegramBotService
                 new object[]
                 {
                     new { text = BotI18n.BtnOpenApp(lang), web_app = new { url = customUrl } }
+                },
+                new object[]
+                {
+                    new { text = BotI18n.BtnTrainer(lang), web_app = new { url = trainerUrl } }
                 },
                 new object[]
                 {
@@ -135,13 +154,15 @@ public partial class TelegramBotService
     internal static object BuildAdminReplyKeyboard(string token, long chatId, string webAppUrl)
     {
         string customUrl = GetCustomWebAppUrl(webAppUrl, chatId, token);
+        string trainerUrl = GetTrainerWebAppUrl(webAppUrl, chatId, token);
         return new
         {
             keyboard = new object[]
             {
                 new object[]
                 {
-                    new { text = "📊 Открыть TradeAI", web_app = new { url = customUrl } }
+                    new { text = "📊 Открыть TradeAI", web_app = new { url = customUrl } },
+                    new { text = BotI18n.BtnTrainer("ru"), web_app = new { url = trainerUrl } }
                 },
                 new object[]
                 {

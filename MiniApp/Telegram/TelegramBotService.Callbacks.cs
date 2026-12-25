@@ -25,7 +25,7 @@ public partial class TelegramBotService
             else if (isAllowed)
                 await SendUserWelcome(token, chatId, webAppUrl);
             else
-                await SendGatedWelcome(token, chatId);
+                await SendGatedWelcome(token, chatId, webAppUrl);
             return;
         }
 
