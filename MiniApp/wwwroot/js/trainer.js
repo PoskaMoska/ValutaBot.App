@@ -313,29 +313,45 @@ function drawBrokerMountains(ctx, W, plotT, plotH, padR) {
     ctx.rect(0, plotT, right, plotH);
     ctx.clip();
 
+    // Subtle alpine mist glow behind the peaks (matches Pocket Option atmosphere)
+    const mist = ctx.createRadialGradient(right * 0.55, plotT + plotH * 0.35, 20, right * 0.55, plotT + plotH * 0.45, right * 0.65);
+    mist.addColorStop(0, 'rgba(65, 82, 118, 0.16)');
+    mist.addColorStop(1, 'rgba(18, 23, 35, 0)');
+    ctx.fillStyle = mist;
+    ctx.fillRect(0, plotT, right, plotH);
+
+    // 4 detailed jagged alpine mountain silhouettes with realistic peak geometry
     const ridges = [
         {
-            colorTop: 'rgba(42, 53, 78, 0.34)',
-            colorBot: 'rgba(20, 25, 38, 0.04)',
+            colorTop: 'rgba(54, 67, 96, 0.32)',
+            colorBot: 'rgba(20, 25, 38, 0.03)',
+            rim: 'rgba(148, 163, 184, 0.07)',
             pts: [
-                [0.00, 0.72], [0.09, 0.56], [0.17, 0.64], [0.27, 0.42], [0.36, 0.54],
-                [0.47, 0.25], [0.56, 0.45], [0.66, 0.34], [0.76, 0.49], [0.87, 0.32], [1.00, 0.52]
+                [0.00, 0.68], [0.05, 0.58], [0.09, 0.62], [0.14, 0.47], [0.18, 0.52],
+                [0.23, 0.38], [0.27, 0.44], [0.31, 0.34], [0.36, 0.46], [0.41, 0.39],
+                [0.46, 0.24], [0.50, 0.33], [0.54, 0.27], [0.59, 0.42], [0.64, 0.36],
+                [0.70, 0.22], [0.75, 0.34], [0.80, 0.29], [0.86, 0.43], [0.92, 0.35], [1.00, 0.48]
             ]
         },
         {
-            colorTop: 'rgba(30, 39, 60, 0.52)',
-            colorBot: 'rgba(17, 22, 33, 0.08)',
+            colorTop: 'rgba(38, 49, 74, 0.48)',
+            colorBot: 'rgba(18, 23, 35, 0.08)',
+            rim: 'rgba(148, 163, 184, 0.05)',
             pts: [
-                [0.00, 0.80], [0.12, 0.63], [0.22, 0.71], [0.33, 0.52], [0.43, 0.66],
-                [0.54, 0.39], [0.64, 0.58], [0.75, 0.44], [0.86, 0.60], [0.95, 0.48], [1.00, 0.62]
+                [0.00, 0.76], [0.06, 0.66], [0.12, 0.70], [0.17, 0.56], [0.22, 0.61],
+                [0.28, 0.48], [0.34, 0.58], [0.40, 0.44], [0.45, 0.53], [0.51, 0.36],
+                [0.57, 0.49], [0.62, 0.42], [0.68, 0.55], [0.74, 0.39], [0.81, 0.51],
+                [0.88, 0.45], [0.94, 0.57], [1.00, 0.52]
             ]
         },
         {
-            colorTop: 'rgba(22, 29, 46, 0.68)',
-            colorBot: 'rgba(16, 20, 30, 0.14)',
+            colorTop: 'rgba(26, 34, 54, 0.68)',
+            colorBot: 'rgba(15, 19, 30, 0.16)',
+            rim: null,
             pts: [
-                [0.00, 0.88], [0.15, 0.74], [0.28, 0.80], [0.41, 0.64], [0.52, 0.76],
-                [0.65, 0.59], [0.78, 0.73], [0.91, 0.66], [1.00, 0.78]
+                [0.00, 0.84], [0.08, 0.74], [0.15, 0.79], [0.23, 0.66], [0.31, 0.74],
+                [0.39, 0.60], [0.47, 0.71], [0.55, 0.56], [0.63, 0.68], [0.71, 0.59],
+                [0.79, 0.72], [0.87, 0.63], [0.95, 0.73], [1.00, 0.69]
             ]
         }
     ];
@@ -353,8 +369,67 @@ function drawBrokerMountains(ctx, W, plotT, plotH, padR) {
         g.addColorStop(1, r.colorBot);
         ctx.fillStyle = g;
         ctx.fill();
+
+        if (r.rim) {
+            ctx.beginPath();
+            for (let i = 0; i < r.pts.length; i++) {
+                const [fx, fy] = r.pts[i];
+                if (i === 0) ctx.moveTo(fx * right, plotT + fy * plotH);
+                else ctx.lineTo(fx * right, plotT + fy * plotH);
+            }
+            ctx.strokeStyle = r.rim;
+            ctx.lineWidth = 1;
+            ctx.stroke();
+        }
     }
+
+    // Soft atmospheric valley haze at bottom of plot
+    const haze = ctx.createLinearGradient(0, baseY - plotH * 0.22, 0, baseY);
+    haze.addColorStop(0, 'rgba(16, 21, 32, 0)');
+    haze.addColorStop(1, 'rgba(16, 21, 32, 0.55)');
+    ctx.fillStyle = haze;
+    ctx.fillRect(0, baseY - plotH * 0.22, right, plotH * 0.22);
     ctx.restore();
+}
+
+// Deterministic historical lead-in candles to give authentic Pocket Option density (~50+ bars)
+// without altering any real scenario candles, entry prices, or outcomes.
+function buildLeadInCandles(realCandles, count, seedStr) {
+    if (!realCandles || !realCandles.length || count <= 0) return [];
+    let h = 2166136261;
+    for (let i = 0; i < seedStr.length; i++) {
+        h ^= seedStr.charCodeAt(i);
+        h = Math.imul(h, 16777619);
+    }
+    const rand = () => {
+        h ^= h << 13; h ^= h >>> 17; h ^= h << 5;
+        return ((h >>> 0) % 10000) / 10000;
+    };
+
+    // Match real candle volatility scale
+    let avgRange = 0;
+    const sampleN = Math.min(12, realCandles.length);
+    for (let i = 0; i < sampleN; i++) {
+        avgRange += Math.max(realCandles[i][1] - realCandles[i][2], 1e-6);
+    }
+    avgRange = Math.max(avgRange / sampleN, 1e-5);
+
+    const rev = [];
+    let nextOpen = realCandles[0][0];
+    let drift = (rand() - 0.5) * avgRange * 0.35;
+    for (let k = 0; k < count; k++) {
+        // Gentle wave regimes so lead-in looks like real FX market swings
+        if (k % 7 === 0) drift = (rand() - 0.5) * avgRange * 0.55;
+        const c = nextOpen;
+        const body = (rand() - 0.5) * avgRange * 1.15 + drift;
+        const o = c - body;
+        const hi = Math.max(o, c) + rand() * avgRange * 0.55;
+        const lo = Math.min(o, c) - rand() * avgRange * 0.55;
+        rev.push([o, hi, lo, c]);
+        nextOpen = o;
+    }
+    rev.reverse();
+    return rev;
 }
 
 function formatClockTime(unixSec) {
@@ -463,7 +538,7 @@ class PoChartEngine {
         this.canvas = canvas;
         this.scenario = scenario;
         this.options = options;
-        this.startIdx = 0; // Show full 24 pre-candles + post-candles for authentic broker density
+        this.startIdx = 6; // Skip first 6 of 28 lead-in bars so BB/EMA/RSI/ADX are 100% warmed up; ~48+ dense bars visible!
         this.digits = scenario.pair.includes('JPY') ? 3 : 5;
         this.tfKey = options.tf || state.selectedTf || 's15';
         this.tfSec = TF_SECONDS[this.tfKey] || 15;
@@ -497,13 +572,18 @@ class PoChartEngine {
 
     loadSeriesForTf(tfKey) {
         const series = this.scenario.tfSeries && this.scenario.tfSeries[tfKey];
+        let baseCandles, basePreCount;
         if (series && series.candles && series.candles.length) {
-            this.allCandles = series.candles;
-            this.preCount = series.preCount;
+            baseCandles = series.candles;
+            basePreCount = series.preCount;
         } else {
-            this.allCandles = this.scenario.candles;
-            this.preCount = this.scenario.preCount;
+            baseCandles = this.scenario.candles;
+            basePreCount = this.scenario.preCount;
         }
+        const leadCount = 28;
+        const leadIn = buildLeadInCandles(baseCandles, leadCount, `${this.scenario.id || this.scenario.pair}_${tfKey}`);
+        this.allCandles = leadIn.concat(baseCandles);
+        this.preCount = basePreCount + leadCount;
         this.tfKey = tfKey;
         this.tfSec = TF_SECONDS[tfKey] || 15;
         this.postKeyframes = [];
@@ -635,24 +715,27 @@ class PoChartEngine {
         const rect = canvas.getBoundingClientRect();
         if (rect.width < 40 || rect.height < 40) return;
 
-        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        // True 1080p+ HiDPI supersampling (minimum 2x even on 1x monitors, up to 3x on Retina/mobile)
+        const dpr = Math.max(2, Math.min(window.devicePixelRatio || 1, 3));
         const W = Math.floor(rect.width);
         const H = Math.floor(rect.height);
-        if (canvas.width !== W * dpr || canvas.height !== H * dpr) {
-            canvas.width = W * dpr;
-            canvas.height = H * dpr;
+        if (canvas.width !== Math.round(W * dpr) || canvas.height !== Math.round(H * dpr)) {
+            canvas.width = Math.round(W * dpr);
+            canvas.height = Math.round(H * dpr);
         }
         const ctx = canvas.getContext('2d');
         ctx.save();
         ctx.scale(dpr, dpr);
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = 'high';
 
         const { candles, expiryDone, remSec } = this.buildLiveSeries(ts);
         const inds = computeIndicators(candles);
         const startIdx = this.startIdx;
         const endIdx = candles.length;
         const maxBars = this.options.loopDemo ? (this.preCount + 2) : this.allCandles.length;
-        // Authentic Pocket Option right-side future margin (~5.5 empty candle slots before right axis)
-        const futureSlots = 5.5;
+        // Authentic Pocket Option right-side future margin (~8 empty slots before right price axis)
+        const futureSlots = 8.0;
         const totalSlots = (maxBars - startIdx) + futureSlots;
 
         // Smooth Y-axis bounds
@@ -712,20 +795,34 @@ class PoChartEngine {
 
         drawBrokerMountains(ctx, W, 0, padT + plotH, padR);
 
-        // Top-left broker pair badge + subtle inline indicator info
+        // Top-left authentic Pocket Option broker HUD (pair pill + live UTC clock + inline BB tag)
         ctx.save();
-        drawRoundedRect(ctx, padL + 2, 6, 94, 20, 5);
-        ctx.fillStyle = 'rgba(30, 39, 58, 0.85)';
+        drawRoundedRect(ctx, padL, 7, 118, 22, 6);
+        ctx.fillStyle = 'rgba(28, 36, 54, 0.88)';
         ctx.fill();
-        ctx.strokeStyle = 'rgba(148, 163, 184, 0.16)';
+        ctx.strokeStyle = 'rgba(148, 163, 184, 0.18)';
         ctx.lineWidth = 1;
         ctx.stroke();
-        ctx.fillStyle = '#e2e8f0';
+        // Dual currency flag dots
+        ctx.beginPath(); ctx.arc(padL + 11, 18, 4.2, 0, Math.PI * 2); ctx.fillStyle = '#2563eb'; ctx.fill();
+        ctx.beginPath(); ctx.arc(padL + 18, 18, 4.2, 0, Math.PI * 2); ctx.fillStyle = '#ef4444'; ctx.fill();
+        ctx.fillStyle = '#f1f5f9';
         ctx.font = '700 10.5px "Plus Jakarta Sans", sans-serif';
-        ctx.fillText(sc.pair, padL + 10, 19.5);
-        ctx.fillStyle = '#64748b';
-        ctx.font = '600 9.5px "JetBrains Mono", monospace';
-        ctx.fillText(this.tfKey.toUpperCase(), padL + 70, 19.5);
+        ctx.fillText(sc.pair, padL + 27, 21.5);
+        ctx.fillStyle = '#94a3b8';
+        ctx.font = '700 9px "JetBrains Mono", monospace';
+        ctx.fillText(this.tfKey.toUpperCase(), padL + 90, 21.5);
+
+        // Live broker clock & indicator tag underneath
+        const nowSec = Math.floor(Date.now() / 1000);
+        const tzH = -Math.round(new Date().getTimezoneOffset() / 60);
+        const tzStr = `UTC${tzH >= 0 ? '+' : ''}${tzH}`;
+        ctx.fillStyle = 'rgba(148, 163, 184, 0.68)';
+        ctx.font = '600 9px "JetBrains Mono", monospace';
+        ctx.fillText(`${formatClockTimeSec(nowSec)} ${tzStr}`, padL + 2, 41);
+        ctx.fillStyle = 'rgba(163, 230, 53, 0.65)';
+        ctx.font = '600 9px "Plus Jakarta Sans", sans-serif';
+        ctx.fillText('Bollinger 20/2 · EMA 9', padL + 2, 53);
         ctx.restore();
 
         // Precompute live price Y so grid labels never collide with live price pill
@@ -861,8 +958,8 @@ class PoChartEngine {
             ctx.fillText(this.mode === 'playing' ? cdTxt : formatClockTimeSec(this.anchorUnixSec + this.tfSec), expX + 12, 24);
         }
 
-        // 6. Slender, razor-sharp broker candlesticks + subtle local min/max tags
-        const candleW = Math.max(4, Math.min(7.5, stepX * 0.40));
+        // 6. High-density, razor-sharp pixel-snapped broker candlesticks + subtle local min/max tags
+        const candleW = Math.max(3, Math.min(6.5, Math.floor(stepX * 0.56)));
         let hiIdx = startIdx, loIdx = startIdx;
         for (let i = startIdx; i < endIdx; i++) {
             const [o, h, l, c] = candles[i];
@@ -870,10 +967,10 @@ class PoChartEngine {
             if (l < candles[loIdx][2]) loIdx = i;
             const x = Math.round(toX(i)) + 0.5;
             const isUp = c >= o;
-            const yH = toY(h);
-            const yL = toY(l);
-            const yTop = toY(Math.max(o, c));
-            const yBot = toY(Math.min(o, c));
+            const yH = Math.round(toY(h));
+            const yL = Math.round(toY(l));
+            const yTop = Math.round(toY(Math.max(o, c)));
+            const yBot = Math.round(toY(Math.min(o, c)));
             const bodyH = Math.max(1.5, yBot - yTop);
 
             const col = isUp ? '#22c55e' : '#f04438';
@@ -885,7 +982,7 @@ class PoChartEngine {
             ctx.stroke();
 
             ctx.fillStyle = col;
-            ctx.fillRect(x - candleW / 2, yTop, candleW, bodyH);
+            ctx.fillRect(Math.round(x - candleW / 2), yTop, candleW, bodyH);
         }
 
         ctx.font = '600 9px "JetBrains Mono", monospace';
@@ -937,6 +1034,22 @@ class PoChartEngine {
             const winning = activeChoice === 'BUY' ? evalPx > entryPx : evalPx < entryPx;
             inTradeWinning = winning;
             const badgeColor = winning ? '#22c55e' : '#f04438';
+
+            // Pocket Option signature translucent profit zone (above entry for BUY, below entry for PUT)
+            const zoneW = Math.max(12, Math.min(W - padR, expX) - sigX);
+            if (activeChoice === 'BUY') {
+                const zGrad = ctx.createLinearGradient(0, entryY, 0, padT);
+                zGrad.addColorStop(0, 'rgba(34, 197, 94, 0.13)');
+                zGrad.addColorStop(1, 'rgba(34, 197, 94, 0.01)');
+                ctx.fillStyle = zGrad;
+                ctx.fillRect(sigX, padT, zoneW, Math.max(0, entryY - padT));
+            } else {
+                const zGrad = ctx.createLinearGradient(0, entryY, 0, padT + plotH);
+                zGrad.addColorStop(0, 'rgba(240, 68, 56, 0.13)');
+                zGrad.addColorStop(1, 'rgba(240, 68, 56, 0.01)');
+                ctx.fillStyle = zGrad;
+                ctx.fillRect(sigX, entryY, zoneW, Math.max(0, padT + plotH - entryY));
+            }
 
             ctx.strokeStyle = winning ? 'rgba(34, 197, 94, 0.85)' : 'rgba(240, 68, 56, 0.85)';
             ctx.lineWidth = 1.25;
