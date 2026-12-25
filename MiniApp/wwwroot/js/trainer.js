@@ -35,6 +35,7 @@ const state = {
     freeBestStreak: 0,
     freeSaved: 0.0,
     freeLastId: null,
+    freeBlindMode: false,
     hintUsed: false,
     chartEngine: null,
     lessonEngine: null,
@@ -562,9 +563,17 @@ class PoChartEngine {
             const r = this.canvas.getBoundingClientRect();
             this.hoverPos = { x: e.clientX - r.left, y: e.clientY - r.top };
         };
+        this._onTouchMove = (e) => {
+            if (!e.touches || !e.touches[0]) return;
+            const r = this.canvas.getBoundingClientRect();
+            this.hoverPos = { x: e.touches[0].clientX - r.left, y: e.touches[0].clientY - r.top };
+        };
         this._onMouseLeave = () => { this.hoverPos = null; };
         this.canvas.addEventListener('mousemove', this._onMouseMove);
         this.canvas.addEventListener('mouseleave', this._onMouseLeave);
+        this.canvas.addEventListener('touchstart', this._onTouchMove, { passive: true });
+        this.canvas.addEventListener('touchmove', this._onTouchMove, { passive: true });
+        this.canvas.addEventListener('touchend', this._onMouseLeave, { passive: true });
 
         this.loadSeriesForTf(this.tfKey);
         this.start();
@@ -639,6 +648,9 @@ class PoChartEngine {
         if (this.canvas) {
             this.canvas.removeEventListener('mousemove', this._onMouseMove);
             this.canvas.removeEventListener('mouseleave', this._onMouseLeave);
+            this.canvas.removeEventListener('touchstart', this._onTouchMove);
+            this.canvas.removeEventListener('touchmove', this._onTouchMove);
+            this.canvas.removeEventListener('touchend', this._onMouseLeave);
         }
     }
 
@@ -1167,6 +1179,26 @@ class PoChartEngine {
             ctx.fill();
             ctx.fillStyle = '#f8fafc';
             ctx.fillText(tHov, txH + 5, H - padB + 14);
+
+            // OHLC readout bar for the hovered candle
+            const barIdx = Math.round(hovIdx);
+            if (barIdx >= startIdx && barIdx < endIdx) {
+                const [bo, bh, bl, bc] = candles[barIdx];
+                const d = this.digits;
+                const ohlcTxt = `O ${bo.toFixed(d)}  H ${bh.toFixed(d)}  L ${bl.toFixed(d)}  C ${bc.toFixed(d)}`;
+                ctx.font = '600 10px "JetBrains Mono", monospace';
+                const ow = ctx.measureText(ohlcTxt).width + 16;
+                const ox = Math.max(padL + 4, W - padR - ow - 8);
+                const oy = padT + 4;
+                drawRoundedRect(ctx, ox, oy, ow, 20, 5);
+                ctx.fillStyle = 'rgba(15, 23, 42, 0.88)';
+                ctx.fill();
+                ctx.strokeStyle = 'rgba(148, 163, 184, 0.25)';
+                ctx.lineWidth = 1;
+                ctx.stroke();
+                ctx.fillStyle = bc >= bo ? '#4ade80' : '#ff6b5b';
+                ctx.fillText(ohlcTxt, ox + 8, oy + 13.5);
+            }
         }
 
         // 9. RSI 14 sub-panel (razor-thin Pocket Option style)
@@ -2161,7 +2193,11 @@ function renderPracticeView() {
                         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
                         <span>Подсказка</span>
                     </button>` : ''}
-                    ${isFree ? `<button type="button" class="pill-btn" id="btnResetFree">Сбросить счёт</button>` : `<button type="button" class="pill-btn" id="btnBackLesson">← К правилу</button>`}
+                    ${isFree ? `
+                    <button type="button" class="pill-btn ${state.freeBlindMode ? 'active' : ''}" id="btnBlindMode" title="Скрыть направление и % бота — чистый Price Action">
+                        <span>${state.freeBlindMode ? 'Чистый график: ВКЛ' : 'Чистый график'}</span>
+                    </button>
+                    <button type="button" class="pill-btn" id="btnResetFree">Сбросить счёт</button>` : `<button type="button" class="pill-btn" id="btnBackLesson">← К правилу</button>`}
                 </div>
             </div>
 
@@ -2174,9 +2210,9 @@ function renderPracticeView() {
                     <div class="lbl">Таймфрейм</div>
                     <div class="val" id="sigTfVal">${state.selectedTf.toUpperCase()}</div>
                 </div>
-                <div class="sig-cell ${sc.botDir === 'BUY' ? 'buy' : 'put'}">
+                <div class="sig-cell ${isFree && state.freeBlindMode ? '' : (sc.botDir === 'BUY' ? 'buy' : 'put')}" id="sigBotCell">
                     <div class="lbl">Сигнал бота</div>
-                    <div class="val">${sc.botDir === 'BUY' ? '▲ ВВЕРХ' : '▼ ВНИЗ'} ${sc.botProb}%</div>
+                    <div class="val" id="sigBotVal">${isFree && state.freeBlindMode ? 'Скрыт · Price Action' : `${sc.botDir === 'BUY' ? '▲ ВВЕРХ' : '▼ ВНИЗ'} ${sc.botProb}%`}</div>
                 </div>
                 <div class="sig-cell">
                     <div class="lbl">Выплата</div>
@@ -2204,7 +2240,7 @@ function renderPracticeView() {
                 <canvas id="trainerCanvas"></canvas>
             </div>
 
-            <div class="prompt-banner">${sc.prompt}</div>
+            <div class="prompt-banner">${isFree && state.freeBlindMode ? 'Режим чистого графика: оцени свечи, уровни, Bollinger, EMA, RSI и ADX самостоятельно — КУПИТЬ, ПРОДАТЬ или ПРОПУСТИТЬ?' : sc.prompt}</div>
 
             <div class="action-row">
                 <button type="button" class="act-btn btn-buy" id="btnBuy">▲ КУПИТЬ</button>
@@ -2248,6 +2284,14 @@ function renderPracticeView() {
             state.hintUsed = !state.hintUsed;
             btnHint.classList.toggle('hint-active', state.hintUsed);
             if (state.chartEngine) state.chartEngine.setHint(state.hintUsed);
+        };
+    }
+    const btnBlind = document.getElementById('btnBlindMode');
+    if (btnBlind) {
+        btnBlind.onclick = () => {
+            sfxClick();
+            state.freeBlindMode = !state.freeBlindMode;
+            renderPracticeView();
         };
     }
     const btnResetFree = document.getElementById('btnResetFree');
@@ -2392,6 +2436,10 @@ function finalizeCase(sc, choice, timedOut) {
 
     const badgeEl = document.getElementById('caseBadge');
     if (badgeEl) badgeEl.textContent = `Паттерн: ${sc.title}`;
+    const sigBotVal = document.getElementById('sigBotVal');
+    const sigBotCell = document.getElementById('sigBotCell');
+    if (sigBotVal) sigBotVal.textContent = `${sc.botDir === 'BUY' ? '▲ ВВЕРХ' : '▼ ВНИЗ'} ${sc.botProb}%`;
+    if (sigBotCell) sigBotCell.className = `sig-cell ${sc.botDir === 'BUY' ? 'buy' : 'put'}`;
 
     const fb = document.getElementById('caseFeedback');
     if (!fb) return;
