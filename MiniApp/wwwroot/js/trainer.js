@@ -226,28 +226,53 @@ function computeIndicators(candles) {
         bbUp.push(mean + 2 * std);
         bbDn.push(mean - 2 * std);
     }
-    const rsi = [];
-    let avgGain = 0, avgLoss = 0;
+    // Pre-warm RSI 14 & ADX 14 from initial window so early bars never spike/flatline at ceiling
+    const rsi = new Array(n).fill(50);
     const rsiPeriod = 14;
+    const warmN = Math.min(n - 1, 8);
+    let initG = 0, initL = 0;
+    for (let i = 1; i <= warmN; i++) {
+        const d = closes[i] - closes[i - 1];
+        initG += Math.max(0, d);
+        initL += Math.max(0, -d);
+    }
+    let avgGain = warmN > 0 ? Math.max(initG / warmN, 1e-6) : 1e-5;
+    let avgLoss = warmN > 0 ? Math.max(initL / warmN, 1e-6) : 1e-5;
     for (let i = 0; i < n; i++) {
-        if (i === 0) { rsi.push(50); continue; }
+        if (i === 0) {
+            const rs0 = avgGain / avgLoss;
+            rsi[0] = Math.max(18, Math.min(82, 100 - 100 / (1 + rs0)));
+            continue;
+        }
         const diff = closes[i] - closes[i - 1];
         const g = Math.max(0, diff);
         const l = Math.max(0, -diff);
-        if (i <= rsiPeriod) {
-            avgGain = (avgGain * (i - 1) + g) / i;
-            avgLoss = (avgLoss * (i - 1) + l) / i;
-        } else {
-            avgGain = (avgGain * (rsiPeriod - 1) + g) / rsiPeriod;
-            avgLoss = (avgLoss * (rsiPeriod - 1) + l) / rsiPeriod;
-        }
-        const rs = avgLoss === 0 ? 100 : avgGain / avgLoss;
-        rsi.push(avgLoss === 0 && avgGain === 0 ? 50 : 100 - 100 / (1 + rs));
+        avgGain = (avgGain * (rsiPeriod - 1) + g) / rsiPeriod;
+        avgLoss = (avgLoss * (rsiPeriod - 1) + l) / rsiPeriod;
+        const rs = avgLoss < 1e-9 ? 9 : avgGain / avgLoss;
+        rsi[i] = Math.max(12, Math.min(88, 100 - 100 / (1 + rs)));
     }
-    // Wilder ADX 14
-    const adx = new Array(n).fill(20);
+
+    // Warmed-up Wilder ADX 14 (organic broker range 12..48, zero flatline at ceiling)
+    const adx = new Array(n).fill(22);
     const adxP = 14;
-    let smTr = 0, smPlus = 0, smMinus = 0, smAdx = 20;
+    let wTr = 0, wPlus = 0, wMinus = 0;
+    for (let i = 1; i <= warmN; i++) {
+        const [, h, l] = candles[i];
+        const [, ph, pl, pc] = candles[i - 1];
+        wTr += Math.max(h - l, Math.abs(h - pc), Math.abs(l - pc));
+        const up = h - ph, dn = pl - l;
+        if (up > dn && up > 0) wPlus += up;
+        if (dn > up && dn > 0) wMinus += dn;
+    }
+    let smTr = Math.max(wTr, 1e-5);
+    let smPlus = wPlus;
+    let smMinus = wMinus;
+    const pDi0 = (100 * smPlus) / smTr;
+    const mDi0 = (100 * smMinus) / smTr;
+    let smAdx = (pDi0 + mDi0) > 1e-9 ? (100 * Math.abs(pDi0 - mDi0)) / (pDi0 + mDi0) : 22;
+    smAdx = Math.max(14, Math.min(38, smAdx));
+    adx[0] = smAdx;
     for (let i = 1; i < n; i++) {
         const [, h, l] = candles[i];
         const [, ph, pl, pc] = candles[i - 1];
@@ -256,20 +281,14 @@ function computeIndicators(candles) {
         const dnMove = pl - l;
         const pDm = (upMove > dnMove && upMove > 0) ? upMove : 0;
         const mDm = (dnMove > upMove && dnMove > 0) ? dnMove : 0;
-        if (i <= adxP) {
-            smTr += tr;
-            smPlus += pDm;
-            smMinus += mDm;
-        } else {
-            smTr = smTr - smTr / adxP + tr;
-            smPlus = smPlus - smPlus / adxP + pDm;
-            smMinus = smMinus - smMinus / adxP + mDm;
-        }
+        smTr = smTr - smTr / adxP + tr;
+        smPlus = smPlus - smPlus / adxP + pDm;
+        smMinus = smMinus - smMinus / adxP + mDm;
         const pDi = smTr > 1e-9 ? (100 * smPlus) / smTr : 0;
         const mDi = smTr > 1e-9 ? (100 * smMinus) / smTr : 0;
         const dx = (pDi + mDi) > 1e-9 ? (100 * Math.abs(pDi - mDi)) / (pDi + mDi) : 0;
-        smAdx = i === 1 ? dx : ((smAdx * (Math.min(i, adxP) - 1) + dx) / Math.min(i, adxP));
-        adx[i] = Math.max(5, Math.min(65, smAdx));
+        smAdx = (smAdx * (adxP - 1) + dx) / adxP;
+        adx[i] = Math.max(10, Math.min(52, smAdx));
     }
     return { ema, bbMid, bbUp, bbDn, rsi, adx };
 }
@@ -654,10 +673,10 @@ class PoChartEngine {
         const minP = this.curMinP;
         const maxP = this.curMaxP;
 
-        const padL = 10, padR = 66, padT = 30, padB = 20;
+        const padL = 10, padR = 74, padT = 32, padB = 22;
         const showAdx = H >= 340;
-        const rsiH = showAdx ? 48 : (H >= 280 ? 56 : 46);
-        const adxH = showAdx ? 44 : 0;
+        const rsiH = showAdx ? 54 : (H >= 280 ? 58 : 48);
+        const adxH = showAdx ? 50 : 0;
         const gapH = 8;
         const subTotalH = rsiH + (showAdx ? adxH + gapH : 0) + gapH;
         const plotW = W - padL - padR;
@@ -665,8 +684,9 @@ class PoChartEngine {
         const rsiTop = padT + plotH + gapH;
         const adxTop = rsiTop + rsiH + gapH;
         const toY = p => padT + ((maxP - p) / (maxP - minP)) * plotH;
-        const toRsiY = v => rsiTop + ((100 - Math.max(0, Math.min(100, v))) / 100) * rsiH;
-        const toAdxY = v => adxTop + ((65 - Math.max(5, Math.min(65, v))) / 60) * adxH;
+        // Reserve top 13px of each sub-pane for the indicator title so curves never cross RSI 14 / ADX 14 text
+        const toRsiY = v => (rsiTop + 13) + ((100 - Math.max(0, Math.min(100, v))) / 100) * (rsiH - 15);
+        const toAdxY = v => (adxTop + 13) + ((60 - Math.max(5, Math.min(60, v))) / 55) * (adxH - 15);
         const stepX = plotW / totalSlots;
         const toX = idx => padL + (idx - startIdx + 0.5) * stepX;
 
@@ -810,22 +830,22 @@ class PoChartEngine {
 
             // Crisp miniature flag icon at top of expiry line
             ctx.fillStyle = this.mode === 'playing' && !expiryDone ? '#fbbf24' : '#cbd5e1';
-            ctx.fillRect(expX - 0.5, 4, 1.5, 11);
-            ctx.fillRect(expX + 1, 4, 8, 6);
+            ctx.fillRect(expX - 0.5, 6, 1.5, 11);
+            ctx.fillRect(expX + 1, 6, 8, 6);
 
             const mm = Math.floor(remSec / 60);
             const ss = remSec % 60;
             const cdTxt = `${mm < 10 ? '0' : ''}${mm}:${ss < 10 ? '0' : ''}${ss}`;
             ctx.font = '600 9px "Plus Jakarta Sans", sans-serif';
             ctx.fillStyle = this.mode === 'playing' && !expiryDone ? '#fbbf24' : 'rgba(148, 163, 184, 0.72)';
-            ctx.fillText('Время закрытия', expX + 12, 11);
+            ctx.fillText('Время закрытия', expX + 12, 13);
             ctx.font = '700 9.5px "JetBrains Mono", monospace';
             ctx.fillStyle = this.mode === 'playing' && !expiryDone ? '#fde68a' : '#94a3b8';
-            ctx.fillText(this.mode === 'playing' ? cdTxt : formatClockTimeSec(this.anchorUnixSec + this.tfSec), expX + 12, 22);
+            ctx.fillText(this.mode === 'playing' ? cdTxt : formatClockTimeSec(this.anchorUnixSec + this.tfSec), expX + 12, 24);
         }
 
         // 6. Slender, razor-sharp broker candlesticks + subtle local min/max tags
-        const candleW = Math.max(4, Math.min(9.5, stepX * 0.48));
+        const candleW = Math.max(4, Math.min(7.5, stepX * 0.40));
         let hiIdx = startIdx, loIdx = startIdx;
         for (let i = startIdx; i < endIdx; i++) {
             const [o, h, l, c] = candles[i];
@@ -880,15 +900,17 @@ class PoChartEngine {
             ctx.lineWidth = 1.4;
             ctx.beginPath(); ctx.moveTo(sigX, entryY); ctx.lineTo(W - padR, entryY); ctx.stroke();
 
-            const lbl = isBetter ? 'ВХОД +2с · МИКРО-ОТКАТ' : 'ВХОД +2с · ПОЗДНО';
-            ctx.font = '700 9px "Plus Jakarta Sans", sans-serif';
-            const lw = ctx.measureText(lbl).width + 12;
-            const lx = Math.max(padL + 6, Math.min(W - padR - lw - 6, sigX - lw * 0.4));
-            drawRoundedRect(ctx, lx, entryY - 21, lw, 16, 4);
-            ctx.fillStyle = isBetter ? 'rgba(2, 132, 199, 0.92)' : 'rgba(217, 119, 6, 0.92)';
+            // Place +2s badge cleanly to the right of the expiry line (never collides with $0/+$3.68 pill)
+            const lbl = isBetter ? 'ВХОД +2с · ОТКАТ' : 'ВХОД +2с · ПОЗДНО';
+            ctx.font = '700 8.5px "Plus Jakarta Sans", sans-serif';
+            const lw = ctx.measureText(lbl).width + 10;
+            const lx = Math.max(padL + 6, Math.min(W - padR - lw - 4, expX + 8));
+            const lyTag = Math.max(padT + 4, Math.min(padT + plotH - 18, entryY - 19));
+            drawRoundedRect(ctx, lx, lyTag, lw, 15, 4);
+            ctx.fillStyle = isBetter ? 'rgba(2, 132, 199, 0.90)' : 'rgba(217, 119, 6, 0.90)';
             ctx.fill();
             ctx.fillStyle = '#fff';
-            ctx.fillText(lbl, lx + 6, entryY - 10);
+            ctx.fillText(lbl, lx + 5, lyTag + 10.5);
         }
 
         const activeChoice = this.options.loopDemo ? this.options.demoChoice : this.choice;
@@ -1002,6 +1024,19 @@ class PoChartEngine {
             ctx.fillStyle = '#f8fafc';
             ctx.font = '600 9.5px "JetBrains Mono", monospace';
             ctx.fillText(hovPrice.toFixed(this.digits), W - padR + 6, hy + 3.5);
+
+            // Bottom clock badge on crosshair
+            const hovIdx = (hx - padL) / stepX + startIdx - 0.5;
+            const hovUnix = this.anchorUnixSec + (hovIdx - this.preCount) * this.tfSec;
+            const tHov = formatClockTimeSec(hovUnix);
+            ctx.font = '600 9px "JetBrains Mono", monospace';
+            const twH = ctx.measureText(tHov).width + 10;
+            const txH = Math.max(4, Math.min(W - padR - twH - 2, hx - twH / 2));
+            drawRoundedRect(ctx, txH, H - padB + 3, twH, 16, 3);
+            ctx.fillStyle = '#334155';
+            ctx.fill();
+            ctx.fillStyle = '#f8fafc';
+            ctx.fillText(tHov, txH + 5, H - padB + 14);
         }
 
         // 9. RSI 14 sub-panel (razor-thin Pocket Option style)
@@ -1226,7 +1261,7 @@ class PoChartEngine {
             ctx.strokeStyle = '#fbbf24';
             ctx.lineWidth = 2.2;
             ctx.beginPath(); ctx.moveTo(sx, yBot); ctx.lineTo(sx, yUsr); ctx.stroke();
-            drawTag(sx, Math.min(yBot, yUsr) - 22, 'Цена уже улетела (+2с)', 'rgba(180, 83, 9, 0.94)');
+            drawTag(sx - 68, Math.min(yBot, yUsr) - 42, 'Цена уже улетела (+2с)', 'rgba(180, 83, 9, 0.94)');
             return;
         }
 
