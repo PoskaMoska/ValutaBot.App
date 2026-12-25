@@ -2470,7 +2470,7 @@ function renderSummaryView() {
             <div class="cta-bridge">
                 <div>
                     <h3>Ты готов к реальным сигналам TradeAI</h3>
-                    <p>Точность <strong>${pct}%</strong> и <strong>+$${state.savedBySkip.toFixed(2)}</strong> спасённых пропусками — отличная дисциплина. Попробуй 3 дня бесплатного тест-драйва на демо-счёте прямо в боте.</p>
+                    <p>Точность <strong>${pct}%</strong> и <strong>+$${state.savedBySkip.toFixed(2)}</strong> спасённых пропусками — отличная дисциплина. Переходи в TradeAI, чтобы применять навыки на реальных сигналах бота.</p>
                 </div>
                 <button type="button" class="act-btn btn-buy" style="padding:12px 18px" id="btnBridgeOpenBot">Открыть TradeAI →</button>
             </div>` : ''}

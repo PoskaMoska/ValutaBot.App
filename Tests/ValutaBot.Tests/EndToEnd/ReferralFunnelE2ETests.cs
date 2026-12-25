@@ -199,7 +199,7 @@ public class ReferralFunnelE2ETests : IClassFixture<ValutaBotTestFactory>
             Assert.Null(await RegistrationRepository.GetPocketRegistrationAsync("[uid]"));
             _output.WriteLine("[PASS] Step 2: Macro placeholder [uid] safely ignored");
 
-            // STEP 3: Real registration postback starts 3-day trial & grants immediate MiniApp access + session cookie
+            // STEP 3: Registration-only postback (without deposit) does NOT grant free trial access
             var regResp = await client.GetAsync($"/api/postback?secret={testSecret}&pocketId={testPocketId1}&chatId={testChatId1}&status=register");
             Assert.Equal(HttpStatusCode.OK, regResp.StatusCode);
 
@@ -208,32 +208,11 @@ public class ReferralFunnelE2ETests : IClassFixture<ValutaBotTestFactory>
             Assert.Equal(testChatId1, reg!.ChatId);
             Assert.True(reg.HasRegistered);
             Assert.False(reg.HasDeposited);
-            Assert.NotNull(reg.TrialStartedAt);
-            Assert.NotNull(reg.TrialEndsAt);
-            double trialHours = (reg.TrialEndsAt!.Value - reg.TrialStartedAt!.Value).TotalHours;
-            Assert.InRange(trialHours, 71.9, 72.1);
+            Assert.Null(reg.TrialStartedAt);
+            Assert.Null(reg.TrialEndsAt);
 
-            Assert.True(await TelegramBotService.IsUserAllowed(testChatId1));
-
-            string? sessionCookie = null;
-            using (var req = new HttpRequestMessage(HttpMethod.Post, "/api/auth/session"))
-            {
-                req.Headers.Add("X-Telegram-Init-Data", initData1);
-                var resp = await client.SendAsync(req);
-                Assert.Equal(HttpStatusCode.OK, resp.StatusCode);
-                Assert.True(resp.Headers.TryGetValues("Set-Cookie", out var cookies));
-                sessionCookie = cookies!.First(c => c.StartsWith(AuthService.SessionCookieName + "=")).Split(';')[0];
-            }
-            Assert.False(string.IsNullOrEmpty(sessionCookie));
-
-            // Cookie-only request to /api/analyze succeeds during 3-day trial
-            using (var req = new HttpRequestMessage(HttpMethod.Get, "/api/analyze?asset=EURUSD&timeframe=s5"))
-            {
-                req.Headers.Add("Cookie", sessionCookie);
-                var resp = await client.SendAsync(req);
-                Assert.Equal(HttpStatusCode.OK, resp.StatusCode);
-            }
-            _output.WriteLine("[PASS] Step 3: Registration postback -> 3-day trial (72h) -> MiniApp + Cookie access granted");
+            Assert.False(await TelegramBotService.IsUserAllowed(testChatId1));
+            _output.WriteLine("[PASS] Step 3: Registration postback recorded without granting free 3-day trial");
 
             // STEP 4: Hijack protection — another Telegram user cannot claim testPocketId1
             TelegramBotService.SetUserState(testChatId2, TelegramBotService.UserState.AwaitingId);
@@ -244,38 +223,11 @@ public class ReferralFunnelE2ETests : IClassFixture<ValutaBotTestFactory>
             Assert.False(await TelegramBotService.IsUserAllowed(testChatId2));
             _output.WriteLine("[PASS] Step 4: Anti-hijack protection prevented Chat2 from stealing Chat1's Pocket ID");
 
-            // STEP 5: TrialReminderBackgroundService live DB market stats & trade counter queries
-            var recentStats = await TrialReminderBackgroundService.GetRecentMarketStatsAsync();
-            Assert.True(recentStats.HasStats);
-            Assert.InRange(recentStats.OverallWinRate, 1.0, 100.0);
-            Assert.True(recentStats.TotalSignals > 0);
-            Assert.NotEmpty(recentStats.TopPairs);
-            int observedSignals = await TrialReminderBackgroundService.GetTradeCountBetweenAsync(DateTime.UtcNow.AddDays(-3), DateTime.UtcNow);
-            Assert.True(observedSignals >= 0);
-            string topPairsDesc = string.Join(", ", recentStats.TopPairs.Select(p => $"{p.Pair} ({p.WinRate:0.0}%)"));
-            _output.WriteLine($"[PASS] Step 5: Trial reminder live stats OK (WR={recentStats.OverallWinRate:0.0}%, TopPairs={topPairsDesc}, 3d signals={observedSignals})");
-
-            // STEP 6: Trial expiration automatically revokes MiniApp access & clears session cookie
-            reg.TrialStartedAt = DateTime.UtcNow.AddDays(-3).AddMinutes(-5);
-            reg.TrialEndsAt = DateTime.UtcNow.AddMinutes(-5);
-            await RegistrationRepository.SaveRegistrationAsync(reg);
-            TelegramBotService.InvalidateUserCache(testChatId1);
-
-            Assert.False(await TelegramBotService.IsUserAllowed(testChatId1));
-            using (var req = new HttpRequestMessage(HttpMethod.Post, "/api/auth/session"))
-            {
-                req.Headers.Add("Cookie", sessionCookie);
-                var resp = await client.SendAsync(req);
-                Assert.Equal(HttpStatusCode.Unauthorized, resp.StatusCode);
-                Assert.True(resp.Headers.TryGetValues("Set-Cookie", out var clearedCookies));
-                Assert.Contains(clearedCookies!, c => c.StartsWith(AuthService.SessionCookieName + "=;") || c.Contains("expires=Thu, 01 Jan 1970"));
-            }
-
-            // Anti-abuse: re-submitting same Pocket ID after expiry does NOT grant another 3 days
+            // STEP 5: Manual ID submission without deposit still keeps access locked until deposit
             TelegramBotService.SetUserState(testChatId1, TelegramBotService.UserState.AwaitingId);
             await submitCmd.ExecuteAsync(testChatId1, "", testPocketId1, false, fakeBotToken, "https://example.com");
             Assert.False(await TelegramBotService.IsUserAllowed(testChatId1));
-            _output.WriteLine("[PASS] Step 6: Expired trial revoked access, cleared cookie, blocked trial re-claim");
+            _output.WriteLine("[PASS] Step 5: Manual Pocket ID submit without deposit does not unlock live access");
 
             // STEP 7: Deposit postback (even with chatId=0!) preserves ChatId1, unlocks permanent access
             var depResp = await client.GetAsync($"/api/postback?secret={testSecret}&pocketId={testPocketId1}&chatId=0&status=deposit&deposit=50");

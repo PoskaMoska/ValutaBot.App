@@ -189,7 +189,7 @@ public partial class TelegramBotService : BackgroundService
                     await ValutaBot.App.MiniApp.Data.Repositories.UserRepository.AddAllowedUserAsync(chatId);
                     isAllowed = true;
                 }
-                else if (reg.TrialEndsAt.HasValue && reg.TrialEndsAt.Value > DateTime.UtcNow)
+                else if (false && reg.TrialEndsAt.HasValue) // 3-day trial removed
                 {
                     isAllowed = true;
                 }

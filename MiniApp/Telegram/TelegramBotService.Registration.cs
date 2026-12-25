@@ -111,10 +111,8 @@ public partial class TelegramBotService
                 await SendUserWelcome(token, reg.ChatId, _webAppUrl);
             }
         }
-        else if (isNewRegistration && reg.ChatId > 0 && !HasMetDepositThreshold(reg) && !reg.TrialStartedAt.HasValue)
+        else if (isNewRegistration && reg.ChatId > 0 && !HasMetDepositThreshold(reg))
         {
-            reg.TrialStartedAt = DateTime.UtcNow;
-            reg.TrialEndsAt = DateTime.UtcNow.AddDays(3);
             InvalidateUserCache(reg.ChatId);
             string? token = TelegramNotifier.GetToken();
             if (!string.IsNullOrEmpty(token))
@@ -122,8 +120,17 @@ public partial class TelegramBotService
                 string userLang = await ValutaBot.App.MiniApp.Data.Repositories.UserRepository.GetUserLanguageAsync(reg.ChatId);
                 string safePocketId = System.Net.WebUtility.HtmlEncode(reg.PocketId ?? "");
                 string minDisp = System.Net.WebUtility.HtmlEncode(GetMinDepositDisplay());
-                await SendMessage(token, reg.ChatId, BotI18n.TrialWelcome(userLang, safePocketId, minDisp));
-                await SendUserWelcome(token, reg.ChatId, _webAppUrl);
+                var depositKeyboard = new
+                {
+                    inline_keyboard = new object[]
+                    {
+                        new object[]
+                        {
+                            new { text = BotI18n.BtnCheckDepAgain(userLang), callback_data = $"check_dep_{reg.PocketId}" }
+                        }
+                    }
+                };
+                await SendMessageWithKeyboard(token, reg.ChatId, BotI18n.RegistrationNeedsDeposit(userLang, safePocketId, minDisp), depositKeyboard);
             }
         }
         else if (isDepEvent && deposit > 0 && !unlockedPermanentNow && reg.ChatId > 0)
@@ -249,12 +256,10 @@ public partial class TelegramBotService
         }
         else
         {
-            if (reg.TrialEndsAt.HasValue)
-                sb.AppendLine($"• Доступ: <b>🎁 Триал 3 дня</b> (до {reg.TrialEndsAt.Value:dd.MM HH:mm} UTC)");
-            else if (reg.ChatId <= 0)
+            if (reg.ChatId <= 0)
                 sb.AppendLine("• Доступ: <b>ℹ️ Регистрация без Telegram ID</b>");
             else
-                sb.AppendLine("• Доступ: <b>✅ Зарегистрирован</b>");
+                sb.AppendLine("• Доступ: <b>⏳ Зарегистрирован (ожидает депозит)</b>");
         }
 
         if (!string.IsNullOrWhiteSpace(status))

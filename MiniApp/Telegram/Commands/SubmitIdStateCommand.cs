@@ -55,52 +55,23 @@ namespace ValutaBot.App.MiniApp.Telegram.Commands
                         }
                         else
                         {
-                            // Check if 3-day trial was already started for this pocketId (anti-abuse)
-                            if (reg.TrialStartedAt.HasValue)
+                            string lang = await UserRepository.GetUserLanguageAsync(chatId);
+                            var depositKeyboard = new
                             {
-                                if (reg.TrialEndsAt.HasValue && reg.TrialEndsAt.Value > DateTime.UtcNow)
+                                inline_keyboard = new object[]
                                 {
-                                    int remainingHours = Math.Max(1, (int)Math.Ceiling((reg.TrialEndsAt.Value - DateTime.UtcNow).TotalHours));
-                                    await TelegramBotService.SendMessage(token, chatId, 
-                                        $"ℹ️ <b>Для вашего аккаунта Pocket Option (ID: {safePocketId}) уже активен пробный период.</b>\n\n" +
-                                        $"Осталось времени: <b>{remainingHours} ч.</b>\n\n" +
-                                        $"Используйте кнопку <b>📊 Открыть TradeAI</b> в меню внизу чата для запуска.");
-                                    await TelegramBotService.SendUserWelcome(token, chatId, webAppUrl);
-                                }
-                                else
-                                {
-                                    var depositKeyboard = new
+                                    new object[]
                                     {
-                                        inline_keyboard = new object[]
-                                        {
-                                            new object[]
-                                            {
-                                                new { text = "💳 Я внёс депозит — Активировать бота", callback_data = $"check_dep_{pocketId}" }
-                                            }
-                                        }
-                                    };
-                                    string minDisp = System.Net.WebUtility.HtmlEncode(TelegramBotService.GetMinDepositDisplay());
-                                    await TelegramBotService.SendMessageWithKeyboard(token, chatId,
-                                        $"🔒 <b>Пробный 3-дневный период для данного аккаунта Pocket Option (ID: {safePocketId}) уже завершён.</b>\n\n" +
-                                        $"Чтобы продолжить пользоваться ботом и закрепить бессрочный доступ, пожалуйста, пополните баланс вашего брокерского счёта минимум на <b>{minDisp}</b> и нажмите кнопку проверки ниже.",
-                                        depositKeyboard);
+                                        new { text = BotI18n.BtnCheckDepAgain(lang), callback_data = $"check_dep_{pocketId}" }
+                                    }
                                 }
-                            }
-                            else
-                            {
-                                // First time activating trial!
-                                reg.TrialStartedAt = DateTime.UtcNow;
-                                reg.TrialEndsAt = DateTime.UtcNow.AddDays(3);
-                                reg.ChatId = chatId;
-                                await RegistrationRepository.SaveRegistrationAsync(reg);
-
-                                string trialWelcomeText = 
-                                    $"🎉 <b>Добро пожаловать!</b> Вам открыт полный доступ к боту на 3 дня (ID: <code>{safePocketId}</code>).\n\n" +
-                                    "Рекомендуем протестировать первые сигналы на демо-счёте брокера, чтобы освоиться с таймфреймами и стратегией Smart Money. Удачных сделок!";
-
-                                await TelegramBotService.SendMessage(token, chatId, trialWelcomeText);
-                                await TelegramBotService.SendUserWelcome(token, chatId, webAppUrl);
-                            }
+                            };
+                            string minDisp = System.Net.WebUtility.HtmlEncode(TelegramBotService.GetMinDepositDisplay());
+                            await TelegramBotService.SendMessageWithKeyboard(
+                                token,
+                                chatId,
+                                BotI18n.RegistrationNeedsDeposit(lang, safePocketId, minDisp),
+                                depositKeyboard);
                         }
                     }
                     else

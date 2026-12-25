@@ -99,26 +99,23 @@ public static class BotI18n
     {
         "uk" => "🤖 <b>TradeAI — AI аналіз графіків</b>\n\n" +
                 "🎓 <b>Спробуйте безкоштовний інтерактивний тренажер прямо зараз</b> — тренуйтесь на реальних графіках без реєстрації та ризику!\n\n" +
-                "Щоб відкрити доступ до бойового AI-аналізатора:\n" +
-                "1. Зареєструйтеся на Pocket Option\n" +
-                "2. Натисніть «Я зареєструвався»\n\n" +
-                "🎁 <b>Вам буде нараховано безкоштовний тест-драйв на 3 дні</b> для перевірки сигналів на демо-рахунку без ризику!\n" +
+                "Щоб відкрити безстроковий доступ до бойового AI-аналізатора:\n" +
+                "1. Зареєструйтеся на Pocket Option за нашим посиланням\n" +
+                "2. Поповніть рахунок і натисніть «Я зареєструвався»\n\n" +
                 $"💎 Промокод <code>{promoCode}</code> дає <b>+60% бонус</b> до депозиту (від $50).\n\n" +
                 "Це займає 1 хвилину.",
         "en" => "🤖 <b>TradeAI — AI Chart Analysis</b>\n\n" +
                 "🎓 <b>Try our free interactive trainer right now</b> — practice on real charts with zero risk and no registration required!\n\n" +
-                "To unlock the live AI analyzer:\n" +
-                "1. Register on Pocket Option\n" +
-                "2. Tap \"I registered\"\n\n" +
-                "🎁 <b>You will get a free 3-day test drive</b> to test signals on a demo account with zero risk!\n" +
+                "To unlock lifetime access to the live AI analyzer:\n" +
+                "1. Register on Pocket Option via our link\n" +
+                "2. Make a deposit and tap \"I registered\"\n\n" +
                 $"💎 Promo code <code>{promoCode}</code> gives a <b>+60% deposit bonus</b> (from $50).\n\n" +
                 "Takes less than 1 minute.",
         _ => "🤖 <b>TradeAI — AI анализ графиков</b>\n\n" +
              "🎓 <b>Попробуйте бесплатный интерактивный тренажёр прямо сейчас</b> — тренируйтесь на реальных графиках без регистрации и риска!\n\n" +
-             "Чтобы открыть доступ к боевому AI-анализатору:\n" +
-             "1. Зарегистрироваться на Pocket Option\n" +
-             "2. Нажать «Я зарегистрировался»\n\n" +
-             "🎁 <b>Вам будет начислен бесплатный тест-драйв на 3 дня</b> для проверки сигналов на демо-счёте без риска!\n" +
+             "Чтобы открыть бессрочный доступ к боевому AI-анализатору:\n" +
+             "1. Зарегистрироваться на Pocket Option по нашей ссылке\n" +
+             "2. Пополнить счёт и нажать «Я зарегистрировался»\n\n" +
              $"💎 Промокод <code>{promoCode}</code> даёт <b>+60% бонус</b> к депозиту (от $50).\n\n" +
              "Это занимает 1 минуту."
     };
@@ -171,13 +168,13 @@ public static class BotI18n
     {
         "uk" => "✍️ <b>Будь ласка, введіть ваш ID акаунта Pocket Option.</b>\n\n" +
                 "Його можна знайти в особистому кабінеті Pocket Option (число з 7–10 цифр у профілі).\n\n" +
-                "🎁 Після введення вам одразу відкриється 3 дні безкоштовного тест-драйву!",
+                "✅ Після підтвердження реєстрації та депозиту вам одразу відкриється безстроковий доступ!",
         "en" => "✍️ <b>Please enter your Pocket Option account ID.</b>\n\n" +
                 "You can find it in your Pocket Option profile (a 7–10 digit number).\n\n" +
-                "🎁 Right after entering it, your free 3-day test drive will unlock!",
+                "✅ Once your registration and deposit are confirmed, lifetime access unlocks automatically!",
         _ => "✍️ <b>Пожалуйста, введите ваш ID аккаунта Pocket Option.</b>\n\n" +
              "Вы можете найти его в личном кабинете Pocket Option (это число из 7-10 цифр в вашем профиле).\n\n" +
-             "🎁 После ввода вам сразу откроется 3 дня бесплатного тест-драйва!"
+             "✅ После подтверждения регистрации и депозита вам сразу откроется бессрочный доступ!"
     };
 
     public static string CheckingDepositToast(string lang) => lang switch
@@ -208,30 +205,27 @@ public static class BotI18n
         _ => $"❌ <b>Депозит от {minDisp} пока не обнаружен.</b>\n\nПожалуйста, убедитесь, что вы пополнили баланс на брокерском счете Pocket Option минимум на <b>{minDisp}</b>. Если вы уже внесли депозит, брокеру может потребоваться 1-2 минуты для синхронизации данных. Попробуйте нажать кнопку еще раз."
     };
 
-    public static string TrialWelcome(string lang, string safePocketId, string minDisp) => lang switch
+    public static string RegistrationNeedsDeposit(string lang, string safePocketId, string minDisp) => lang switch
     {
-        "uk" => $"🎉 <b>Ласкаво просимо!</b> Вам відкрито повний доступ до бота на 3 дні (ID: <code>{safePocketId}</code>).\n\n" +
-                $"Після пробного періоду безстроковий доступ відкривається при поповненні балансу Pocket Option від <b>{minDisp}</b>.\n\n" +
-                "Рекомендуємо протестувати перші сигнали на демо-рахунку брокера, щоб освоїтися з таймфреймами. Вдалих угод!",
-        "en" => $"🎉 <b>Welcome!</b> Full 3-day trial access is now unlocked (ID: <code>{safePocketId}</code>).\n\n" +
-                $"After the trial, lifetime access unlocks with a Pocket Option deposit of <b>{minDisp}+</b>.\n\n" +
-                "We recommend testing your first signals on a demo account to get comfortable with timeframes. Good luck!",
-        _ => $"🎉 <b>Добро пожаловать!</b> Вам открыт полный доступ к боту на 3 дня (ID: <code>{safePocketId}</code>).\n\n" +
-             $"После пробного периода бессрочный доступ открывается при пополнении баланса Pocket Option от <b>{minDisp}</b>.\n\n" +
-             "Рекомендуем протестировать первые сигналы на демо-счёте брокера, чтобы освоиться с таймфреймами и стратегией Smart Money. Удачных сделок!"
+        "uk" => $"✅ <b>Реєстрацію підтверджено (ID: <code>{safePocketId}</code>)!</b>\n\n" +
+                $"Щоб відкрити безстроковий доступ до бойового AI-аналізатора, поповніть баланс Pocket Option щонайменше на <b>{minDisp}</b> та натисніть кнопку перевірки нижче.",
+        "en" => $"✅ <b>Registration confirmed (ID: <code>{safePocketId}</code>)!</b>\n\n" +
+                $"To unlock lifetime access to the live AI analyzer, fund your Pocket Option balance with at least <b>{minDisp}</b> and tap the button below.",
+        _ => $"✅ <b>Регистрация подтверждена (ID: <code>{safePocketId}</code>)!</b>\n\n" +
+             $"Чтобы открыть бессрочный доступ к боевому AI-анализатору, пополните баланс Pocket Option минимум на <b>{minDisp}</b> и нажмите кнопку проверки ниже."
     };
 
     public static string PartialDeposit(string lang, double totalUsd, string minDisp, double minUsd) => lang switch
     {
         "uk" => $"ℹ️ <b>Зафіксовано поповнення ${totalUsd:F2}.</b>\n\n" +
                 $"Для відкриття безстрокового доступу мінімальний сумарний депозит — <b>{minDisp}</b> (≈ ${minUsd:F2}). " +
-                "Ваш 3-денний пробний період при цьому повністю зберігається.",
+                "",
         "en" => $"ℹ️ <b>Deposit of ${totalUsd:F2} recorded.</b>\n\n" +
                 $"Minimum total deposit for lifetime access is <b>{minDisp}</b> (≈ ${minUsd:F2}). " +
-                "Your 3-day trial remains fully active.",
+                "",
         _ => $"ℹ️ <b>Зафиксировано пополнение ${totalUsd:F2}.</b>\n\n" +
              $"Для открытия бессрочного доступа минимальный суммарный депозит — <b>{minDisp}</b> (≈ ${minUsd:F2}). " +
-             "Ваш 3-дневный пробный период при этом полностью сохраняется."
+             ""
     };
 
     public static string AutoApproved(string lang) => lang switch
