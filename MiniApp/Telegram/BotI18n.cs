@@ -29,18 +29,13 @@ public static class BotI18n
         return "en";
     }
 
-    public static string BtnOpenApp(string lang) => lang switch
-    {
-        "uk" => "📊 Відкрити TradeAI",
-        "en" => "📊 Open TradeAI",
-        _ => "📊 Открыть TradeAI"
-    };
+    public static string BtnOpenApp(string lang) => "📈 TradeAI";
 
     public static string BtnTrainer(string lang) => lang switch
     {
-        "uk" => "🎓 Тренажер (без ризику)",
-        "en" => "🎓 Trainer (risk-free)",
-        _ => "🎓 Тренажёр (без риска)"
+        "uk" => "🎓 Тренажер",
+        "en" => "🎓 Trainer",
+        _ => "🎓 Тренажёр"
     };
 
     public static string BtnHelp(string lang) => lang switch
@@ -122,23 +117,23 @@ public static class BotI18n
 
     public static string UserWelcome(string lang) => lang switch
     {
-        "uk" => "✅ <b>Доступ відкрито!</b>\n\nНатисніть кнопку <b>📊 Відкрити TradeAI</b> внизу чату, щоб запустити аналізатор.",
-        "en" => "✅ <b>Access unlocked!</b>\n\nTap <b>📊 Open TradeAI</b> at the bottom of the chat to launch the analyzer.",
-        _ => "✅ <b>Доступ открыт!</b>\n\nИспользуйте кнопку <b>📊 Открыть TradeAI</b> в меню внизу чата, чтобы запустить анализатор."
+        "uk" => "✅ <b>Доступ відкрито!</b>\n\nНатисніть кнопку <b>📈 TradeAI</b> внизу чату, щоб запустити аналізатор.",
+        "en" => "✅ <b>Access unlocked!</b>\n\nTap <b>📈 TradeAI</b> at the bottom of the chat to launch the analyzer.",
+        _ => "✅ <b>Доступ открыт!</b>\n\nИспользуйте кнопку <b>📈 TradeAI</b> в меню внизу чата, чтобы запустить анализатор."
     };
 
     public static string HelpText(string lang) => lang switch
     {
         "uk" => "📖 <b>Інструкція з використання TradeAI:</b>\n\n" +
-                "1. Натисніть кнопку <b>📊 Відкрити TradeAI</b> внизу екрана.\n" +
+                "1. Натисніть кнопку <b>📈 TradeAI</b> внизу екрана.\n" +
                 "2. Оберіть потрібну валютну пару та таймфрейм.\n" +
                 "3. Бот проаналізує ринок за допомогою нейромережі та індикаторів і видасть прогноз (ВГОРУ / ВНИЗ) з відсотком впевненості.",
         "en" => "📖 <b>How to use TradeAI:</b>\n\n" +
-                "1. Tap <b>📊 Open TradeAI</b> at the bottom of the screen.\n" +
+                "1. Tap <b>📈 TradeAI</b> at the bottom of the screen.\n" +
                 "2. Select your currency pair and timeframe.\n" +
                 "3. The bot analyzes the market using neural networks & indicators and gives a BUY / PUT forecast with confidence %.",
         _ => "📖 <b>Инструкция по использованию TradeAI:</b>\n\n" +
-             "1. Нажмите кнопку <b>📊 Открыть TradeAI</b> внизу экрана.\n" +
+             "1. Нажмите кнопку <b>📈 TradeAI</b> внизу экрана.\n" +
              "2. Выберите интересующую валютную пару и таймфрейм.\n" +
              "3. Бот проанализирует рынок по техническим индикаторам, объемам и выдаст точный прогноз (BUY/PUT) с процентом уверенности."
     };

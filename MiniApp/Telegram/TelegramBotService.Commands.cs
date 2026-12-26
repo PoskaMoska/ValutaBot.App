@@ -161,7 +161,7 @@ public partial class TelegramBotService
             {
                 new object[]
                 {
-                    new { text = "📊 Открыть TradeAI", web_app = new { url = customUrl } },
+                    new { text = BotI18n.BtnOpenApp("ru"), web_app = new { url = customUrl } },
                     new { text = BotI18n.BtnTrainer("ru"), web_app = new { url = trainerUrl } }
                 },
                 new object[]
