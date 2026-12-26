@@ -1654,7 +1654,7 @@ function renderSetupModule() {
                     <span class="setup-step-num">1</span>Свеча
                 </button>
                 <button type="button" class="setup-step-btn ${step === 2 ? 'active' : ''}" data-step="2">
-                    <span class="setup-step-num">2</span>Настройка и бот
+                    <span class="setup-step-num">2</span>Настройка
                 </button>
                 <button type="button" class="setup-step-btn ${step === 3 ? 'active' : ''}" data-step="3">
                     <span class="setup-step-num">3</span>Риск и квиз
@@ -2699,7 +2699,7 @@ function renderSummaryView() {
                 ${renderSkillMapMarkup()}
             </div>
 
-            <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+            <div class="summary-actions">
                 <button type="button" class="act-btn btn-skip" id="btnRetry">Пройти ещё раз</button>
                 <button type="button" class="act-btn btn-primary" style="margin-top:0" id="btnNextMod">
                     ${state.module === 'exam' ? 'Свободная тренировка →' : 'Следующий модуль →'}
