@@ -1,4 +1,4 @@
-import { SETUP_QUIZ, TRAINER_SCENARIOS } from './trainer-data.js?v=20261225_v17';
+import { SETUP_QUIZ, TRAINER_SCENARIOS } from './trainer-data.js?v=20261227_v27';
 
 const STORAGE_KEY = 'vbot_trainer_progress_v3';
 const SKILLS_KEY = 'vbot_trainer_skills_v1';
@@ -42,6 +42,7 @@ const state = {
     lessonEngine: null,
     activeAudio: null,
     audioRafId: null,
+    layerTourTimerId: null,
 };
 
 function loadProgress() {
@@ -69,18 +70,12 @@ function saveProgress() {
 }
 
 function renderDoneBadges() {
-    const mods = ['setup', 'walls', 'train', 'noise', 'timing', 'exam'];
-    let doneCount = 0;
+    const mods = ['setup', 'structure', 'walls', 'train', 'noise', 'timing', 'exam'];
     mods.forEach(m => {
         const done = Boolean(state.progress[m]);
-        if (done) doneCount++;
         const el = document.getElementById(`done-${m}`);
         if (el) el.textContent = done ? '✓' : '';
     });
-    const txt = document.getElementById('courseProgressText');
-    const fill = document.getElementById('courseProgressFill');
-    if (txt) txt.textContent = `${doneCount} / ${mods.length}`;
-    if (fill) fill.style.width = `${(doneCount / mods.length) * 100}%`;
 }
 
 // ==================== SUBTLE TERMINAL SOUND FX ====================
@@ -554,6 +549,7 @@ class PoChartEngine {
         this.choice = null;
         this.stake = options.stake || 2.0;
         this.showHint = Boolean(options.showHint);
+        this.layers = Object.assign({ ema: true, bb: true, rsi: true, adx: true }, options.layers || {});
         this.playStartTs = 0;
         this.expiryFired = false;
         this.completeFired = false;
@@ -611,6 +607,10 @@ class PoChartEngine {
 
     setHint(flag) {
         this.showHint = Boolean(flag);
+    }
+
+    setLayers(layers) {
+        this.layers = Object.assign({}, this.layers, layers || {});
     }
 
     setSpeed(mult) {
@@ -754,12 +754,20 @@ class PoChartEngine {
         const futureSlots = 8.0;
         const totalSlots = (maxBars - startIdx) + futureSlots;
 
+        const showBb = this.layers.bb !== false;
+        const showEma = this.layers.ema !== false;
+        const showRsi = this.layers.rsi !== false;
+
         // Smooth Y-axis bounds
         let targetMin = Infinity, targetMax = -Infinity;
         for (let i = startIdx; i < endIdx; i++) {
             const c = candles[i];
-            targetMin = Math.min(targetMin, c[2], inds.bbDn[i]);
-            targetMax = Math.max(targetMax, c[1], inds.bbUp[i]);
+            targetMin = Math.min(targetMin, c[2]);
+            targetMax = Math.max(targetMax, c[1]);
+            if (showBb) {
+                targetMin = Math.min(targetMin, inds.bbDn[i]);
+                targetMax = Math.max(targetMax, inds.bbUp[i]);
+            }
         }
         const sc = this.scenario;
         if (sc.levelPrice && (this.mode !== 'idle' || this.showHint || this.options.loopDemo)) {
@@ -785,15 +793,15 @@ class PoChartEngine {
         const maxP = this.curMaxP;
 
         const padL = 10, padR = 74, padT = 32, padB = 22;
-        const showAdx = H >= 340;
-        const rsiH = showAdx ? 54 : (H >= 280 ? 58 : 48);
+        const showAdx = this.layers.adx !== false && H >= 340;
+        const rsiH = showRsi ? (showAdx ? 54 : (H >= 280 ? 58 : 48)) : 0;
         const adxH = showAdx ? 50 : 0;
         const gapH = 8;
-        const subTotalH = rsiH + (showAdx ? adxH + gapH : 0) + gapH;
+        const subTotalH = (showRsi ? rsiH + gapH : 0) + (showAdx ? adxH + gapH : 0);
         const plotW = W - padL - padR;
         const plotH = H - padT - padB - subTotalH;
         const rsiTop = padT + plotH + gapH;
-        const adxTop = rsiTop + rsiH + gapH;
+        const adxTop = showRsi ? (rsiTop + rsiH + gapH) : (padT + plotH + gapH);
         const toY = p => padT + ((maxP - p) / (maxP - minP)) * plotH;
         // Reserve top 13px of each sub-pane for the indicator title so curves never cross RSI 14 / ADX 14 text
         const toRsiY = v => (rsiTop + 13) + ((100 - Math.max(0, Math.min(100, v))) / 100) * (rsiH - 15);
@@ -836,9 +844,13 @@ class PoChartEngine {
         ctx.fillStyle = 'rgba(148, 163, 184, 0.68)';
         ctx.font = '600 9px "JetBrains Mono", monospace';
         ctx.fillText(`${formatClockTimeSec(nowSec)} ${tzStr}`, padL + 2, 41);
+        const layerParts = [];
+        if (showBb) layerParts.push('Bollinger 20/2');
+        if (showEma) layerParts.push('EMA 9');
+        const layerLabel = layerParts.length ? layerParts.join(' · ') : 'Чистые свечи (Price Action)';
         ctx.fillStyle = 'rgba(163, 230, 53, 0.65)';
         ctx.font = '600 9px "Inter", sans-serif';
-        ctx.fillText('Bollinger 20/2 · EMA 9', padL + 2, 53);
+        ctx.fillText(layerLabel, padL + 2, 53);
         ctx.restore();
 
         // Precompute live price Y so grid labels never collide with live price pill
@@ -895,30 +907,34 @@ class PoChartEngine {
         }
 
         if (upPts.length >= 2) {
-            ctx.beginPath();
-            drawSmoothCurve(ctx, upPts);
-            for (let i = dnPts.length - 1; i >= 0; i--) ctx.lineTo(dnPts[i].x, dnPts[i].y);
-            ctx.closePath();
-            ctx.fillStyle = 'rgba(110, 152, 68, 0.13)';
-            ctx.fill();
+            if (showBb) {
+                ctx.beginPath();
+                drawSmoothCurve(ctx, upPts);
+                for (let i = dnPts.length - 1; i >= 0; i--) ctx.lineTo(dnPts[i].x, dnPts[i].y);
+                ctx.closePath();
+                ctx.fillStyle = 'rgba(110, 152, 68, 0.13)';
+                ctx.fill();
 
-            ctx.beginPath();
-            drawSmoothCurve(ctx, upPts);
-            ctx.strokeStyle = 'rgba(138, 186, 78, 0.62)';
-            ctx.lineWidth = 1;
-            ctx.stroke();
+                ctx.beginPath();
+                drawSmoothCurve(ctx, upPts);
+                ctx.strokeStyle = 'rgba(138, 186, 78, 0.62)';
+                ctx.lineWidth = 1;
+                ctx.stroke();
 
-            ctx.beginPath();
-            drawSmoothCurve(ctx, dnPts);
-            ctx.strokeStyle = 'rgba(176, 166, 72, 0.56)';
-            ctx.lineWidth = 1;
-            ctx.stroke();
+                ctx.beginPath();
+                drawSmoothCurve(ctx, dnPts);
+                ctx.strokeStyle = 'rgba(176, 166, 72, 0.56)';
+                ctx.lineWidth = 1;
+                ctx.stroke();
+            }
 
-            ctx.beginPath();
-            drawSmoothCurve(ctx, emaPts);
-            ctx.strokeStyle = 'rgba(45, 212, 191, 0.78)';
-            ctx.lineWidth = 1.25;
-            ctx.stroke();
+            if (showEma) {
+                ctx.beginPath();
+                drawSmoothCurve(ctx, emaPts);
+                ctx.strokeStyle = 'rgba(45, 212, 191, 0.78)';
+                ctx.lineWidth = 1.25;
+                ctx.stroke();
+            }
         }
 
         // 4. Clean Wall (Ceiling / Floor) zone — tag placed in open right future space (NEVER overlaps candles!)
@@ -1206,39 +1222,41 @@ class PoChartEngine {
         }
 
         // 9. RSI 14 sub-panel (razor-thin Pocket Option style)
-        ctx.strokeStyle = 'rgba(255, 255, 255, 0.09)';
-        ctx.lineWidth = 1;
-        ctx.beginPath(); ctx.moveTo(0, rsiTop - 4); ctx.lineTo(W - padR, rsiTop - 4); ctx.stroke();
+        if (showRsi) {
+            ctx.strokeStyle = 'rgba(255, 255, 255, 0.09)';
+            ctx.lineWidth = 1;
+            ctx.beginPath(); ctx.moveTo(0, rsiTop - 4); ctx.lineTo(W - padR, rsiTop - 4); ctx.stroke();
 
-        const y70 = toRsiY(70), y30 = toRsiY(30);
-        ctx.fillStyle = 'rgba(148, 163, 184, 0.03)';
-        ctx.fillRect(0, y70, W - padR, y30 - y70);
+            const y70 = toRsiY(70), y30 = toRsiY(30);
+            ctx.fillStyle = 'rgba(148, 163, 184, 0.03)';
+            ctx.fillRect(0, y70, W - padR, y30 - y70);
 
-        [70, 50, 30].forEach(lvl => {
-            const ry = Math.round(toRsiY(lvl)) + 0.5;
-            ctx.strokeStyle = lvl === 70 ? 'rgba(138, 186, 78, 0.25)' : (lvl === 30 ? 'rgba(217, 119, 6, 0.28)' : 'rgba(255, 255, 255, 0.06)');
-            ctx.beginPath(); ctx.moveTo(0, ry); ctx.lineTo(W - padR, ry); ctx.stroke();
-            ctx.fillStyle = '#64748b';
-            ctx.font = '9px "JetBrains Mono", monospace';
-            ctx.fillText(String(lvl), W - padR + 7, ry + 3);
-        });
+            [70, 50, 30].forEach(lvl => {
+                const ry = Math.round(toRsiY(lvl)) + 0.5;
+                ctx.strokeStyle = lvl === 70 ? 'rgba(138, 186, 78, 0.25)' : (lvl === 30 ? 'rgba(217, 119, 6, 0.28)' : 'rgba(255, 255, 255, 0.06)');
+                ctx.beginPath(); ctx.moveTo(0, ry); ctx.lineTo(W - padR, ry); ctx.stroke();
+                ctx.fillStyle = '#64748b';
+                ctx.font = '9px "JetBrains Mono", monospace';
+                ctx.fillText(String(lvl), W - padR + 7, ry + 3);
+            });
 
-        const rsiPts = [];
-        for (let i = startIdx; i < endIdx; i++) rsiPts.push({ x: toX(i), y: toRsiY(inds.rsi[i]) });
-        if (rsiPts.length >= 2) {
-            ctx.beginPath();
-            drawSmoothCurve(ctx, rsiPts);
-            ctx.strokeStyle = '#a3e635';
-            ctx.lineWidth = 1.25;
-            ctx.stroke();
+            const rsiPts = [];
+            for (let i = startIdx; i < endIdx; i++) rsiPts.push({ x: toX(i), y: toRsiY(inds.rsi[i]) });
+            if (rsiPts.length >= 2) {
+                ctx.beginPath();
+                drawSmoothCurve(ctx, rsiPts);
+                ctx.strokeStyle = '#a3e635';
+                ctx.lineWidth = 1.25;
+                ctx.stroke();
+            }
+            const curRsi = inds.rsi[endIdx - 1];
+            ctx.fillStyle = 'rgba(203, 213, 225, 0.8)';
+            ctx.font = '700 9.5px "Inter", sans-serif';
+            ctx.fillText('RSI 14', padL + 2, rsiTop + 8);
+            ctx.fillStyle = curRsi >= 70 ? '#ff6b5b' : (curRsi <= 30 ? '#4ade80' : '#a3e635');
+            ctx.font = '700 9.5px "JetBrains Mono", monospace';
+            ctx.fillText(curRsi.toFixed(0), padL + 42, rsiTop + 8);
         }
-        const curRsi = inds.rsi[endIdx - 1];
-        ctx.fillStyle = 'rgba(203, 213, 225, 0.8)';
-        ctx.font = '700 9.5px "Inter", sans-serif';
-        ctx.fillText('RSI 14', padL + 2, rsiTop + 8);
-        ctx.fillStyle = curRsi >= 70 ? '#ff6b5b' : (curRsi <= 30 ? '#4ade80' : '#a3e635');
-        ctx.font = '700 9.5px "JetBrains Mono", monospace';
-        ctx.fillText(curRsi.toFixed(0), padL + 42, rsiTop + 8);
 
         // 10. ADX 14 sub-panel (authentic Pocket Option orange line)
         if (showAdx) {
@@ -1293,6 +1311,52 @@ class PoChartEngine {
             ctx.fillStyle = fg;
             ctx.fillText(text, tx + 6, ty + 11.5);
         };
+
+        // 0. Market Structure callouts (Module 02)
+        if (sc.tag === 'trend_up') {
+            const lx = toX(lastPreIdx);
+            const cy = toY(candles[lastPreIdx][3]);
+            drawTag(lx - 20, cy - 30, 'Тренд вверх · HH / HL ✓', 'rgba(21, 128, 61, 0.94)');
+            return;
+        }
+        if (sc.tag === 'trend_down') {
+            const lx = toX(lastPreIdx);
+            const cy = toY(candles[lastPreIdx][3]);
+            drawTag(lx - 20, cy + 14, 'Тренд вниз · LH / LL ✓', 'rgba(21, 128, 61, 0.94)');
+            return;
+        }
+        if (sc.tag === 'mtf_conflict') {
+            const lx = toX(lastPreIdx);
+            const cy = toY(candles[lastPreIdx][1]);
+            drawTag(lx - 26, cy - 28, 'Старший M1 вниз · потолок!', 'rgba(185, 28, 28, 0.94)');
+            return;
+        }
+        if (sc.tag === 'range_box') {
+            const x1 = toX(lastPreIdx - 6) - stepX * 0.35;
+            const x2 = toX(lastPreIdx) + stepX * 0.35;
+            let topP = -Infinity, botP = Infinity;
+            for (let i = lastPreIdx - 6; i <= lastPreIdx; i++) {
+                topP = Math.max(topP, candles[i][1]);
+                botP = Math.min(botP, candles[i][2]);
+            }
+            const ry = toY(topP) - 5;
+            const rh = Math.max(18, toY(botP) - toY(topP) + 10);
+            ctx.save();
+            ctx.setLineDash([4, 3]);
+            drawRoundedRect(ctx, x1, ry, x2 - x1, rh, 6);
+            ctx.strokeStyle = 'rgba(245, 158, 11, 0.9)';
+            ctx.lineWidth = 1.6;
+            ctx.stroke();
+            ctx.restore();
+            drawTag((x1 + x2) / 2, ry - 21, 'Боковик · нет тренда (ADX < 20)', 'rgba(180, 83, 9, 0.94)');
+            return;
+        }
+        if (sc.tag === 'rsi_trap') {
+            const lx = toX(lastPreIdx);
+            const cy = toY(candles[lastPreIdx][1]);
+            drawTag(lx - 30, cy - 28, 'RSI > 70 + ADX > 25 · сильный тренд!', 'rgba(185, 28, 28, 0.94)');
+            return;
+        }
 
         // 1. Wall touches (ceiling / floor)
         if (sc.tag === 'wall' && sc.levelPrice) {
@@ -1504,7 +1568,74 @@ function bindTfSelector(id, getEngine, onChange) {
 }
 
 // ==================== STRUCTURED LESSON CONTENT ====================
+const LAYER_TOUR_STEPS = [
+    {
+        key: 'candles',
+        label: '1. Свечи',
+        layers: { ema: false, bb: false, rsi: false, adx: false },
+        desc: '<strong>Слой 1 · Чистые свечи (Price Action):</strong> сначала смотрим только на цену — растут ли максимумы и минимумы (HH/HL вверх), падают (LH/LL вниз) или стоят в боковике.',
+    },
+    {
+        key: 'ema',
+        label: '2. + EMA 9',
+        layers: { ema: true, bb: false, rsi: false, adx: false },
+        desc: '<strong>Слой 2 · EMA 9 (бирюзовая линия):</strong> показывает короткий тренд и работает как «резинка». Цена над EMA — сильнее покупатели; здоровый откат к EMA — точка входа.',
+    },
+    {
+        key: 'bb',
+        label: '3. + Bollinger 20/2',
+        layers: { ema: true, bb: true, rsi: false, adx: false },
+        desc: '<strong>Слой 3 · Bollinger Bands 20/2 (оливковый канал):</strong> показывает границы волатильности. Узкий канал — затишье; прилипание свечей к краю — сильный импульс.',
+    },
+    {
+        key: 'rsi',
+        label: '4. + RSI 14',
+        layers: { ema: true, bb: true, rsi: true, adx: false },
+        desc: '<strong>Слой 4 · RSI 14 (перегрев 0–100):</strong> зоны >70 и <30 показывают перегрев, но в сильном тренде RSI может долго висеть выше 70 — продавать только по RSI нельзя!',
+    },
+    {
+        key: 'adx',
+        label: '5. + ADX 14',
+        layers: { ema: true, bb: true, rsi: true, adx: true },
+        desc: '<strong>Слой 5 · ADX 14 (сила тренда):</strong> измеряет не направление, а силу движения. ADX < 20 — боковик/пила (лучше пропуск), ADX > 25 — активный тренд.',
+    },
+];
+
 const LESSON_META = {
+    structure: {
+        title: 'Структура рынка: тренд, боковик, MTF и слои графика',
+        subtitle: 'Сначала учимся читать направление цены (HH/HL), проверять старший таймфрейм M1 и включать индикаторы по одному, чтобы график не пугал.',
+        badge: '4 правила · тур 30с · 5 кейсов',
+        audio: '/audio/trainer/structure.mp3',
+        audioLabel: 'Голосовой разбор · Структура рынка',
+        hasLayerTour: true,
+        rules: [
+            {
+                kind: 'go', tag: 'Тренд · HH / HL', title: 'Импульс и коррекция по тренду',
+                text: 'Восходящий тренд — каждый новый пик и дно выше предыдущих (HH/HL). Лучший вход — после спокойного отката, а не на пике.',
+                demoId: 's1', demoChoice: 'BUY', demoTf: 's15',
+                caption: 'Пример 1 (Тренд HH/HL): цена идёт ступеньками вверх, коррекция даёт чистый вход в продолжение',
+            },
+            {
+                kind: 'stop', tag: 'Боковик · ADX < 20', title: 'Нет структуры — горизонтальный коридор',
+                text: 'Когда пики и впадины на одном уровне, а ADX < 20 — тренда нет. В боковике движение хаотично, лучше пропустить.',
+                demoId: 's4', demoChoice: 'BUY', demoTf: 's15',
+                caption: 'Пример 2 (Боковик): цена болтается в узком коридоре без структуры (ADX 14) → лотерея ($0)',
+            },
+            {
+                kind: 'warn', tag: 'Старший TF · MTF', title: 'Зачем смотреть M1 поверх S15',
+                text: 'Перед входом на S15 загляни на M1: если старший график уверенно падает, локальный отскок вверх на S15 — частая ловушка.',
+                demoId: 's2', demoChoice: 'BUY', demoTf: 'm1',
+                caption: 'Пример 3 (Включён старший M1!): видно глобальный спад и потолок — на S15 это выглядело как рост, но M1 предупредил ($0)',
+            },
+            {
+                kind: 'stop', tag: 'Ловушка индикатора', title: 'Почему RSI > 70 в тренде — не повод продавать',
+                text: 'Главная ошибка новичков: увидеть RSI 84 и сразу нажать ВНИЗ. При ADX > 25 высокий RSI означает сильный тренд, а не разворот!',
+                demoId: 's5', demoChoice: 'PUT', demoTf: 's15',
+                caption: 'Пример 4 (Ловушка RSI): RSI 84 и ADX 27 — тренд вверх сильный, продажа против него закрывается в минус ($0)',
+            },
+        ],
+    },
     walls: {
         title: 'Уровни: потолок, пол и ложный пробой',
         subtitle: 'Нажимай на любую карточку слева, чтобы переключить живой график справа и сравнить сценарии глазами.',
@@ -1619,6 +1750,7 @@ function cleanupEngines() {
     if (state.chartEngine) { state.chartEngine.destroy(); state.chartEngine = null; }
     if (state.lessonEngine) { state.lessonEngine.destroy(); state.lessonEngine = null; }
     if (state.timerId) { clearInterval(state.timerId); state.timerId = null; }
+    if (state.layerTourTimerId) { clearInterval(state.layerTourTimerId); state.layerTourTimerId = null; }
     stopActiveAudio();
 }
 
@@ -1958,7 +2090,7 @@ function renderSetupModule() {
     });
 
     const btnJump = document.getElementById('btnJumpToCharts');
-    if (btnJump) btnJump.onclick = () => { sfxClick(); switchModule('walls'); };
+    if (btnJump) btnJump.onclick = () => { sfxClick(); switchModule('structure'); };
 
     const btnNext = document.getElementById('btnStepNext');
     if (btnNext) btnNext.onclick = () => goStep(step + 1);
@@ -2028,13 +2160,13 @@ function renderSetupQuiz() {
             <div class="card-head">
                 <div>
                     <h2>Разминка завершена: ${state.quizScore} из ${SETUP_QUIZ.length}</h2>
-                    <p class="card-sub">База закреплена. Переходим к живому графику — потренируем чтение потолка и пола.</p>
+                    <p class="card-sub">База закреплена. Переходим к живому графику — разберём структуру рынка, старший таймфрейм и слои индикаторов.</p>
                 </div>
                 <span class="badge badge-green">Пройдено</span>
             </div>
-            <button type="button" class="act-btn btn-primary" id="btnGoMod1">Перейти к Модулю 2: Потолок и пол →</button>
+            <button type="button" class="act-btn btn-primary" id="btnGoMod1">Перейти к Модулю 2: Структура рынка →</button>
         `;
-        document.getElementById('btnGoMod1').onclick = () => switchModule('walls');
+        document.getElementById('btnGoMod1').onclick = () => switchModule('structure');
         return;
     }
 
@@ -2087,6 +2219,27 @@ function renderLessonView(mod) {
     const meta = LESSON_META[mod];
     const root = document.getElementById('appRoot');
     let activeRuleIdx = 0;
+    let activeLayers = meta.hasLayerTour
+        ? { ema: false, bb: false, rsi: false, adx: false }
+        : { ema: true, bb: true, rsi: true, adx: true };
+    let activeLayerStepIdx = 0;
+
+    const layerTourHtml = meta.hasLayerTour ? `
+        <div class="layer-tour-box" id="layerTourBox">
+            <div class="layer-tour-head">
+                <span class="layer-tour-title">Слои графика (нажимай по одному или запусти тур):</span>
+                <button type="button" class="layer-tour-btn" id="btnLayerTour">▶ Тур 30с по слоям</button>
+            </div>
+            <div class="layer-chips" id="layerChips">
+                <button type="button" class="layer-chip on locked" data-layer="candles">1. Свечи</button>
+                <button type="button" class="layer-chip" data-layer="ema">2. EMA 9</button>
+                <button type="button" class="layer-chip" data-layer="bb">3. Bollinger 20/2</button>
+                <button type="button" class="layer-chip" data-layer="rsi">4. RSI 14</button>
+                <button type="button" class="layer-chip" data-layer="adx">5. ADX 14</button>
+            </div>
+            <div class="layer-desc" id="layerDesc">${LAYER_TOUR_STEPS[0].desc}</div>
+        </div>
+    ` : '';
 
     root.innerHTML = `
         <section class="card">
@@ -2098,7 +2251,7 @@ function renderLessonView(mod) {
                 <span class="badge badge-purple">${meta.badge}</span>
             </div>
 
-            ${voicePlayerMarkup('vpLesson', meta.audioLabel)}
+            ${meta.audio ? voicePlayerMarkup('vpLesson', meta.audioLabel) : ''}
 
             <div class="lesson-split">
                 <div class="rule-stack" id="lessonRuleStack">
@@ -2114,16 +2267,19 @@ function renderLessonView(mod) {
                     `).join('')}
                 </div>
 
-                <div class="chart-frame">
-                    <div class="chart-toolbar">
-                        <div class="legend-items">
-                            <span><i class="lg-dot" style="background:#a3e635"></i>Bollinger 20/2</span>
-                            <span><i class="lg-dot" style="background:#22d3ee"></i>EMA 9</span>
+                <div>
+                    <div class="chart-frame">
+                        <div class="chart-toolbar">
+                            <div class="legend-items">
+                                <span><i class="lg-dot" style="background:#a3e635"></i>Bollinger 20/2</span>
+                                <span><i class="lg-dot" style="background:#22d3ee"></i>EMA 9</span>
+                            </div>
+                            ${tfSelectorMarkup('lessonTfBar')}
                         </div>
-                        ${tfSelectorMarkup('lessonTfBar')}
+                        <canvas id="lessonCanvas"></canvas>
+                        <div class="live-caption" id="lessonCaption">${meta.rules[0].caption}</div>
                     </div>
-                    <canvas id="lessonCanvas"></canvas>
-                    <div class="live-caption" id="lessonCaption">${meta.rules[0].caption}</div>
+                    ${layerTourHtml}
                 </div>
             </div>
 
@@ -2133,21 +2289,59 @@ function renderLessonView(mod) {
         </section>
     `;
 
-    bindVoicePlayer('vpLesson', meta.audio);
+    if (meta.audio) bindVoicePlayer('vpLesson', meta.audio);
+
+    const syncLayerUi = (descHtml) => {
+        if (!meta.hasLayerTour) return;
+        const chips = document.querySelectorAll('#layerChips .layer-chip');
+        chips.forEach(ch => {
+            const k = ch.dataset.layer;
+            if (k === 'candles') ch.classList.add('on');
+            else ch.classList.toggle('on', Boolean(activeLayers[k]));
+        });
+        const descEl = document.getElementById('layerDesc');
+        if (descEl && descHtml) descEl.innerHTML = descHtml;
+        if (state.lessonEngine) state.lessonEngine.setLayers(activeLayers);
+    };
+
+    const stopLayerTour = () => {
+        if (state.layerTourTimerId) {
+            clearInterval(state.layerTourTimerId);
+            state.layerTourTimerId = null;
+        }
+        const btn = document.getElementById('btnLayerTour');
+        if (btn) {
+            btn.classList.remove('running');
+            btn.textContent = '▶ Тур 30с по слоям';
+        }
+    };
 
     const mountDemo = (idx) => {
         activeRuleIdx = idx;
         const rule = meta.rules[idx] || meta.rules[0];
         const demoSc = TRAINER_SCENARIOS.find(s => s.id === rule.demoId) || TRAINER_SCENARIOS[0];
+        const useTf = rule.demoTf || state.selectedTf || 's15';
+        if (rule.demoTf) {
+            state.selectedTf = rule.demoTf;
+            const tfBar = document.getElementById('lessonTfBar');
+            if (tfBar) tfBar.querySelectorAll('.tf-btn').forEach(b => b.classList.toggle('active', b.dataset.tf === useTf));
+        }
+        // For rule cards that mention RSI/ADX, make sure those layers are visible so the student sees them
+        if (meta.hasLayerTour && idx > 0) {
+            stopLayerTour();
+            activeLayers = { ema: true, bb: true, rsi: true, adx: true };
+            syncLayerUi('<strong>Все слои включены:</strong> можешь отключать любые чипы выше, чтобы сравнить чистый график с индикаторами.');
+        }
         if (state.lessonEngine) { state.lessonEngine.destroy(); state.lessonEngine = null; }
         const canvas = document.getElementById('lessonCanvas');
         state.lessonEngine = new PoChartEngine(canvas, demoSc, {
             loopDemo: true,
             demoChoice: rule.demoChoice,
             stake: 2.0,
-            tf: state.selectedTf,
+            tf: useTf,
             speedMult: state.speedMult,
             showHint: true,
+            layers: activeLayers,
         });
         state.lessonEngine.triggerPlay(rule.demoChoice);
 
@@ -2163,6 +2357,54 @@ function renderLessonView(mod) {
     };
 
     mountDemo(0);
+
+    if (meta.hasLayerTour) {
+        const chipsWrap = document.getElementById('layerChips');
+        if (chipsWrap) {
+            chipsWrap.addEventListener('click', (e) => {
+                const chip = e.target.closest('.layer-chip');
+                if (!chip) return;
+                sfxClick();
+                stopLayerTour();
+                const k = chip.dataset.layer;
+                if (k === 'candles') {
+                    activeLayers = { ema: false, bb: false, rsi: false, adx: false };
+                    syncLayerUi(LAYER_TOUR_STEPS[0].desc);
+                    return;
+                }
+                activeLayers[k] = !activeLayers[k];
+                const stepDef = LAYER_TOUR_STEPS.find(s => s.key === k);
+                syncLayerUi(stepDef ? stepDef.desc : null);
+            });
+        }
+        const tourBtn = document.getElementById('btnLayerTour');
+        if (tourBtn) {
+            tourBtn.onclick = () => {
+                sfxClick();
+                if (state.layerTourTimerId) {
+                    stopLayerTour();
+                    return;
+                }
+                activeLayerStepIdx = 0;
+                const applyStep = (i) => {
+                    const st = LAYER_TOUR_STEPS[i];
+                    activeLayers = Object.assign({}, st.layers);
+                    syncLayerUi(st.desc);
+                    tourBtn.classList.add('running');
+                    tourBtn.textContent = `■ Шаг ${i + 1}/5 · Стоп`;
+                };
+                applyStep(0);
+                state.layerTourTimerId = setInterval(() => {
+                    activeLayerStepIdx++;
+                    if (activeLayerStepIdx >= LAYER_TOUR_STEPS.length) {
+                        stopLayerTour();
+                        return;
+                    }
+                    applyStep(activeLayerStepIdx);
+                }, 6000);
+            };
+        }
+    }
 
     document.getElementById('lessonRuleStack').addEventListener('click', (e) => {
         const card = e.target.closest('.rule-card');
@@ -2183,6 +2425,7 @@ function renderLessonView(mod) {
 
 function renderSkillMapMarkup() {
     const defs = [
+        { k: 'structure', name: 'Структура рынка и MTF', mod: 'structure' },
         { k: 'levels', name: 'Уровни и ложный пробой', mod: 'walls' },
         { k: 'impulse', name: 'Паровоз и откат к EMA', mod: 'train' },
         { k: 'noise', name: 'Фильтр пилы и спайков', mod: 'noise' },
@@ -2218,7 +2461,7 @@ function renderExamIntro() {
                     <h2>Арена трейдера · Экзамен и Свободный режим</h2>
                     <p class="card-sub">Все 8 реальных сценариев рынка вперемешку: уровни, ложный пробой, паровоз, откат к EMA, флэт-пила, спайк и тайминг +2с.</p>
                 </div>
-                <span class="badge badge-amber">35 реальных графиков</span>
+                <span class="badge badge-amber">${TRAINER_SCENARIOS.length} реальных графиков</span>
             </div>
 
             <div class="arena-switch" role="tablist">
@@ -2264,7 +2507,7 @@ function renderExamIntro() {
                     </div>
                     <h3>Бесконечный тренажёр без таймера</h3>
                 </div>
-                <p class="info-desc">Случайный поток из всех 35 реальных графиков с живым счётчиком точности, серии и спасённых денег — идеально для разминки на 5 минут перед реальной торговлей.</p>
+                <p class="info-desc">Случайный поток из всех ${TRAINER_SCENARIOS.length} реальных графиков с живым счётчиком точности, серии и спасённых денег. Внутри можно включить режим «Чистый график» (3 кнопки: КУПИТЬ / ПРОДАТЬ / ПРОПУСТИТЬ) для самостоятельного чтения структуры без подсказки бота.</p>
                 ${renderSkillMapMarkup()}
             </div>
             <button type="button" class="act-btn btn-primary" id="btnStartFree">
@@ -2323,8 +2566,26 @@ function renderPracticeView() {
     state.hintUsed = false;
     const isExam = state.module === 'exam' && state.arenaMode === 'exam';
     const isFree = state.module === 'exam' && state.arenaMode === 'free';
+    const canBlind = isFree || state.module === 'structure';
+    const isBlind = canBlind && state.freeBlindMode;
     const canHint = !isExam && !isFree;
+    const nativeTf = sc.tf || 's15';
     const freeWr = state.freeTotal > 0 ? Math.round((state.freeCorrect / state.freeTotal) * 100) : 0;
+
+    const rsiExplain = sc.rsi >= 70
+        ? `<strong>RSI ${sc.rsi} (перегрев &gt;70):</strong> цена росла быстро. Внимание: при ADX &gt; 25 высокий RSI означает сильный тренд — продавать без тени торможения опасно!`
+        : (sc.rsi <= 30
+            ? `<strong>RSI ${sc.rsi} (перепроданность &lt;30):</strong> цена падала быстро. При ADX &gt; 25 низкий RSI означает сильный тренд вниз — не лови падающий нож без тени.`
+            : `<strong>RSI ${sc.rsi} (нейтральная зона 30–70):</strong> рынок без сильного перегрева, ход цены свободный.`);
+    const adxExplain = sc.adx >= 25
+        ? `<strong>ADX ${sc.adx} (сильный тренд &gt;25):</strong> на рынке активный импульс — работать против него без явной тени торможения рискованно.`
+        : (sc.adx < 20
+            ? `<strong>ADX ${sc.adx} (боковик/пила &lt;20):</strong> тренда нет, цена часто пилит в узком коридоре — будь осторожен.`
+            : `<strong>ADX ${sc.adx} (умеренный 20–25):</strong> спокойное рабочее движение без крайностей.`);
+    const beWr = (100 / (100 + sc.payout) * 100).toFixed(1);
+    const botActionBtn = sc.botDir === 'BUY'
+        ? `<button type="button" class="act-btn btn-buy" id="btnEnterBot">▲ ВОЙТИ ВВЕРХ (по боту)</button>`
+        : `<button type="button" class="act-btn btn-put" id="btnEnterBot">▼ ВОЙТИ ВНИЗ (по боту)</button>`;
 
     const root = document.getElementById('appRoot');
     root.innerHTML = `
@@ -2353,11 +2614,11 @@ function renderPracticeView() {
                         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
                         <span>Подсказка</span>
                     </button>` : ''}
-                    ${isFree ? `
-                    <button type="button" class="pill-btn ${state.freeBlindMode ? 'active' : ''}" id="btnBlindMode" title="Скрыть направление и % бота — чистый Price Action">
-                        <span>${state.freeBlindMode ? 'Чистый график: ВКЛ' : 'Чистый график'}</span>
-                    </button>
-                    <button type="button" class="pill-btn" id="btnResetFree">Сбросить счёт</button>` : `<button type="button" class="pill-btn" id="btnBackLesson">← К правилу</button>`}
+                    ${canBlind ? `
+                    <button type="button" class="pill-btn ${isBlind ? 'active' : ''}" id="btnBlindMode">
+                        <span>${isBlind ? 'Чистый график: ВКЛ' : 'Чистый график'}</span>
+                    </button>` : ''}
+                    ${isFree ? `<button type="button" class="pill-btn" id="btnResetFree">Сбросить счёт</button>` : `<button type="button" class="pill-btn" id="btnBackLesson">← К правилу</button>`}
                 </div>
             </div>
 
@@ -2370,18 +2631,26 @@ function renderPracticeView() {
                     <div class="lbl">Таймфрейм</div>
                     <div class="val" id="sigTfVal">${state.selectedTf.toUpperCase()}</div>
                 </div>
-                <div class="sig-cell ${isFree && state.freeBlindMode ? '' : (sc.botDir === 'BUY' ? 'buy' : 'put')}" id="sigBotCell">
+                <div class="sig-cell ${isBlind ? '' : (sc.botDir === 'BUY' ? 'buy' : 'put')}" id="sigBotCell">
                     <div class="lbl">Сигнал бота</div>
-                    <div class="val" id="sigBotVal">${isFree && state.freeBlindMode ? 'Скрыт · Price Action' : `${sc.botDir === 'BUY' ? '▲ ВВЕРХ' : '▼ ВНИЗ'} ${sc.botProb}%`}</div>
+                    <div class="val" id="sigBotVal">${isBlind ? 'Скрыт · Price Action' : `${sc.botDir === 'BUY' ? '▲ ВВЕРХ' : '▼ ВНИЗ'} ${sc.botProb}%`}</div>
                 </div>
-                <div class="sig-cell">
-                    <div class="lbl">Выплата</div>
+                <button type="button" class="sig-cell sig-info-btn" id="btnPayoutHelp" aria-expanded="false">
+                    <div class="sig-lbl-row"><span class="lbl">Выплата</span><span class="sig-help-dot">?</span></div>
                     <div class="val">${sc.payout}%</div>
-                </div>
-                <div class="sig-cell" title="RSI >70 перегрев, <30 перепроданность · ADX >25 сильный тренд">
-                    <div class="lbl">RSI / ADX</div>
+                </button>
+                <button type="button" class="sig-cell sig-info-btn" id="btnIndHelp" aria-expanded="false">
+                    <div class="sig-lbl-row"><span class="lbl">RSI / ADX</span><span class="sig-help-dot">?</span></div>
                     <div class="val"><span style="color:${sc.rsi >= 70 ? '#ff6b5b' : (sc.rsi <= 30 ? '#4ade80' : 'inherit')}">${sc.rsi}</span> / <span style="color:${sc.adx >= 25 ? '#fbbf24' : 'inherit'}">${sc.adx}</span></div>
+                </button>
+            </div>
+
+            <div class="ind-popover" id="indPopover" role="region" aria-live="polite">
+                <div class="ind-popover-head">
+                    <strong id="indPopoverTitle">Расшифровка индикаторов</strong>
+                    <button type="button" class="ind-popover-close" id="btnClosePopover" aria-label="Закрыть подсказку">✕</button>
                 </div>
+                <div id="indPopoverBody"></div>
             </div>
 
             <div class="chart-frame">
@@ -2397,16 +2666,25 @@ function renderPracticeView() {
                         <span class="status-pill" id="chartStatus" style="color:#a78bfa">● Ожидание решения</span>
                     </div>
                 </div>
+                <div class="tf-mtf-notice ${state.selectedTf !== nativeTf ? 'show' : ''}" id="tfMtfNotice">
+                    <span id="tfMtfText">Обзор старшего/младшего TF (<strong>${state.selectedTf.toUpperCase()}</strong>) — сама сделка откроется на таймфрейме сигнала (<strong>${nativeTf.toUpperCase()}</strong>).</span>
+                    <button type="button" class="tf-mtf-back" id="btnBackNativeTf">Вернуться на ${nativeTf.toUpperCase()}</button>
+                </div>
                 <canvas id="trainerCanvas"></canvas>
             </div>
 
-            <div class="prompt-banner">${isFree && state.freeBlindMode ? 'Режим чистого графика: оцени свечи, уровни, Bollinger, EMA, RSI и ADX самостоятельно — КУПИТЬ, ПРОДАТЬ или ПРОПУСТИТЬ?' : sc.prompt}</div>
+            <div class="prompt-banner">${isBlind ? 'Режим чистого графика: оцени структуру (HH/HL), старший TF M1, уровни и индикаторы сам — КУПИТЬ, ПРОДАТЬ или ПРОПУСТИТЬ?' : sc.prompt}</div>
 
+            ${isBlind ? `
             <div class="action-row">
                 <button type="button" class="act-btn btn-buy" id="btnBuy">▲ КУПИТЬ</button>
                 <button type="button" class="act-btn btn-put" id="btnPut">▼ ПРОДАТЬ</button>
                 <button type="button" class="act-btn btn-skip" id="btnSkip">ПРОПУСТИТЬ</button>
-            </div>
+            </div>` : `
+            <div class="action-row two-cols">
+                ${botActionBtn}
+                <button type="button" class="act-btn btn-skip" id="btnSkip">ПРОПУСТИТЬ (фильтр)</button>
+            </div>`}
 
             <div class="feedback-box" id="caseFeedback">
                 <div class="feedback-title" id="fbTitle"></div>
@@ -2424,10 +2702,72 @@ function renderPracticeView() {
         tf: state.selectedTf,
     });
 
+    const updateMtfNotice = (tf) => {
+        const notice = document.getElementById('tfMtfNotice');
+        const txt = document.getElementById('tfMtfText');
+        if (!notice) return;
+        const isOther = tf !== nativeTf;
+        notice.classList.toggle('show', isOther && !state.answered);
+        if (txt && isOther) {
+            txt.innerHTML = `Обзор <strong>${tf.toUpperCase()}</strong> (MTF) — сама сделка откроется на таймфрейме сигнала (<strong>${nativeTf.toUpperCase()}</strong>).`;
+        }
+    };
+
     bindTfSelector('practiceTfBar', () => state.chartEngine, (tf) => {
         const tfCell = document.getElementById('sigTfVal');
         if (tfCell) tfCell.textContent = tf.toUpperCase();
+        updateMtfNotice(tf);
     });
+
+    const btnBackNativeTf = document.getElementById('btnBackNativeTf');
+    if (btnBackNativeTf) {
+        btnBackNativeTf.onclick = () => {
+            sfxClick();
+            state.selectedTf = nativeTf;
+            if (state.chartEngine) state.chartEngine.setTimeframe(nativeTf);
+            const tfBar = document.getElementById('practiceTfBar');
+            if (tfBar) tfBar.querySelectorAll('.tf-btn').forEach(b => b.classList.toggle('active', b.dataset.tf === nativeTf));
+            const tfCell = document.getElementById('sigTfVal');
+            if (tfCell) tfCell.textContent = nativeTf.toUpperCase();
+            updateMtfNotice(nativeTf);
+        };
+    }
+
+    // Clickable mobile-friendly popovers for RSI/ADX & Payout
+    const popover = document.getElementById('indPopover');
+    const popTitle = document.getElementById('indPopoverTitle');
+    const popBody = document.getElementById('indPopoverBody');
+    const btnIndHelp = document.getElementById('btnIndHelp');
+    const btnPayoutHelp = document.getElementById('btnPayoutHelp');
+    const btnClosePopover = document.getElementById('btnClosePopover');
+    let activePopKind = null;
+
+    const closePop = () => {
+        activePopKind = null;
+        if (popover) popover.classList.remove('open');
+        if (btnIndHelp) { btnIndHelp.classList.remove('open'); btnIndHelp.setAttribute('aria-expanded', 'false'); }
+        if (btnPayoutHelp) { btnPayoutHelp.classList.remove('open'); btnPayoutHelp.setAttribute('aria-expanded', 'false'); }
+    };
+    const togglePop = (kind) => {
+        sfxClick();
+        if (activePopKind === kind) { closePop(); return; }
+        closePop();
+        activePopKind = kind;
+        if (!popover || !popTitle || !popBody) return;
+        if (kind === 'ind') {
+            popTitle.textContent = `Как читать RSI ${sc.rsi} и ADX ${sc.adx} на этом графике`;
+            popBody.innerHTML = `<ul><li>${rsiExplain}</li><li>${adxExplain}</li></ul>`;
+            if (btnIndHelp) { btnIndHelp.classList.add('open'); btnIndHelp.setAttribute('aria-expanded', 'true'); }
+        } else {
+            popTitle.textContent = `Математика выплаты ${sc.payout}%`;
+            popBody.innerHTML = `<ul><li><strong>Точка безубыточности:</strong> <span class="code-chip">${beWr}%</span> — нужно выигрывать чаще этой цифры, чтобы расти на дистанции.</li><li><strong>Прибыль со ставки $${state.stake.toFixed(2)}:</strong> +$${(state.stake * sc.payout / 100).toFixed(2)} при плюсе и −$${state.stake.toFixed(2)} при минусе.</li></ul>`;
+            if (btnPayoutHelp) { btnPayoutHelp.classList.add('open'); btnPayoutHelp.setAttribute('aria-expanded', 'true'); }
+        }
+        popover.classList.add('open');
+    };
+    if (btnIndHelp) btnIndHelp.onclick = () => togglePop('ind');
+    if (btnPayoutHelp) btnPayoutHelp.onclick = () => togglePop('payout');
+    if (btnClosePopover) btnClosePopover.onclick = () => { sfxClick(); closePop(); };
 
     const btnBack = document.getElementById('btnBackLesson');
     if (btnBack) {
@@ -2462,8 +2802,12 @@ function renderPracticeView() {
             startFreeRound();
         };
     }
-    document.getElementById('btnBuy').onclick = () => handleDecision('BUY');
-    document.getElementById('btnPut').onclick = () => handleDecision('PUT');
+    const btnBuy = document.getElementById('btnBuy');
+    const btnPut = document.getElementById('btnPut');
+    const btnEnterBot = document.getElementById('btnEnterBot');
+    if (btnBuy) btnBuy.onclick = () => handleDecision('BUY');
+    if (btnPut) btnPut.onclick = () => handleDecision('PUT');
+    if (btnEnterBot) btnEnterBot.onclick = () => handleDecision(sc.botDir);
     document.getElementById('btnSkip').onclick = () => handleDecision('SKIP');
     document.getElementById('btnNextCase').onclick = () => {
         sfxClick();
@@ -2498,16 +2842,17 @@ function handleDecision(choice, timedOut = false) {
     state.answered = true;
     if (state.timerId) { clearInterval(state.timerId); state.timerId = null; }
 
-    ['btnBuy', 'btnPut', 'btnSkip'].forEach(id => {
+    ['btnBuy', 'btnPut', 'btnEnterBot', 'btnSkip'].forEach(id => {
         const b = document.getElementById(id);
         if (b) b.disabled = true;
     });
     if (choice === 'SKIP') sfxClick(); else sfxOrder();
 
     const sc = state.cases[state.caseIdx];
-    // Lock expiry execution to the signal's native timeframe (user can freely inspect S5..M1 before clicking!)
+    // Lock expiry execution to the signal's native timeframe and explicitly notify if switched from MTF view
     const nativeTf = sc.tf || 's15';
-    if (state.selectedTf !== nativeTf) {
+    const switchedFromOtherTf = state.selectedTf !== nativeTf;
+    if (switchedFromOtherTf) {
         state.selectedTf = nativeTf;
         if (state.chartEngine) state.chartEngine.setTimeframe(nativeTf);
         const tfBar = document.getElementById('practiceTfBar');
@@ -2515,12 +2860,15 @@ function handleDecision(choice, timedOut = false) {
         const tfCell = document.getElementById('sigTfVal');
         if (tfCell) tfCell.textContent = nativeTf.toUpperCase();
     }
+    const notice = document.getElementById('tfMtfNotice');
+    if (notice) notice.classList.remove('show');
 
     const statusEl = document.getElementById('chartStatus');
     if (statusEl) {
+        const tfPrefix = switchedFromOtherTf ? `Переключено на ${nativeTf.toUpperCase()} (TF сигнала) · ` : '';
         statusEl.textContent = choice === 'SKIP'
-            ? `● Пропуск · смотрим закрытие (${TF_SECONDS[nativeTf]}с)`
-            : `● Сделка открыта · экспирация ${nativeTf.toUpperCase()} (${TF_SECONDS[nativeTf]}с)`;
+            ? `● ${tfPrefix}Пропуск · смотрим закрытие (${TF_SECONDS[nativeTf]}с)`
+            : `● ${tfPrefix}Сделка открыта · экспирация ${nativeTf.toUpperCase()} (${TF_SECONDS[nativeTf]}с)`;
         statusEl.style.color = '#fbbf24';
     }
 
@@ -2628,6 +2976,11 @@ function renderSummaryView() {
     }
 
     const tagNames = {
+        trend_up: 'Чтение восходящего тренда (HH/HL)',
+        trend_down: 'Чтение нисходящего тренда (LH/LL)',
+        mtf_conflict: 'Игнор старшего таймфрейма (M1)',
+        range_box: 'Торговля в боковике без тренда (ADX < 20)',
+        rsi_trap: 'Продажа по перегретому RSI против сильного тренда',
         wall: 'Вход в потолок или пол',
         fakeout: 'Ложный пробой (Fakeout)',
         train: 'Вход против паровоза без теней',
@@ -2638,7 +2991,7 @@ function renderSummaryView() {
         good: 'Пропуск чистых рабочих сигналов',
     };
     const topMistake = Object.entries(state.mistakesByTag).sort((a, b) => b[1] - a[1])[0];
-    const nextModMap = { walls: 'train', train: 'noise', noise: 'timing', timing: 'exam', exam: 'exam' };
+    const nextModMap = { structure: 'walls', walls: 'train', train: 'noise', noise: 'timing', timing: 'exam', exam: 'exam' };
     const nextMod = nextModMap[state.module] || 'exam';
 
     const pnl = state.balance - 100.0;
@@ -2770,7 +3123,14 @@ const CHEAT_SHEET_TEXT = `📋 ШПАРГАЛКА ТРЕЙДЕРА — VALUTABOT
 4) МАТЕМАТИКА И РИСК-МЕНЕДЖМЕНТ:
 • Точка безубыточности: 92% → 52.1% | 84% → 54.3% | 70% → 58.8%.
 • Клик +2с (данные бота): S15 (+6.8% EV) и S10 (+2.3% EV) прощают задержку лучше S5.
-• Ставка флэт 1%–3%, БЕЗ догона. 3 минуса подряд → пауза 30 минут.`;
+• Ставка флэт 1%–3%, БЕЗ догона. 3 минуса подряд → пауза 30 минут.
+
+5) СЛОВАРЬ (КОРОТКО):
+• Структура (HH/HL): пики и впадины растут = тренд вверх; снижаются (LH/LL) = вниз; на одном уровне = боковик.
+• MTF: сверься со старшим M1 перед входом на S15, чтобы не купить под глобальным потолком.
+• RSI >70 / <30 — перегрев (в сильном тренде ADX >25 не продаём по одному RSI!). ADX <20 — боковик.
+• Экспирация — время до закрытия сделки. EV — средний плюс/минус на дистанции в % от ставки.
+• FX LIVE — реальный рынок в будни; OTC — синтетические котировки брокера 24/7.`;
 
 const cheatBackdrop = document.getElementById('cheatBackdrop');
 const btnCheatSheet = document.getElementById('btnCheatSheet');

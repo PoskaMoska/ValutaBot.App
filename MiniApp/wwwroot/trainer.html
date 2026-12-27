@@ -7,7 +7,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600;700&family=Manrope:wght@600;700;800&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="/css/trainer.css?v=20261225_v26">
+    <link rel="stylesheet" href="/css/trainer.css?v=20261227_v27">
     <script src="https://telegram.org/js/telegram-web-app.js"></script>
 </head>
 <body>
@@ -49,24 +49,28 @@
                 <div class="mod-num"><span>01 · Старт</span><span class="mod-done" id="done-setup"></span></div>
                 <div class="mod-title">База, риск и ошибки</div>
             </button>
+            <button type="button" class="mod-tab" data-mod="structure">
+                <div class="mod-num"><span>02 · Структура</span><span class="mod-done" id="done-structure"></span></div>
+                <div class="mod-title">Тренд, MTF и слои</div>
+            </button>
             <button type="button" class="mod-tab" data-mod="walls">
-                <div class="mod-num"><span>02 · Уровни</span><span class="mod-done" id="done-walls"></span></div>
+                <div class="mod-num"><span>03 · Уровни</span><span class="mod-done" id="done-walls"></span></div>
                 <div class="mod-title">Стены и фейкаут</div>
             </button>
             <button type="button" class="mod-tab" data-mod="train">
-                <div class="mod-num"><span>03 · Импульс</span><span class="mod-done" id="done-train"></span></div>
+                <div class="mod-num"><span>04 · Импульс</span><span class="mod-done" id="done-train"></span></div>
                 <div class="mod-title">Паровоз и откат EMA</div>
             </button>
             <button type="button" class="mod-tab" data-mod="noise">
-                <div class="mod-num"><span>04 · Фильтр</span><span class="mod-done" id="done-noise"></span></div>
+                <div class="mod-num"><span>05 · Фильтр</span><span class="mod-done" id="done-noise"></span></div>
                 <div class="mod-title">Пила, доджи и спайк</div>
             </button>
             <button type="button" class="mod-tab" data-mod="timing">
-                <div class="mod-num"><span>05 · Тайминг</span><span class="mod-done" id="done-timing"></span></div>
+                <div class="mod-num"><span>06 · Тайминг</span><span class="mod-done" id="done-timing"></span></div>
                 <div class="mod-title">Микро-откат +2с</div>
             </button>
             <button type="button" class="mod-tab" data-mod="exam">
-                <div class="mod-num"><span>06 · Арена</span><span class="mod-done" id="done-exam"></span></div>
+                <div class="mod-num"><span>07 · Арена</span><span class="mod-done" id="done-exam"></span></div>
                 <div class="mod-title">Экзамен и тренажёр</div>
             </button>
         </nav>
@@ -137,15 +141,21 @@
                     <div class="glossary-grid">
                         <div class="gloss-item"><strong>Тело свечи</strong><span>Прямоугольник от открытия до закрытия. Большое тело = уверенный ход цены.</span></div>
                         <div class="gloss-item"><strong>Тень (фитиль)</strong><span>Тонкая линия сверху или снизу. Длинный фитиль у края канала = цена затормозила.</span></div>
+                        <div class="gloss-item"><strong>Структура (HH/HL и LH/LL)</strong><span>Восходящий тренд = каждый пик и дно выше предыдущих (HH/HL). Нисходящий = ниже (LH/LL). Если пики на одном уровне — это боковик.</span></div>
+                        <div class="gloss-item"><strong>MTF (старший таймфрейм)</strong><span>Проверка более крупного графика (например, M1 перед входом на S15), чтобы видеть главный тренд и не купить под крупным потолком.</span></div>
                         <div class="gloss-item"><strong>Ложный пробой (Fakeout)</strong><span>Свеча пробила потолок/пол, заманила в сделку и резко вернулась обратно.</span></div>
-                        <div class="gloss-item"><strong>Флэт-пила (Доджи)</strong><span>Свечи-крестики почти без тела, рынок стоит в узком коридоре.</span></div>
+                        <div class="gloss-item"><strong>Флэт-пила (Доджи)</strong><span>Свечи-крестики почти без тела, рынок стоит в узком коридоре без тренда.</span></div>
                         <div class="gloss-item"><strong>EMA 9 («резинка»)</strong><span>Линия средней цены: далеко от неё опасно догонять, а откат к ней по тренду — отличный вход.</span></div>
+                        <div class="gloss-item"><strong>RSI 14 и ADX 14</strong><span>RSI показывает перегрев (&gt;70 / &lt;30), но в сильном тренде он может долго висеть выше 70. ADX измеряет силу движения: &lt;20 боковик, &gt;25 активный тренд.</span></div>
+                        <div class="gloss-item"><strong>Экспирация</strong><span>Время жизни сделки до её закрытия (например, 15 секунд на S15). Победа зависит от цены именно в момент закрытия.</span></div>
+                        <div class="gloss-item"><strong>EV (матожидание)</strong><span>Средний плюс или минус на дистанции в % от ставки. Плюсовой EV (+6.8%) значит, что стратегия зарабатывает на сотнях сделок, минусовой (−2.3%) — сливает.</span></div>
+                        <div class="gloss-item"><strong>FX LIVE vs OTC</strong><span>FX LIVE — реальные валютные котировки мирового рынка в будни. OTC — искусственные (синтетические) котировки брокера по выходным и ночью; их поведение отличается от живого рынка.</span></div>
                     </div>
                 </div>
             </div>
         </aside>
     </div>
 
-    <script type="module" src="/js/trainer.js?v=20261225_v26"></script>
+    <script type="module" src="/js/trainer.js?v=20261227_v27"></script>
 </body>
 </html>
