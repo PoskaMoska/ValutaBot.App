@@ -1312,17 +1312,63 @@ class PoChartEngine {
             ctx.fillText(text, tx + 6, ty + 11.5);
         };
 
-        // 0. Market Structure callouts (Module 02)
-        if (sc.tag === 'trend_up') {
+        // 0. Market Structure callouts (Module 02): 3-candle Swing High / Swing Low + zigzag
+        if (sc.tag === 'trend_up' || sc.tag === 'trend_down') {
+            const rawSwings = [];
+            for (let i = startIdx + 1; i <= lastPreIdx - 1; i++) {
+                const isH = candles[i][1] > candles[i - 1][1] && candles[i][1] > candles[i + 1][1];
+                const isL = candles[i][2] < candles[i - 1][2] && candles[i][2] < candles[i + 1][2];
+                if (isH) rawSwings.push({ i, type: 'H', px: candles[i][1] });
+                else if (isL) rawSwings.push({ i, type: 'L', px: candles[i][2] });
+            }
+            // Keep clean alternating swings so the zigzag is crisp and readable
+            const swings = [];
+            for (const sw of rawSwings) {
+                const prev = swings[swings.length - 1];
+                if (!prev) {
+                    swings.push(sw);
+                } else if (prev.type === sw.type) {
+                    if ((sw.type === 'H' && sw.px > prev.px) || (sw.type === 'L' && sw.px < prev.px)) {
+                        swings[swings.length - 1] = sw;
+                    }
+                } else if (sw.i - prev.i >= 2) {
+                    swings.push(sw);
+                }
+            }
+            if (swings.length >= 2) {
+                ctx.save();
+                ctx.beginPath();
+                ctx.setLineDash([4, 3]);
+                ctx.strokeStyle = 'rgba(251, 191, 36, 0.72)';
+                ctx.lineWidth = 1.6;
+                swings.forEach((sw, idx) => {
+                    const sx = toX(sw.i), sy = toY(sw.px);
+                    if (idx === 0) ctx.moveTo(sx, sy); else ctx.lineTo(sx, sy);
+                });
+                ctx.stroke();
+                ctx.setLineDash([]);
+                ctx.font = '800 8.5px "Inter", sans-serif';
+                swings.slice(-5).forEach(sw => {
+                    const sx = toX(sw.i), sy = toY(sw.px);
+                    const isH = sw.type === 'H';
+                    ctx.beginPath();
+                    ctx.arc(sx, sy, 3.8, 0, Math.PI * 2);
+                    ctx.fillStyle = isH ? '#ff5b4d' : '#4ade80';
+                    ctx.fill();
+                    ctx.fillStyle = isH ? '#fca5a5' : '#86efac';
+                    ctx.textAlign = 'center';
+                    ctx.fillText(isH ? 'ХАЙ' : 'ЛОЙ', sx, isH ? sy - 7 : sy + 12);
+                });
+                ctx.textAlign = 'left';
+                ctx.restore();
+            }
             const lx = toX(lastPreIdx);
             const cy = toY(candles[lastPreIdx][3]);
-            drawTag(lx - 20, cy - 30, 'Тренд вверх · HH / HL ✓', 'rgba(21, 128, 61, 0.94)');
-            return;
-        }
-        if (sc.tag === 'trend_down') {
-            const lx = toX(lastPreIdx);
-            const cy = toY(candles[lastPreIdx][3]);
-            drawTag(lx - 20, cy + 14, 'Тренд вниз · LH / LL ✓', 'rgba(21, 128, 61, 0.94)');
+            if (sc.tag === 'trend_up') {
+                drawTag(lx - 20, cy - 30, 'Тренд вверх · HH / HL ✓', 'rgba(21, 128, 61, 0.94)');
+            } else {
+                drawTag(lx - 20, cy + 14, 'Тренд вниз · LH / LL ✓', 'rgba(21, 128, 61, 0.94)');
+            }
             return;
         }
         if (sc.tag === 'mtf_conflict') {
@@ -2241,6 +2287,79 @@ function renderLessonView(mod) {
         </div>
     ` : '';
 
+    const swingRuleHtml = mod === 'structure' ? `
+        <div class="swing-rule-card">
+            <div class="swing-rule-head">
+                <div>
+                    <h3>Правило 3 свечей: как безошибочно находить пик (ХАЙ) и дно (ЛОЙ)</h3>
+                    <p>Чтобы не гадать на живом графике, где реальный разворот HH/HL, проверяй любые 3 свечи подряд:</p>
+                </div>
+                <span class="badge badge-amber">Схема 10 сек</span>
+            </div>
+            <div class="swing-svg-wrap">
+                <svg viewBox="0 0 620 185" fill="none" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Правило трёх свечей: Свинг Хай, Свинг Лой и контр-пример Не свинг">
+                    <!-- Panel 1: SWING HIGH -->
+                    <rect x="6" y="6" width="194" height="173" rx="12" fill="rgba(7,11,22,0.85)" stroke="rgba(255,91,77,0.34)"/>
+                    <line x1="22" y1="54" x2="184" y2="54" stroke="rgba(255,91,77,0.55)" stroke-width="1.2" stroke-dasharray="4 3"/>
+                    <!-- Candle 1 -->
+                    <line x1="60" y1="68" x2="60" y2="128" stroke="#4ade80" stroke-width="2" stroke-linecap="round"/>
+                    <rect x="51" y="80" width="18" height="36" rx="3" fill="#22c55e"/>
+                    <text x="60" y="143" text-anchor="middle" fill="#94a3b8" font-size="10" font-family="JetBrains Mono, monospace" font-weight="700">1</text>
+                    <!-- Candle 2 (Highest) -->
+                    <line x1="103" y1="40" x2="103" y2="114" stroke="#ff6b5b" stroke-width="2.2" stroke-linecap="round"/>
+                    <rect x="94" y="58" width="18" height="40" rx="3" fill="#ff4b3a"/>
+                    <circle cx="103" cy="40" r="4" fill="#ff4b3a"/>
+                    <rect x="82" y="16" width="42" height="17" rx="5" fill="rgba(185,28,28,0.92)"/>
+                    <text x="103" y="28" text-anchor="middle" fill="#fff" font-size="9.5" font-family="Manrope, Inter, sans-serif" font-weight="800">ХАЙ</text>
+                    <text x="103" y="143" text-anchor="middle" fill="#fca5a5" font-size="10" font-family="JetBrains Mono, monospace" font-weight="700">2</text>
+                    <!-- Candle 3 -->
+                    <line x1="146" y1="72" x2="146" y2="132" stroke="#ff6b5b" stroke-width="2" stroke-linecap="round"/>
+                    <rect x="137" y="84" width="18" height="34" rx="3" fill="#ef4444"/>
+                    <text x="146" y="143" text-anchor="middle" fill="#94a3b8" font-size="10" font-family="JetBrains Mono, monospace" font-weight="700">3</text>
+                    <text x="103" y="165" text-anchor="middle" fill="#fca5a5" font-size="10.5" font-family="Inter, sans-serif" font-weight="700">Центр (2) выше соседей</text>
+
+                    <!-- Panel 2: SWING LOW -->
+                    <rect x="213" y="6" width="194" height="173" rx="12" fill="rgba(7,11,22,0.85)" stroke="rgba(74,222,128,0.34)"/>
+                    <line x1="229" y1="112" x2="391" y2="112" stroke="rgba(74,222,128,0.55)" stroke-width="1.2" stroke-dasharray="4 3"/>
+                    <!-- Candle 1 -->
+                    <line x1="267" y1="42" x2="267" y2="98" stroke="#ff6b5b" stroke-width="2" stroke-linecap="round"/>
+                    <rect x="258" y="54" width="18" height="32" rx="3" fill="#ef4444"/>
+                    <text x="267" y="34" text-anchor="middle" fill="#94a3b8" font-size="10" font-family="JetBrains Mono, monospace" font-weight="700">1</text>
+                    <!-- Candle 2 (Lowest) -->
+                    <line x1="310" y1="58" x2="310" y2="128" stroke="#4ade80" stroke-width="2.2" stroke-linecap="round"/>
+                    <rect x="301" y="72" width="18" height="38" rx="3" fill="#22c55e"/>
+                    <circle cx="310" cy="128" r="4" fill="#22c55e"/>
+                    <rect x="289" y="135" width="42" height="17" rx="5" fill="rgba(21,128,61,0.94)"/>
+                    <text x="310" y="147" text-anchor="middle" fill="#fff" font-size="9.5" font-family="Manrope, Inter, sans-serif" font-weight="800">ЛОЙ</text>
+                    <text x="310" y="34" text-anchor="middle" fill="#86efac" font-size="10" font-family="JetBrains Mono, monospace" font-weight="700">2</text>
+                    <!-- Candle 3 -->
+                    <line x1="353" y1="44" x2="353" y2="100" stroke="#4ade80" stroke-width="2" stroke-linecap="round"/>
+                    <rect x="344" y="56" width="18" height="32" rx="3" fill="#22c55e"/>
+                    <text x="353" y="34" text-anchor="middle" fill="#94a3b8" font-size="10" font-family="JetBrains Mono, monospace" font-weight="700">3</text>
+                    <text x="310" y="168" text-anchor="middle" fill="#86efac" font-size="10.5" font-family="Inter, sans-serif" font-weight="700">Центр (2) ниже соседей</text>
+
+                    <!-- Panel 3: NOT A SWING -->
+                    <rect x="420" y="6" width="194" height="173" rx="12" fill="rgba(7,11,22,0.85)" stroke="rgba(245,158,11,0.42)" stroke-dasharray="5 3"/>
+                    <!-- Candle 1 -->
+                    <line x1="474" y1="84" x2="474" y2="134" stroke="#4ade80" stroke-width="2" stroke-linecap="round"/>
+                    <rect x="465" y="96" width="18" height="28" rx="3" fill="#22c55e"/>
+                    <text x="474" y="147" text-anchor="middle" fill="#94a3b8" font-size="10" font-family="JetBrains Mono, monospace" font-weight="700">1</text>
+                    <!-- Candle 2 -->
+                    <line x1="517" y1="62" x2="517" y2="112" stroke="#4ade80" stroke-width="2" stroke-linecap="round"/>
+                    <rect x="508" y="72" width="18" height="30" rx="3" fill="#22c55e"/>
+                    <text x="517" y="147" text-anchor="middle" fill="#94a3b8" font-size="10" font-family="JetBrains Mono, monospace" font-weight="700">2</text>
+                    <!-- Candle 3 (Higher!) -->
+                    <line x1="560" y1="36" x2="560" y2="92" stroke="#4ade80" stroke-width="2.2" stroke-linecap="round"/>
+                    <rect x="551" y="48" width="18" height="34" rx="3" fill="#34e870"/>
+                    <text x="560" y="147" text-anchor="middle" fill="#fcd34d" font-size="10" font-family="JetBrains Mono, monospace" font-weight="700">3 ▲</text>
+                    <rect x="472" y="15" width="90" height="18" rx="5" fill="rgba(180,83,9,0.92)"/>
+                    <text x="517" y="27.5" text-anchor="middle" fill="#fff" font-size="9.5" font-family="Manrope, Inter, sans-serif" font-weight="800">НЕ СВИНГ (?)</text>
+                    <text x="517" y="166" text-anchor="middle" fill="#fde68a" font-size="10.5" font-family="Inter, sans-serif" font-weight="700">3-я выше — пика ещё нет</text>
+                </svg>
+            </div>
+        </div>
+    ` : '';
+
     root.innerHTML = `
         <section class="card">
             <div class="card-head">
@@ -2282,6 +2401,8 @@ function renderLessonView(mod) {
                     ${layerTourHtml}
                 </div>
             </div>
+
+            ${swingRuleHtml}
 
             <button type="button" class="act-btn btn-primary" id="btnStartPractice">
                 Начать практику на реальных графиках →
