@@ -344,7 +344,7 @@ function bindVoicePlayer(id, audioUrl) {
     };
 }
 
-// ==================== INDICATORS MATH (BB 20/2, EMA 9, RSI 14, ADX 14) ====================
+// ==================== INDICATORS MATH (BB 20/2.5, EMA 9, RSI 14, ADX 14) ====================
 function computeIndicators(candles) {
     const n = candles.length;
     const closes = candles.map(c => c[3]);
@@ -354,7 +354,8 @@ function computeIndicators(candles) {
         ema.push(i === 0 ? closes[i] : alpha * closes[i] + (1 - alpha) * ema[i - 1]);
     }
     const bbMid = [], bbUp = [], bbDn = [];
-    const win = 14;
+    const win = 20;
+    const bbDev = 2.5;
     // Pre-compute initial channel width from first ~8 bars so BB never pinches into a cone at bar 0
     const initWin = Math.min(n, 8);
     let initSum = 0;
@@ -377,8 +378,8 @@ function computeIndicators(candles) {
         const blend = Math.min(1, i / 6);
         const std = initStd * (1 - blend) + rawStd * blend;
         bbMid.push(mean);
-        bbUp.push(mean + 2 * std);
-        bbDn.push(mean - 2 * std);
+        bbUp.push(mean + bbDev * std);
+        bbDn.push(mean - bbDev * std);
     }
     // Pre-warm RSI 14 & ADX 14 from initial window so early bars never spike/flatline at ceiling
     const rsi = new Array(n).fill(50);
@@ -403,8 +404,8 @@ function computeIndicators(candles) {
         const l = Math.max(0, -diff);
         avgGain = (avgGain * (rsiPeriod - 1) + g) / rsiPeriod;
         avgLoss = (avgLoss * (rsiPeriod - 1) + l) / rsiPeriod;
-        const rs = avgLoss < 1e-9 ? 9 : avgGain / avgLoss;
-        rsi[i] = Math.max(12, Math.min(88, 100 - 100 / (1 + rs)));
+        const rs = avgLoss < 1e-9 ? 99 : avgGain / avgLoss;
+        rsi[i] = Math.max(0, Math.min(100, 100 - 100 / (1 + rs)));
     }
 
     // Warmed-up Wilder ADX 14 (organic broker range 12..48, zero flatline at ceiling)
@@ -442,7 +443,7 @@ function computeIndicators(candles) {
         const mDi = smTr > 1e-9 ? (100 * smMinus) / smTr : 0;
         const dx = (pDi + mDi) > 1e-9 ? (100 * Math.abs(pDi - mDi)) / (pDi + mDi) : 0;
         smAdx = (smAdx * (adxP - 1) + dx) / adxP;
-        adx[i] = Math.max(10, Math.min(52, smAdx));
+        adx[i] = Math.max(0, Math.min(100, smAdx));
     }
     return { ema, bbMid, bbUp, bbDn, rsi, adx };
 }
@@ -1128,7 +1129,7 @@ class PoChartEngine {
         ctx.font = '600 9px "JetBrains Mono", monospace';
         ctx.fillText(`${formatClockTimeSec(nowSec)} ${tzStr}`, padL + 2, 41);
         const layerParts = [];
-        if (showBb) layerParts.push('Bollinger 20/2');
+        if (showBb) layerParts.push('Bollinger 20/2.5');
         if (showEma) layerParts.push('EMA 9');
         const layerLabel = layerParts.length ? layerParts.join(' · ') : 'Чистые свечи (Price Action)';
         ctx.fillStyle = 'rgba(163, 230, 53, 0.65)';
@@ -1943,9 +1944,9 @@ const LAYER_TOUR_STEPS = [
     },
     {
         key: 'bb',
-        label: '3. + Bollinger 20/2',
+        label: '3. + Bollinger 20/2.5',
         layers: { ema: true, bb: true, rsi: false, adx: false },
-        desc: '<strong>Слой 3 · Bollinger Bands 20/2 (оливковый канал):</strong> показывает границы волатильности. Узкий канал — затишье; прилипание свечей к краю — сильный импульс.',
+        desc: '<strong>Слой 3 · Bollinger Bands 20/2.5 (оливковый канал):</strong> показывает границы волатильности. Узкий канал — затишье; прилипание свечей к краю — сильный импульс.',
     },
     {
         key: 'rsi',
@@ -2291,7 +2292,7 @@ function renderSetupModule() {
                     <table class="param-table">
                         <thead><tr><th>Индикатор</th><th>Параметры</th><th>Роль</th></tr></thead>
                         <tbody>
-                            <tr><td><strong>Bollinger Bands</strong></td><td><span class="code-chip">20 / 2</span></td><td>Границы канала и «паровоз»</td></tr>
+                            <tr><td><strong>Bollinger Bands</strong></td><td><span class="code-chip">20 / 2.5</span></td><td>Границы канала и «паровоз»</td></tr>
                             <tr><td><strong>Moving Average</strong></td><td><span class="code-chip">EMA 9</span></td><td>Линия средней цены («резинка»)</td></tr>
                             <tr><td><strong>RSI</strong> <i>(опц.)</i></td><td><span class="code-chip">14</span></td><td>Зоны перегрева &gt;70 / &lt;30</td></tr>
                             <tr><td><strong>ADX</strong> <i>(опц.)</i></td><td><span class="code-chip">14</span></td><td>Сила тренда (&lt;25 спокойный)</td></tr>
@@ -2600,7 +2601,7 @@ function renderLessonView(mod) {
             <div class="layer-chips" id="layerChips">
                 <button type="button" class="layer-chip on locked" data-layer="candles">1. Свечи</button>
                 <button type="button" class="layer-chip on" data-layer="ema">2. EMA 9</button>
-                <button type="button" class="layer-chip on" data-layer="bb">3. Bollinger 20/2</button>
+                <button type="button" class="layer-chip on" data-layer="bb">3. Bollinger 20/2.5</button>
                 <button type="button" class="layer-chip on" data-layer="rsi">4. RSI 14</button>
                 <button type="button" class="layer-chip on" data-layer="adx">5. ADX 14</button>
             </div>
@@ -2711,7 +2712,7 @@ function renderLessonView(mod) {
                     <div class="chart-frame">
                         <div class="chart-toolbar">
                             <div class="legend-items">
-                                <span id="legBb"><i class="lg-dot" style="background:#a3e635"></i>Bollinger 20/2</span>
+                                <span id="legBb"><i class="lg-dot" style="background:#a3e635"></i>Bollinger 20/2.5</span>
                                 <span id="legEma"><i class="lg-dot" style="background:#22d3ee"></i>EMA 9</span>
                             </div>
                             ${tfSelectorMarkup('lessonTfBar')}
@@ -3171,7 +3172,7 @@ function renderPracticeView() {
                 <div class="chart-toolbar">
                     <div class="legend-items">
                         <span class="vol-pill ${regime.cls}" title="Фактическая волатильность последних 5 свечей относительно предыдущего диапазона">Рынок: ${regime.label} (${regime.ratio.toFixed(1)}x)</span>
-                        <span><i class="lg-dot" style="background:#a3e635"></i>Bollinger 20/2</span>
+                        <span><i class="lg-dot" style="background:#a3e635"></i>Bollinger 20/2.5</span>
                         <span><i class="lg-dot" style="background:#22d3ee"></i>EMA 9</span>
                         <span><i class="lg-dot" style="background:#8b5cf6"></i>Вход бота</span>
                         ${Math.abs(sc.userEntryPrice - sc.botEntryPrice) > 1e-7 ? '<span><i class="lg-dot" style="background:#fbbf24"></i>Цена +2с</span>' : ''}
@@ -3642,7 +3643,7 @@ btnSfx.onclick = () => {
 const CHEAT_SHEET_TEXT = `📋 ШПАРГАЛКА ТРЕЙДЕРА — VALUTABOT + POCKET OPTION (ВСЕ 8 СЦЕНАРИЕВ)
 
 1) ИНДИКАТОРЫ В POCKET OPTION:
-• Bollinger Bands: 20 / 2 (границы канала и «паровоз»)
+• Bollinger Bands: 20 / 2.5 (границы канала и «паровоз»)
 • Moving Average: EMA 9 (линия средней цены / «резинка»)
 • Опционально: RSI 14 (>70 / <30), ADX 14 (<25 спокойный рынок)
 
