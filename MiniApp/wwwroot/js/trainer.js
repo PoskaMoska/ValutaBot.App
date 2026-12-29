@@ -423,6 +423,11 @@ function computeIndicators(candles) {
     return { ema, bbMid, bbUp, bbDn, rsi, adx };
 }
 
+const PO_BG_IMG = new Image();
+let PO_BG_READY = false;
+PO_BG_IMG.onload = () => { PO_BG_READY = true; };
+PO_BG_IMG.src = '/img/po-mountains.jpg?v=1';
+
 function drawBrokerMountains(ctx, W, plotT, plotH, padR) {
     const right = W - padR;
     const baseY = plotT + plotH;
@@ -430,6 +435,21 @@ function drawBrokerMountains(ctx, W, plotT, plotH, padR) {
     ctx.beginPath();
     ctx.rect(0, plotT, right, plotH);
     ctx.clip();
+
+    if (PO_BG_READY && PO_BG_IMG.naturalWidth > 0) {
+        const iw = PO_BG_IMG.naturalWidth;
+        const ih = PO_BG_IMG.naturalHeight;
+        const scale = Math.max(right / iw, plotH / ih);
+        const dw = iw * scale;
+        const dh = ih * scale;
+        const dx = (right - dw) / 2;
+        const dy = plotT + (plotH - dh) / 2;
+        ctx.globalAlpha = 0.88;
+        ctx.drawImage(PO_BG_IMG, dx, dy, dw, dh);
+        ctx.globalAlpha = 1.0;
+        ctx.restore();
+        return;
+    }
 
     // Subtle alpine mist glow behind the peaks (matches Pocket Option atmosphere)
     const mist = ctx.createRadialGradient(right * 0.52, plotT + plotH * 0.30, 20, right * 0.52, plotT + plotH * 0.45, right * 0.68);
@@ -656,7 +676,10 @@ class PoChartEngine {
         this.canvas = canvas;
         this.scenario = scenario;
         this.options = options;
-        this.startIdx = 6; // Skip first 6 of 28 lead-in bars so BB/EMA/RSI/ADX are 100% warmed up; ~48+ dense bars visible!
+        this.startIdx = 14; // Skip 14 of 28 lead-in bars -> ~36-38 bold Pocket Option candles, 100% warmed up!
+        this.zoomScale = 1.0; // Interactive zoom: 0.65 (zoom out) .. 2.35 (zoom in)
+        this._pinchStartDist = null;
+        this._pinchStartZoom = 1.0;
         this.digits = scenario.pair.includes('JPY') ? 3 : 5;
         this.tfKey = options.tf || state.selectedTf || 's15';
         this.tfSec = TF_SECONDS[this.tfKey] || 15;
@@ -682,16 +705,42 @@ class PoChartEngine {
             this.hoverPos = { x: e.clientX - r.left, y: e.clientY - r.top };
         };
         this._onTouchMove = (e) => {
-            if (!e.touches || !e.touches[0]) return;
+            if (!e.touches || !e.touches.length) return;
+            if (e.touches.length === 2) {
+                e.preventDefault();
+                const dx = e.touches[0].clientX - e.touches[1].clientX;
+                const dy = e.touches[0].clientY - e.touches[1].clientY;
+                const dist = Math.hypot(dx, dy);
+                if (!this._pinchStartDist) {
+                    this._pinchStartDist = dist;
+                    this._pinchStartZoom = this.zoomScale;
+                } else if (this._pinchStartDist > 10) {
+                    this.zoomScale = Math.max(0.65, Math.min(2.35, this._pinchStartZoom * (dist / this._pinchStartDist)));
+                }
+                this.hoverPos = null;
+                return;
+            }
             const r = this.canvas.getBoundingClientRect();
             this.hoverPos = { x: e.touches[0].clientX - r.left, y: e.touches[0].clientY - r.top };
         };
+        this._onTouchEnd = (e) => {
+            if (!e.touches || e.touches.length < 2) this._pinchStartDist = null;
+            if (!e.touches || e.touches.length === 0) this.hoverPos = null;
+        };
+        this._onWheel = (e) => {
+            e.preventDefault();
+            const factor = e.deltaY < 0 ? 1.12 : (1 / 1.12);
+            this.zoomScale = Math.max(0.65, Math.min(2.35, this.zoomScale * factor));
+        };
+        this._onDblClick = () => { this.zoomScale = 1.0; };
         this._onMouseLeave = () => { this.hoverPos = null; };
         this.canvas.addEventListener('mousemove', this._onMouseMove);
         this.canvas.addEventListener('mouseleave', this._onMouseLeave);
-        this.canvas.addEventListener('touchstart', this._onTouchMove, { passive: true });
-        this.canvas.addEventListener('touchmove', this._onTouchMove, { passive: true });
-        this.canvas.addEventListener('touchend', this._onMouseLeave, { passive: true });
+        this.canvas.addEventListener('wheel', this._onWheel, { passive: false });
+        this.canvas.addEventListener('dblclick', this._onDblClick);
+        this.canvas.addEventListener('touchstart', this._onTouchMove, { passive: false });
+        this.canvas.addEventListener('touchmove', this._onTouchMove, { passive: false });
+        this.canvas.addEventListener('touchend', this._onTouchEnd, { passive: true });
 
         this.loadSeriesForTf(this.tfKey);
         this.start();
@@ -770,9 +819,11 @@ class PoChartEngine {
         if (this.canvas) {
             this.canvas.removeEventListener('mousemove', this._onMouseMove);
             this.canvas.removeEventListener('mouseleave', this._onMouseLeave);
+            this.canvas.removeEventListener('wheel', this._onWheel);
+            this.canvas.removeEventListener('dblclick', this._onDblClick);
             this.canvas.removeEventListener('touchstart', this._onTouchMove);
             this.canvas.removeEventListener('touchmove', this._onTouchMove);
-            this.canvas.removeEventListener('touchend', this._onMouseLeave);
+            this.canvas.removeEventListener('touchend', this._onTouchEnd);
         }
     }
 
@@ -865,12 +916,16 @@ class PoChartEngine {
 
         const { candles, expiryDone, remSec } = this.buildLiveSeries(ts);
         const inds = computeIndicators(candles);
-        const startIdx = this.startIdx;
         const endIdx = candles.length;
         const maxBars = this.options.loopDemo ? (this.preCount + 2) : this.allCandles.length;
-        // Authentic Pocket Option right-side future margin (~8 empty slots before right price axis)
-        const futureSlots = 8.0;
-        const totalSlots = (maxBars - startIdx) + futureSlots;
+        // Apply interactive zoom (desktop mouse wheel & mobile pinch-to-zoom) while keeping BB/EMA warmed up
+        const baseVisible = Math.max(18, maxBars - this.startIdx);
+        const zoomedVisible = Math.max(12, Math.min(maxBars - 4, Math.round(baseVisible / this.zoomScale)));
+        const startIdx = Math.max(4, maxBars - zoomedVisible);
+        this._effStartIdx = startIdx;
+        // Authentic Pocket Option wide right-side future breathing room (~28% of chart width)
+        const futureSlots = Math.max(6.0, zoomedVisible * 0.30);
+        const totalSlots = zoomedVisible + futureSlots;
 
         const showBb = this.layers.bb !== false;
         const showEma = this.layers.ema !== false;
@@ -1026,35 +1081,36 @@ class PoChartEngine {
 
         if (upPts.length >= 2) {
             if (showBb) {
+                // Authentic Pocket Option sharp angular Bollinger Bands cloud & polylines
                 ctx.beginPath();
-                drawSmoothCurve(ctx, upPts);
+                ctx.moveTo(upPts[0].x, upPts[0].y);
+                for (let i = 1; i < upPts.length; i++) ctx.lineTo(upPts[i].x, upPts[i].y);
                 for (let i = dnPts.length - 1; i >= 0; i--) ctx.lineTo(dnPts[i].x, dnPts[i].y);
                 ctx.closePath();
-                const bbGrad = ctx.createLinearGradient(0, padT, 0, padT + plotH);
-                bbGrad.addColorStop(0, 'rgba(92, 162, 62, 0.24)');
-                bbGrad.addColorStop(0.5, 'rgba(76, 138, 56, 0.20)');
-                bbGrad.addColorStop(1, 'rgba(112, 148, 58, 0.17)');
-                ctx.fillStyle = bbGrad;
+                ctx.fillStyle = 'rgba(64, 120, 52, 0.28)';
                 ctx.fill();
 
                 ctx.beginPath();
-                drawSmoothCurve(ctx, upPts);
-                ctx.strokeStyle = 'rgba(148, 206, 72, 0.82)';
-                ctx.lineWidth = 1.25;
+                ctx.moveTo(upPts[0].x, upPts[0].y);
+                for (let i = 1; i < upPts.length; i++) ctx.lineTo(upPts[i].x, upPts[i].y);
+                ctx.strokeStyle = 'rgba(138, 184, 70, 0.80)';
+                ctx.lineWidth = 1.15;
                 ctx.stroke();
 
                 ctx.beginPath();
-                drawSmoothCurve(ctx, dnPts);
-                ctx.strokeStyle = 'rgba(182, 178, 72, 0.72)';
-                ctx.lineWidth = 1.2;
+                ctx.moveTo(dnPts[0].x, dnPts[0].y);
+                for (let i = 1; i < dnPts.length; i++) ctx.lineTo(dnPts[i].x, dnPts[i].y);
+                ctx.strokeStyle = 'rgba(168, 164, 68, 0.72)';
+                ctx.lineWidth = 1.15;
                 ctx.stroke();
             }
 
             if (showEma) {
                 ctx.beginPath();
-                drawSmoothCurve(ctx, emaPts);
-                ctx.strokeStyle = 'rgba(45, 224, 202, 0.90)';
-                ctx.lineWidth = 1.4;
+                ctx.moveTo(emaPts[0].x, emaPts[0].y);
+                for (let i = 1; i < emaPts.length; i++) ctx.lineTo(emaPts[i].x, emaPts[i].y);
+                ctx.strokeStyle = 'rgba(52, 211, 195, 0.88)';
+                ctx.lineWidth = 1.2;
                 ctx.stroke();
             }
         }
@@ -1112,8 +1168,8 @@ class PoChartEngine {
             ctx.fillText(this.mode === 'playing' ? cdTxt : formatClockTimeSec(this.anchorUnixSec + this.tfSec), expX + 12, 24);
         }
 
-        // 6. High-density, razor-sharp pixel-snapped Pocket Option candlesticks + subtle local min/max tags
-        const candleW = Math.max(4, Math.min(8.5, Math.floor(stepX * 0.64)));
+        // 6. Bold, razor-sharp pixel-snapped Pocket Option candlesticks + subtle local min/max tags
+        const candleW = Math.max(5, Math.min(16, Math.floor(stepX * 0.68)));
         let hiIdx = startIdx, loIdx = startIdx;
         for (let i = startIdx; i < endIdx; i++) {
             const [o, h, l, c] = candles[i];
@@ -1127,10 +1183,10 @@ class PoChartEngine {
             const yBot = Math.round(toY(Math.min(o, c)));
             const bodyH = Math.max(1.5, yBot - yTop);
 
-            const col = isUp ? '#26e056' : '#ff3d26';
-            const wickCol = isUp ? '#3bf06b' : '#ff5945';
+            const col = isUp ? '#42c836' : '#ea431f';
+            const wickCol = isUp ? '#52db46' : '#f55836';
             ctx.strokeStyle = wickCol;
-            ctx.lineWidth = 1.1;
+            ctx.lineWidth = 1;
             ctx.beginPath();
             ctx.moveTo(x, yH);
             ctx.lineTo(x, yL);
@@ -1418,12 +1474,27 @@ class PoChartEngine {
             ctx.fillText(curAdx.toFixed(0), padL + 45, adxTop + 8);
         }
 
+        // Subtle zoom indicator pill when zoomed in/out (double-click to reset)
+        if (Math.abs(this.zoomScale - 1.0) > 0.04) {
+            const zTxt = `Зум ${this.zoomScale.toFixed(1)}x · 2× сброс`;
+            ctx.font = '600 9px "JetBrains Mono", monospace';
+            const zw = ctx.measureText(zTxt).width + 12;
+            drawRoundedRect(ctx, padL, padT + plotH - 22, zw, 17, 4);
+            ctx.fillStyle = 'rgba(15, 23, 42, 0.84)';
+            ctx.fill();
+            ctx.strokeStyle = 'rgba(148, 163, 184, 0.28)';
+            ctx.lineWidth = 1;
+            ctx.stroke();
+            ctx.fillStyle = '#cbd5e1';
+            ctx.fillText(zTxt, padL + 6, padT + plotH - 10.5);
+        }
+
         ctx.restore();
     }
 
     drawVisualCallouts(ctx, candles, inds, toX, toY, padL, padT, plotW, plotH, W, padR, stepX) {
         const sc = this.scenario;
-        const startIdx = this.startIdx;
+        const startIdx = this._effStartIdx || this.startIdx;
         const lastPreIdx = this.preCount - 1;
         if (lastPreIdx <= startIdx + 2) return;
 
