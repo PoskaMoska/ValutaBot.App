@@ -40,6 +40,8 @@ const state = {
     freeBestStreak: 0,
     freeSaved: 0.0,
     freeLastId: null,
+    freeDeck: [],
+    freeRegimeFilter: 'all',
     freeBlindMode: false,
     hintUsed: false,
     chartEngine: null,
@@ -2809,8 +2811,27 @@ function startMistakeDrill(ids) {
 }
 
 function pickNextFreeScenario() {
-    const pool = TRAINER_SCENARIOS.filter(s => s.id !== state.freeLastId);
-    const chosen = pool[Math.floor(Math.random() * pool.length)] || TRAINER_SCENARIOS[0];
+    const filter = state.freeRegimeFilter || 'all';
+    const matching = filter === 'all'
+        ? TRAINER_SCENARIOS
+        : TRAINER_SCENARIOS.filter(s => computeMarketRegime(s).cls === filter);
+    const source = matching.length > 0 ? matching : TRAINER_SCENARIOS;
+    const validIds = new Set(source.map(s => s.id));
+    state.freeDeck = (state.freeDeck || []).filter(id => validIds.has(id));
+    if (state.freeDeck.length === 0) {
+        const ids = source.map(s => s.id);
+        for (let i = ids.length - 1; i > 0; i--) {
+            const j = Math.floor(Math.random() * (i + 1));
+            [ids[i], ids[j]] = [ids[j], ids[i]];
+        }
+        // Avoid immediate repeat across deck boundary
+        if (ids.length > 1 && ids[ids.length - 1] === state.freeLastId) {
+            [ids[0], ids[ids.length - 1]] = [ids[ids.length - 1], ids[0]];
+        }
+        state.freeDeck = ids;
+    }
+    const nextId = state.freeDeck.pop();
+    const chosen = source.find(s => s.id === nextId) || source[0];
     state.freeLastId = chosen.id;
     return chosen;
 }
@@ -2893,6 +2914,22 @@ function renderPracticeView() {
                     ${isFree ? `<button type="button" class="pill-btn" id="btnResetFree">Сбросить счёт</button>` : `<button type="button" class="pill-btn" id="btnBackLesson">← К правилу</button>`}
                 </div>
             </div>
+
+            ${isFree ? `
+            <div class="regime-filter-bar" id="freeRegimeBar" aria-label="Фильтр состояния рынка">
+                ${[
+                    { k: 'all', lbl: 'Все рынки' },
+                    { k: 'vol-calm', lbl: 'Спокойный' },
+                    { k: 'vol-trend', lbl: 'Тренд' },
+                    { k: 'vol-high', lbl: 'Волатильный' },
+                    { k: 'vol-low', lbl: 'Сжатие' },
+                ].map(item => {
+                    const cnt = item.k === 'all'
+                        ? TRAINER_SCENARIOS.length
+                        : TRAINER_SCENARIOS.filter(x => computeMarketRegime(x).cls === item.k).length;
+                    return `<button type="button" class="rf-chip ${state.freeRegimeFilter === item.k ? 'active' : ''}" data-rf="${item.k}">${item.lbl} <span>${cnt}</span></button>`;
+                }).join('')}
+            </div>` : ''}
 
             <div class="signal-strip">
                 <div class="sig-cell">
@@ -3072,8 +3109,22 @@ function renderPracticeView() {
         btnResetFree.onclick = () => {
             sfxClick();
             state.freeTotal = 0; state.freeCorrect = 0; state.freeStreak = 0; state.freeBestStreak = 0; state.freeSaved = 0;
+            state.freeDeck = [];
             startFreeRound();
         };
+    }
+    const rfBar = document.getElementById('freeRegimeBar');
+    if (rfBar) {
+        rfBar.addEventListener('click', (e) => {
+            const btn = e.target.closest('.rf-chip');
+            if (!btn) return;
+            const rf = btn.dataset.rf;
+            if (!rf || rf === state.freeRegimeFilter) return;
+            sfxClick();
+            state.freeRegimeFilter = rf;
+            state.freeDeck = [];
+            startFreeRound();
+        });
     }
     const btnBuy = document.getElementById('btnBuy');
     const btnPut = document.getElementById('btnPut');
