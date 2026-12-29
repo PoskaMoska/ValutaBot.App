@@ -3,13 +3,28 @@ import { SETUP_QUIZ, TRAINER_SCENARIOS } from './trainer-data.js?v=20261229_v29'
 const STORAGE_KEY = 'vbot_trainer_progress_v3';
 const SKILLS_KEY = 'vbot_trainer_skills_v1';
 const MISTAKES_KEY = 'vbot_trainer_mistakes_v1';
+const LAST_POS_KEY = 'vbot_trainer_last_v1';
+const VALID_MODULES = new Set(['setup', 'structure', 'walls', 'train', 'noise', 'timing', 'exam']);
 const VOICEOVER_ENABLED = true; // ElevenLabs eleven_multilingual_v2 studio MP3s in /audio/trainer/
 
 const TF_SECONDS = { s5: 5, s10: 10, s15: 15, s30: 30, m1: 60 };
 
+function loadLastPos() {
+    try {
+        const raw = JSON.parse(localStorage.getItem(LAST_POS_KEY) || '{}') || {};
+        const mod = VALID_MODULES.has(raw.module) ? raw.module : 'setup';
+        const step = [1, 2, 3].includes(Number(raw.setupStep)) ? Number(raw.setupStep) : 1;
+        return { module: mod, setupStep: step };
+    } catch (_) {
+        return { module: 'setup', setupStep: 1 };
+    }
+}
+
+const initialPos = loadLastPos();
+
 const state = {
-    module: 'setup',
-    setupStep: 1, // 1: Candle anatomy | 2: Terminal & bot setup | 3: Risk, mistakes & quiz
+    module: initialPos.module,
+    setupStep: initialPos.setupStep, // 1: Candle anatomy | 2: Terminal & bot setup | 3: Risk, mistakes & quiz
     arenaMode: 'exam', // 'exam' | 'free' inside Module 06
     sfxOn: true,
     selectedTf: 's15',
@@ -70,6 +85,15 @@ function loadMistakes() {
 
 function saveMistakes() {
     try { localStorage.setItem(MISTAKES_KEY, JSON.stringify(state.mistakeIds)); } catch (_) {}
+}
+
+function saveLastPos() {
+    try {
+        localStorage.setItem(LAST_POS_KEY, JSON.stringify({
+            module: state.module,
+            setupStep: state.setupStep,
+        }));
+    } catch (_) {}
 }
 
 function recordMistake(id, isRight) {
@@ -2092,7 +2116,13 @@ function cleanupEngines() {
 
 function renderApp() {
     cleanupEngines();
-    document.querySelectorAll('.mod-tab').forEach(b => b.classList.toggle('active', b.dataset.mod === state.module));
+    document.querySelectorAll('.mod-tab').forEach(b => {
+        const isAct = b.dataset.mod === state.module;
+        b.classList.toggle('active', isAct);
+        if (isAct && window.innerWidth <= 820) {
+            b.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+        }
+    });
     renderDoneBadges();
 
     if (state.module === 'setup') {
@@ -2416,6 +2446,7 @@ function renderSetupModule() {
     const goStep = (n) => {
         sfxClick();
         state.setupStep = n;
+        saveLastPos();
         renderSetupModule();
         window.scrollTo({ top: 0, behavior: 'smooth' });
     };
@@ -3586,6 +3617,7 @@ function switchModule(mod) {
     state.view = 'lesson';
     state.quizIdx = 0;
     state.quizScore = 0;
+    saveLastPos();
     renderApp();
     window.scrollTo({ top: 0, behavior: 'smooth' });
 }
