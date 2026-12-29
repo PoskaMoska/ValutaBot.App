@@ -2394,9 +2394,7 @@ function renderLessonView(mod) {
     const meta = LESSON_META[mod];
     const root = document.getElementById('appRoot');
     let activeRuleIdx = 0;
-    let activeLayers = meta.hasLayerTour
-        ? { ema: false, bb: false, rsi: false, adx: false }
-        : { ema: true, bb: true, rsi: true, adx: true };
+    let activeLayers = { ema: true, bb: true, rsi: true, adx: true };
     let activeLayerStepIdx = 0;
 
     const layerTourHtml = meta.hasLayerTour ? `
@@ -2407,12 +2405,12 @@ function renderLessonView(mod) {
             </div>
             <div class="layer-chips" id="layerChips">
                 <button type="button" class="layer-chip on locked" data-layer="candles">1. Свечи</button>
-                <button type="button" class="layer-chip" data-layer="ema">2. EMA 9</button>
-                <button type="button" class="layer-chip" data-layer="bb">3. Bollinger 20/2</button>
-                <button type="button" class="layer-chip" data-layer="rsi">4. RSI 14</button>
-                <button type="button" class="layer-chip" data-layer="adx">5. ADX 14</button>
+                <button type="button" class="layer-chip on" data-layer="ema">2. EMA 9</button>
+                <button type="button" class="layer-chip on" data-layer="bb">3. Bollinger 20/2</button>
+                <button type="button" class="layer-chip on" data-layer="rsi">4. RSI 14</button>
+                <button type="button" class="layer-chip on" data-layer="adx">5. ADX 14</button>
             </div>
-            <div class="layer-desc" id="layerDesc">${LAYER_TOUR_STEPS[0].desc}</div>
+            <div class="layer-desc" id="layerDesc"><strong>Все слои включены:</strong> нажми на любой индикатор выше, чтобы скрыть его, или запусти <b>Тур 30с по слоям</b> для пошагового разбора от чистых свечей.</div>
         </div>
     ` : '';
 
@@ -2519,8 +2517,8 @@ function renderLessonView(mod) {
                     <div class="chart-frame">
                         <div class="chart-toolbar">
                             <div class="legend-items">
-                                <span><i class="lg-dot" style="background:#a3e635"></i>Bollinger 20/2</span>
-                                <span><i class="lg-dot" style="background:#22d3ee"></i>EMA 9</span>
+                                <span id="legBb"><i class="lg-dot" style="background:#a3e635"></i>Bollinger 20/2</span>
+                                <span id="legEma"><i class="lg-dot" style="background:#22d3ee"></i>EMA 9</span>
                             </div>
                             ${tfSelectorMarkup('lessonTfBar')}
                         </div>
@@ -2549,6 +2547,10 @@ function renderLessonView(mod) {
             if (k === 'candles') ch.classList.add('on');
             else ch.classList.toggle('on', Boolean(activeLayers[k]));
         });
+        const legBb = document.getElementById('legBb');
+        const legEma = document.getElementById('legEma');
+        if (legBb) legBb.style.opacity = activeLayers.bb ? '1' : '0.32';
+        if (legEma) legEma.style.opacity = activeLayers.ema ? '1' : '0.32';
         const descEl = document.getElementById('layerDesc');
         if (descEl && descHtml) descEl.innerHTML = descHtml;
         if (state.lessonEngine) state.lessonEngine.setLayers(activeLayers);
