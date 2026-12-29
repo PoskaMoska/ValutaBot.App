@@ -1,7 +1,8 @@
-import { SETUP_QUIZ, TRAINER_SCENARIOS } from './trainer-data.js?v=20261227_v27';
+import { SETUP_QUIZ, TRAINER_SCENARIOS } from './trainer-data.js?v=20261229_v29';
 
 const STORAGE_KEY = 'vbot_trainer_progress_v3';
 const SKILLS_KEY = 'vbot_trainer_skills_v1';
+const MISTAKES_KEY = 'vbot_trainer_mistakes_v1';
 const VOICEOVER_ENABLED = true; // ElevenLabs eleven_multilingual_v2 studio MP3s in /audio/trainer/
 
 const TF_SECONDS = { s5: 5, s10: 10, s15: 15, s30: 30, m1: 60 };
@@ -15,6 +16,9 @@ const state = {
     speedMult: 1,
     progress: loadProgress(),
     skills: loadSkills(),
+    mistakeIds: loadMistakes(),
+    roundMistakeIds: [],
+    isMistakeDrill: false,
     view: 'lesson', // 'lesson' | 'practice' | 'summary'
     caseIdx: 0,
     cases: [],
@@ -53,6 +57,118 @@ function loadProgress() {
 function loadSkills() {
     try { return JSON.parse(localStorage.getItem(SKILLS_KEY) || '{}') || {}; }
     catch (_) { return {}; }
+}
+
+function loadMistakes() {
+    try {
+        const arr = JSON.parse(localStorage.getItem(MISTAKES_KEY) || '[]');
+        return Array.isArray(arr) ? arr : [];
+    } catch (_) { return []; }
+}
+
+function saveMistakes() {
+    try { localStorage.setItem(MISTAKES_KEY, JSON.stringify(state.mistakeIds)); } catch (_) {}
+}
+
+function recordMistake(id, isRight) {
+    if (!id) return;
+    if (isRight) {
+        state.mistakeIds = state.mistakeIds.filter(x => x !== id);
+    } else {
+        if (!state.mistakeIds.includes(id)) state.mistakeIds.push(id);
+        if (!state.roundMistakeIds.includes(id)) state.roundMistakeIds.push(id);
+    }
+    saveMistakes();
+}
+
+function computeMarketRegime(sc) {
+    const bars = (sc.tfSeries && sc.tfSeries[sc.tf || 's15'] ? sc.tfSeries[sc.tf || 's15'].candles : sc.candles) || [];
+    const pre = Math.min(sc.preCount || 24, bars.length);
+    if (pre < 10) return { label: 'Спокойный', ratio: 1.0, cls: 'vol-calm' };
+    const ranges = [];
+    for (let i = 0; i < pre; i++) ranges.push(Math.max(bars[i][1] - bars[i][2], 1e-9));
+    const baseSlice = ranges.slice(0, Math.max(1, pre - 5));
+    const recentSlice = ranges.slice(Math.max(0, pre - 5));
+    const baseAvg = baseSlice.reduce((a, b) => a + b, 0) / baseSlice.length;
+    const recAvg = recentSlice.reduce((a, b) => a + b, 0) / recentSlice.length;
+    const ratio = baseAvg > 1e-9 ? recAvg / baseAvg : 1.0;
+    const lastRatio = baseAvg > 1e-9 ? ranges[pre - 1] / baseAvg : 1.0;
+    if (lastRatio >= 2.4 || ratio >= 1.65) return { label: 'Волатильный', ratio: Math.max(ratio, lastRatio * 0.75), cls: 'vol-high' };
+    if (ratio <= 0.70 && (sc.adx || 20) <= 20) return { label: 'Сжатие', ratio, cls: 'vol-low' };
+    if ((sc.adx || 20) >= 25) return { label: 'Активный тренд', ratio, cls: 'vol-trend' };
+    return { label: 'Спокойный', ratio, cls: 'vol-calm' };
+}
+
+function renderSessionsCardMarkup() {
+    const now = new Date();
+    const utcDay = now.getUTCDay(); // 0 Sun, 6 Sat
+    const utcH = now.getUTCHours();
+    const isWeekend = utcDay === 0 || utcDay === 6;
+    const tzOffMin = -now.getTimezoneOffset();
+    const tzSign = tzOffMin >= 0 ? '+' : '−';
+    const tzH = Math.floor(Math.abs(tzOffMin) / 60);
+    const fmtRange = (uStart, uEnd) => {
+        const toLoc = (u) => {
+            const m = ((u * 60 + tzOffMin) % 1440 + 1440) % 1440;
+            return `${String(Math.floor(m / 60)).padStart(2, '0')}:00`;
+        };
+        return `${toLoc(uStart)}–${toLoc(uEnd)}`;
+    };
+
+    let activeKey = 'asia';
+    let liveBadge = 'Азия · спокойный рынок';
+    let liveCls = 'badge-purple';
+    if (isWeekend) {
+        activeKey = 'weekend';
+        liveBadge = 'Выходные · FX закрыт (только OTC)';
+        liveCls = 'badge-amber';
+    } else if (utcH >= 12 && utcH < 17) {
+        activeKey = 'overlap';
+        liveBadge = 'Сейчас: Лондон + США · пик ликвидности ✓';
+        liveCls = 'badge-green';
+    } else if (utcH >= 7 && utcH < 12) {
+        activeKey = 'london';
+        liveBadge = 'Сейчас: Лондон · рабочая сессия ✓';
+        liveCls = 'badge-green';
+    } else if (utcH >= 17 && utcH < 21) {
+        activeKey = 'overlap';
+        liveBadge = 'Сейчас: Нью-Йорк · рабочая сессия';
+        liveCls = 'badge-green';
+    } else if (utcH >= 21) {
+        activeKey = 'rollover';
+        liveBadge = 'Сейчас: Ролловер · тонкий рынок (осторожно)';
+        liveCls = 'badge-amber';
+    }
+
+    const tiles = [
+        { k: 'asia', name: 'Азия', hours: fmtRange(0, 7), note: 'Спокойный темп, меньше импульсов' },
+        { k: 'london', name: 'Лондон', hours: fmtRange(7, 12), note: 'Чистые движения по EUR / GBP' },
+        { k: 'overlap', name: 'Лондон + США', hours: fmtRange(12, 21), note: 'Лучшая ликвидность · новости в 15:30' },
+        { k: 'rollover', name: 'Ролловер', hours: fmtRange(21, 24), note: 'Тонкий рынок и рваные свечи — пауза' },
+    ];
+
+    return `
+        <div class="sessions-box">
+            <div class="sessions-head">
+                <div>
+                    <h3>Карта торговых сессий (твоё время UTC${tzSign}${tzH})</h3>
+                    <p>Время суток напрямую меняет характер графика: от спокойного канала до тонкого ночного шума.</p>
+                </div>
+                <span class="badge ${liveCls}">${liveBadge}</span>
+            </div>
+            <div class="sessions-grid">
+                ${tiles.map(t => `
+                    <div class="sess-tile ${activeKey === t.k ? 'sess-now' : ''} ${t.k === 'rollover' ? 'sess-warn' : ''}">
+                        <div class="sess-top">
+                            <strong>${t.name}</strong>
+                            <span class="sess-hrs">${t.hours}</span>
+                        </div>
+                        <p>${t.note}</p>
+                    </div>
+                `).join('')}
+            </div>
+        </div>
+    `;
 }
 
 function recordSkill(skillKey, isRight) {
@@ -2025,6 +2141,8 @@ function renderSetupModule() {
                 </div>
             </div>
 
+            ${renderSessionsCardMarkup()}
+
             <div class="step-footer">
                 <button type="button" class="btn-step-back" id="btnStepBack">← Назад: Свеча</button>
                 <button type="button" class="act-btn btn-primary" id="btnStepNext">Далее: Риск и проверка базы →</button>
@@ -2632,9 +2750,14 @@ function renderExamIntro() {
                 ${renderSkillMapMarkup()}
             </div>
             <button type="button" class="act-btn btn-primary" id="btnStartFree">
-                Запустить свободную тренировку →
+                Запустить свободную тренировку (${TRAINER_SCENARIOS.length} графиков) →
             </button>
             `}
+
+            ${state.mistakeIds.length > 0 ? `
+            <button type="button" class="act-btn btn-mistakes" id="btnArenaMistakes">
+                Закрепить мои ошибки (${state.mistakeIds.length}) →
+            </button>` : ''}
         </section>
     `;
     bindVoicePlayer('vpExam', '/audio/trainer/exam.mp3');
@@ -2644,14 +2767,39 @@ function renderExamIntro() {
     if (bExam) bExam.onclick = () => { sfxClick(); state.arenaMode = 'exam'; startPractice('exam'); };
     const bFree = document.getElementById('btnStartFree');
     if (bFree) bFree.onclick = () => { sfxClick(); state.arenaMode = 'free'; startFreeRound(); };
+    const bMist = document.getElementById('btnArenaMistakes');
+    if (bMist) bMist.onclick = () => { sfxClick(); startMistakeDrill(state.mistakeIds); };
 }
 
 // ==================== INTERACTIVE PRACTICE ARENA ====================
 function startPractice(mod) {
+    state.isMistakeDrill = false;
+    state.roundMistakeIds = [];
     state.cases = TRAINER_SCENARIOS.filter(s => s.module === mod);
     state.caseIdx = 0;
     state.correctCount = 0;
     state.totalCount = state.cases.length;
+    state.balance = 100.0;
+    state.savedBySkip = 0.0;
+    state.mistakesByTag = {};
+    state.view = 'practice';
+    renderPracticeView();
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+
+function startMistakeDrill(ids) {
+    const idSet = new Set(ids || []);
+    const list = TRAINER_SCENARIOS.filter(s => idSet.has(s.id));
+    if (!list.length) {
+        startFreeRound();
+        return;
+    }
+    state.isMistakeDrill = true;
+    state.roundMistakeIds = [];
+    state.cases = list;
+    state.caseIdx = 0;
+    state.correctCount = 0;
+    state.totalCount = list.length;
     state.balance = 100.0;
     state.savedBySkip = 0.0;
     state.mistakesByTag = {};
@@ -2668,6 +2816,7 @@ function pickNextFreeScenario() {
 }
 
 function startFreeRound() {
+    state.isMistakeDrill = false;
     state.cases = [pickNextFreeScenario()];
     state.caseIdx = 0;
     state.view = 'practice';
@@ -2685,12 +2834,14 @@ function renderPracticeView() {
 
     state.answered = false;
     state.hintUsed = false;
-    const isExam = state.module === 'exam' && state.arenaMode === 'exam';
-    const isFree = state.module === 'exam' && state.arenaMode === 'free';
+    const isDrill = Boolean(state.isMistakeDrill);
+    const isExam = !isDrill && state.module === 'exam' && state.arenaMode === 'exam';
+    const isFree = !isDrill && state.module === 'exam' && state.arenaMode === 'free';
     const canBlind = isFree || state.module === 'structure';
     const isBlind = canBlind && state.freeBlindMode;
-    const canHint = !isExam && !isFree;
+    const canHint = isDrill || (!isExam && !isFree);
     const nativeTf = sc.tf || 's15';
+    const regime = computeMarketRegime(sc);
     const freeWr = state.freeTotal > 0 ? Math.round((state.freeCorrect / state.freeTotal) * 100) : 0;
 
     const rsiExplain = sc.rsi >= 70
@@ -2728,7 +2879,7 @@ function renderPracticeView() {
 
         <section class="card">
             <div class="arena-header">
-                <span class="badge badge-purple" id="caseBadge">${isFree ? `Свободный режим · Кейс #${state.freeTotal + 1}` : `Кейс ${state.caseIdx + 1} / ${state.cases.length} · Оцени график`}</span>
+                <span class="badge ${isDrill ? 'badge-amber' : 'badge-purple'}" id="caseBadge">${isDrill ? `Работа над ошибками · ${state.caseIdx + 1} / ${state.cases.length}` : (isFree ? `Свободный режим · Кейс #${state.freeTotal + 1}` : `Кейс ${state.caseIdx + 1} / ${state.cases.length} · Оцени график`)}</span>
                 <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
                     ${canHint ? `
                     <button type="button" class="pill-btn" id="btnToggleHint" title="Подсветить ключевой паттерн прямо на графике">
@@ -2777,6 +2928,7 @@ function renderPracticeView() {
             <div class="chart-frame">
                 <div class="chart-toolbar">
                     <div class="legend-items">
+                        <span class="vol-pill ${regime.cls}" title="Фактическая волатильность последних 5 свечей относительно предыдущего диапазона">Рынок: ${regime.label} (${regime.ratio.toFixed(1)}x)</span>
                         <span><i class="lg-dot" style="background:#a3e635"></i>Bollinger 20/2</span>
                         <span><i class="lg-dot" style="background:#22d3ee"></i>EMA 9</span>
                         <span><i class="lg-dot" style="background:#8b5cf6"></i>Вход бота</span>
@@ -3018,6 +3170,7 @@ function finalizeCase(sc, choice, timedOut) {
     }
 
     recordSkill(sc.skill, isDecisionRight);
+    recordMistake(sc.id, isDecisionRight);
 
     if (isDecisionRight) {
         state.correctCount++;
@@ -3173,6 +3326,11 @@ function renderSummaryView() {
                 ${renderSkillMapMarkup()}
             </div>
 
+            ${state.roundMistakeIds.length > 0 ? `
+            <button type="button" class="act-btn btn-mistakes" style="margin-bottom:10px" id="btnSummaryMistakes">
+                Разобрать только мои ошибки (${state.roundMistakeIds.length}) →
+            </button>` : ''}
+
             <div class="summary-actions">
                 <button type="button" class="act-btn btn-skip" id="btnRetry">Пройти ещё раз</button>
                 <button type="button" class="act-btn btn-primary" style="margin-top:0" id="btnNextMod">
@@ -3184,6 +3342,8 @@ function renderSummaryView() {
 
     const btnBridge = document.getElementById('btnBridgeOpenBot');
     if (btnBridge) btnBridge.onclick = () => { sfxClick(); navigateToBot(); };
+    const btnSumMist = document.getElementById('btnSummaryMistakes');
+    if (btnSumMist) btnSumMist.onclick = () => { sfxClick(); startMistakeDrill(state.roundMistakeIds); };
     document.getElementById('btnRetry').onclick = () => { sfxClick(); startPractice(state.module); };
     document.getElementById('btnNextMod').onclick = () => {
         sfxClick();
