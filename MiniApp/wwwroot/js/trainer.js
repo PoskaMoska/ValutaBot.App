@@ -432,39 +432,39 @@ function drawBrokerMountains(ctx, W, plotT, plotH, padR) {
     ctx.clip();
 
     // Subtle alpine mist glow behind the peaks (matches Pocket Option atmosphere)
-    const mist = ctx.createRadialGradient(right * 0.55, plotT + plotH * 0.35, 20, right * 0.55, plotT + plotH * 0.45, right * 0.65);
-    mist.addColorStop(0, 'rgba(65, 82, 118, 0.16)');
-    mist.addColorStop(1, 'rgba(18, 23, 35, 0)');
+    const mist = ctx.createRadialGradient(right * 0.52, plotT + plotH * 0.30, 20, right * 0.52, plotT + plotH * 0.45, right * 0.68);
+    mist.addColorStop(0, 'rgba(84, 106, 148, 0.22)');
+    mist.addColorStop(1, 'rgba(20, 26, 40, 0)');
     ctx.fillStyle = mist;
     ctx.fillRect(0, plotT, right, plotH);
 
-    // 4 detailed jagged alpine mountain silhouettes with realistic peak geometry
+    // 3 detailed jagged alpine mountain silhouettes with Pocket Option peak depth & snow-rim lighting
     const ridges = [
         {
-            colorTop: 'rgba(54, 67, 96, 0.32)',
-            colorBot: 'rgba(20, 25, 38, 0.03)',
-            rim: 'rgba(148, 163, 184, 0.07)',
+            colorTop: 'rgba(66, 82, 116, 0.42)',
+            colorBot: 'rgba(22, 28, 42, 0.05)',
+            rim: 'rgba(170, 190, 224, 0.13)',
             pts: [
                 [0.00, 0.68], [0.05, 0.58], [0.09, 0.62], [0.14, 0.47], [0.18, 0.52],
                 [0.23, 0.38], [0.27, 0.44], [0.31, 0.34], [0.36, 0.46], [0.41, 0.39],
-                [0.46, 0.24], [0.50, 0.33], [0.54, 0.27], [0.59, 0.42], [0.64, 0.36],
-                [0.70, 0.22], [0.75, 0.34], [0.80, 0.29], [0.86, 0.43], [0.92, 0.35], [1.00, 0.48]
+                [0.46, 0.22], [0.50, 0.32], [0.54, 0.25], [0.59, 0.41], [0.64, 0.35],
+                [0.70, 0.20], [0.75, 0.33], [0.80, 0.28], [0.86, 0.42], [0.92, 0.34], [1.00, 0.47]
             ]
         },
         {
-            colorTop: 'rgba(38, 49, 74, 0.48)',
-            colorBot: 'rgba(18, 23, 35, 0.08)',
-            rim: 'rgba(148, 163, 184, 0.05)',
+            colorTop: 'rgba(46, 59, 88, 0.58)',
+            colorBot: 'rgba(18, 24, 37, 0.10)',
+            rim: 'rgba(155, 175, 210, 0.09)',
             pts: [
                 [0.00, 0.76], [0.06, 0.66], [0.12, 0.70], [0.17, 0.56], [0.22, 0.61],
-                [0.28, 0.48], [0.34, 0.58], [0.40, 0.44], [0.45, 0.53], [0.51, 0.36],
-                [0.57, 0.49], [0.62, 0.42], [0.68, 0.55], [0.74, 0.39], [0.81, 0.51],
-                [0.88, 0.45], [0.94, 0.57], [1.00, 0.52]
+                [0.28, 0.48], [0.34, 0.58], [0.40, 0.44], [0.45, 0.53], [0.51, 0.35],
+                [0.57, 0.49], [0.62, 0.41], [0.68, 0.55], [0.74, 0.38], [0.81, 0.51],
+                [0.88, 0.44], [0.94, 0.57], [1.00, 0.52]
             ]
         },
         {
-            colorTop: 'rgba(26, 34, 54, 0.68)',
-            colorBot: 'rgba(15, 19, 30, 0.16)',
+            colorTop: 'rgba(30, 39, 60, 0.76)',
+            colorBot: 'rgba(16, 21, 33, 0.20)',
             rim: null,
             pts: [
                 [0.00, 0.84], [0.08, 0.74], [0.15, 0.79], [0.23, 0.66], [0.31, 0.74],
@@ -929,9 +929,9 @@ class PoChartEngine {
 
         // 1. Pocket Option deep charcoal-slate background + misty mountain silhouette
         const bgGrad = ctx.createLinearGradient(0, 0, 0, H);
-        bgGrad.addColorStop(0, '#181e2c');
-        bgGrad.addColorStop(0.65, '#141925');
-        bgGrad.addColorStop(1, '#10141f');
+        bgGrad.addColorStop(0, '#1b2232');
+        bgGrad.addColorStop(0.65, '#161c2a');
+        bgGrad.addColorStop(1, '#121723');
         ctx.fillStyle = bgGrad;
         ctx.fillRect(0, 0, W, H);
 
@@ -1030,27 +1030,31 @@ class PoChartEngine {
                 drawSmoothCurve(ctx, upPts);
                 for (let i = dnPts.length - 1; i >= 0; i--) ctx.lineTo(dnPts[i].x, dnPts[i].y);
                 ctx.closePath();
-                ctx.fillStyle = 'rgba(110, 152, 68, 0.13)';
+                const bbGrad = ctx.createLinearGradient(0, padT, 0, padT + plotH);
+                bbGrad.addColorStop(0, 'rgba(92, 162, 62, 0.24)');
+                bbGrad.addColorStop(0.5, 'rgba(76, 138, 56, 0.20)');
+                bbGrad.addColorStop(1, 'rgba(112, 148, 58, 0.17)');
+                ctx.fillStyle = bbGrad;
                 ctx.fill();
 
                 ctx.beginPath();
                 drawSmoothCurve(ctx, upPts);
-                ctx.strokeStyle = 'rgba(138, 186, 78, 0.62)';
-                ctx.lineWidth = 1;
+                ctx.strokeStyle = 'rgba(148, 206, 72, 0.82)';
+                ctx.lineWidth = 1.25;
                 ctx.stroke();
 
                 ctx.beginPath();
                 drawSmoothCurve(ctx, dnPts);
-                ctx.strokeStyle = 'rgba(176, 166, 72, 0.56)';
-                ctx.lineWidth = 1;
+                ctx.strokeStyle = 'rgba(182, 178, 72, 0.72)';
+                ctx.lineWidth = 1.2;
                 ctx.stroke();
             }
 
             if (showEma) {
                 ctx.beginPath();
                 drawSmoothCurve(ctx, emaPts);
-                ctx.strokeStyle = 'rgba(45, 212, 191, 0.78)';
-                ctx.lineWidth = 1.25;
+                ctx.strokeStyle = 'rgba(45, 224, 202, 0.90)';
+                ctx.lineWidth = 1.4;
                 ctx.stroke();
             }
         }
@@ -1108,8 +1112,8 @@ class PoChartEngine {
             ctx.fillText(this.mode === 'playing' ? cdTxt : formatClockTimeSec(this.anchorUnixSec + this.tfSec), expX + 12, 24);
         }
 
-        // 6. High-density, razor-sharp pixel-snapped broker candlesticks + subtle local min/max tags
-        const candleW = Math.max(3, Math.min(6.5, Math.floor(stepX * 0.56)));
+        // 6. High-density, razor-sharp pixel-snapped Pocket Option candlesticks + subtle local min/max tags
+        const candleW = Math.max(4, Math.min(8.5, Math.floor(stepX * 0.64)));
         let hiIdx = startIdx, loIdx = startIdx;
         for (let i = startIdx; i < endIdx; i++) {
             const [o, h, l, c] = candles[i];
@@ -1123,9 +1127,10 @@ class PoChartEngine {
             const yBot = Math.round(toY(Math.min(o, c)));
             const bodyH = Math.max(1.5, yBot - yTop);
 
-            const col = isUp ? '#22c55e' : '#f04438';
-            ctx.strokeStyle = col;
-            ctx.lineWidth = 1;
+            const col = isUp ? '#26e056' : '#ff3d26';
+            const wickCol = isUp ? '#3bf06b' : '#ff5945';
+            ctx.strokeStyle = wickCol;
+            ctx.lineWidth = 1.1;
             ctx.beginPath();
             ctx.moveTo(x, yH);
             ctx.lineTo(x, yL);
@@ -1135,13 +1140,17 @@ class PoChartEngine {
             ctx.fillRect(Math.round(x - candleW / 2), yTop, candleW, bodyH);
         }
 
-        ctx.font = '600 9px "JetBrains Mono", monospace';
-        const hiVal = candles[hiIdx][1], loVal = candles[loIdx][2];
-        const hiX = toX(hiIdx), hiY = toY(hiVal);
-        const loX = toX(loIdx), loY = toY(loVal);
-        ctx.fillStyle = 'rgba(148, 163, 184, 0.58)';
-        ctx.fillText(hiVal.toFixed(this.digits), Math.max(padL + 2, Math.min(W - padR - 46, hiX - 18)), Math.max(padT + 10, hiY - 5));
-        ctx.fillText(loVal.toFixed(this.digits), Math.max(padL + 2, Math.min(W - padR - 46, loX - 18)), Math.min(padT + plotH - 4, loY + 11));
+        // Hide local hi/lo price text when swing ХАЙ/ЛОЙ labels are active so labels never collide
+        const hasSwingCallout = (this.showHint || (this.mode !== 'idle' && expiryDone)) && (sc.tag === 'trend_up' || sc.tag === 'trend_down');
+        if (!hasSwingCallout) {
+            ctx.font = '600 9px "JetBrains Mono", monospace';
+            const hiVal = candles[hiIdx][1], loVal = candles[loIdx][2];
+            const hiX = toX(hiIdx), hiY = toY(hiVal);
+            const loX = toX(loIdx), loY = toY(loVal);
+            ctx.fillStyle = 'rgba(148, 163, 184, 0.62)';
+            ctx.fillText(hiVal.toFixed(this.digits), Math.max(padL + 2, Math.min(W - padR - 46, hiX - 18)), Math.max(padT + 10, hiY - 5));
+            ctx.fillText(loVal.toFixed(this.digits), Math.max(padL + 2, Math.min(W - padR - 46, loX - 18)), Math.min(padT + plotH - 4, loY + 11));
+        }
 
         // 7. Entry lines & Live Trade Badge
         const sigX = padL + (this.preCount - startIdx) * stepX;
@@ -1363,8 +1372,8 @@ class PoChartEngine {
             if (rsiPts.length >= 2) {
                 ctx.beginPath();
                 drawSmoothCurve(ctx, rsiPts);
-                ctx.strokeStyle = '#a3e635';
-                ctx.lineWidth = 1.25;
+                ctx.strokeStyle = '#a8eb34';
+                ctx.lineWidth = 1.4;
                 ctx.stroke();
             }
             const curRsi = inds.rsi[endIdx - 1];
@@ -1396,8 +1405,8 @@ class PoChartEngine {
             if (adxPts.length >= 2) {
                 ctx.beginPath();
                 drawSmoothCurve(ctx, adxPts);
-                ctx.strokeStyle = '#ea580c';
-                ctx.lineWidth = 1.25;
+                ctx.strokeStyle = '#f97316';
+                ctx.lineWidth = 1.4;
                 ctx.stroke();
             }
             const curAdx = inds.adx[endIdx - 1];
@@ -1480,12 +1489,12 @@ class PoChartEngine {
                 ctx.textAlign = 'left';
                 ctx.restore();
             }
-            const lx = toX(lastPreIdx);
-            const cy = toY(candles[lastPreIdx][3]);
+            // Place trend callout cleanly in top-center open sky (never collides with S15/00:00 timer or live price!)
+            const tagX = Math.max(padL + 140, Math.min(toX(lastPreIdx) - 70, W - padR - 140));
             if (sc.tag === 'trend_up') {
-                drawTag(lx - 20, cy - 30, 'Тренд вверх · HH / HL ✓', 'rgba(21, 128, 61, 0.94)');
+                drawTag(tagX, padT + 4, 'Тренд вверх · HH / HL ✓', 'rgba(21, 128, 61, 0.94)');
             } else {
-                drawTag(lx - 20, cy + 14, 'Тренд вниз · LH / LL ✓', 'rgba(21, 128, 61, 0.94)');
+                drawTag(tagX, padT + 4, 'Тренд вниз · LH / LL ✓', 'rgba(21, 128, 61, 0.94)');
             }
             return;
         }
