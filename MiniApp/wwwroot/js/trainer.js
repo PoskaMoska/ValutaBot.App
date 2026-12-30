@@ -1448,8 +1448,9 @@ class PoChartEngine {
             ctx.fillText(this.mode === 'playing' ? cdTxt : formatClockTimeSec(this.anchorUnixSec + this.tfSec), expX + 12, 24);
         }
 
-        // 6. Tight, high-density Pocket Option candlesticks (minimal 1-2px inter-candle gap, ~86% fill!)
-        const candleW = Math.max(4, Math.min(22, Math.round(stepX * 0.86)));
+        // 6. Tight, high-density Pocket Option candlesticks (constant minimal 1–3px gap at EVERY zoom level, no 22px cap!)
+        const candleGap = Math.max(1.2, Math.min(3, stepX * 0.08));
+        const candleW = Math.max(3, Math.round(stepX - candleGap));
         let hiIdx = startIdx, loIdx = startIdx;
         for (let i = startIdx; i < endIdx; i++) {
             const [o, h, l, c] = candles[i];
