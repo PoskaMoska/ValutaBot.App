@@ -492,12 +492,82 @@ body {
 /* ==================== TERMINAL CHART & TF SELECTOR ==================== */
 .chart-frame {
     position: relative;
+    position: relative;
     background: linear-gradient(180deg, #161c29 0%, #101520 100%);
     border: 1px solid rgba(148, 163, 184, 0.16);
     border-radius: 14px;
     padding: 10px 10px 8px;
     overflow: hidden;
     box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+}
+.chart-frame.is-fullscreen,
+.chart-frame:fullscreen {
+    position: fixed;
+    inset: 0;
+    z-index: 9999;
+    border-radius: 0;
+    border: none;
+    padding: 12px 14px 10px;
+    display: flex;
+    flex-direction: column;
+    background: #101520;
+}
+.chart-frame.is-fullscreen #trainerCanvas,
+.chart-frame.is-fullscreen #lessonCanvas,
+.chart-frame:fullscreen #trainerCanvas,
+.chart-frame:fullscreen #lessonCanvas {
+    flex: 1 1 auto;
+    height: auto !important;
+    min-height: 0;
+}
+
+.chart-float-controls {
+    position: absolute;
+    right: 88px;
+    bottom: 34px;
+    z-index: 12;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    pointer-events: none;
+}
+.chart-float-btn {
+    pointer-events: auto;
+    width: 32px;
+    height: 32px;
+    border-radius: 8px;
+    border: 1px solid rgba(148, 163, 184, 0.28);
+    background: rgba(15, 23, 42, 0.84);
+    color: #cbd5e1;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    backdrop-filter: blur(6px);
+    transition: all 0.16s ease;
+    padding: 0;
+}
+.chart-float-btn:hover {
+    background: rgba(30, 41, 59, 0.96);
+    color: #fff;
+    border-color: rgba(148, 163, 184, 0.55);
+}
+.chart-jump-btn {
+    opacity: 0;
+    transform: translateY(4px) scale(0.92);
+    pointer-events: none;
+    border-color: rgba(56, 189, 248, 0.45);
+    color: #7dd3fc;
+}
+.chart-jump-btn.visible {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+    pointer-events: auto;
+}
+.chart-jump-btn:hover {
+    border-color: #38bdf8;
+    color: #fff;
+    box-shadow: 0 0 12px rgba(56, 189, 248, 0.35);
 }
 
 .chart-toolbar {

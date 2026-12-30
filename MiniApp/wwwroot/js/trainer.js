@@ -716,6 +716,10 @@ class PoChartEngine {
         this._pinchStartDist = null;
         this._pinchStartZoom = 1.0;
         this._lastStepX = 12;
+        this._animReset = false;
+        this._floatWrap = null;
+        this._jumpBtn = null;
+        this._fsBtn = null;
         this.digits = scenario.pair.includes('JPY') ? 3 : 5;
         this.tfKey = options.tf || state.selectedTf || 's15';
         this.tfSec = TF_SECONDS[this.tfKey] || 15;
@@ -831,8 +835,22 @@ class PoChartEngine {
             this.zoomScale = Math.max(0.65, Math.min(2.8, this.zoomScale * factor));
         };
         this._onDblClick = () => {
-            this.zoomScale = 1.0;
-            this.panOffsetBars = 0;
+            this._animReset = true;
+        };
+        this._onKeyDown = (e) => {
+            if (e.key === 'Escape') {
+                const frame = this.canvas && this.canvas.closest('.chart-frame');
+                if (frame && frame.classList.contains('is-fullscreen')) {
+                    frame.classList.remove('is-fullscreen');
+                    this._syncFsIcon(false);
+                }
+            }
+        };
+        this._onFsChange = () => {
+            const frame = this.canvas && this.canvas.closest('.chart-frame');
+            const active = Boolean(document.fullscreenElement && frame && document.fullscreenElement === frame);
+            if (frame && !active) frame.classList.remove('is-fullscreen');
+            this._syncFsIcon(active || (frame && frame.classList.contains('is-fullscreen')));
         };
         this._onMouseLeave = () => {
             this.hoverPos = null;
@@ -842,6 +860,8 @@ class PoChartEngine {
         this.canvas.addEventListener('mousemove', this._onMouseMove);
         this.canvas.addEventListener('mousedown', this._onMouseDown);
         window.addEventListener('mouseup', this._onMouseUp);
+        window.addEventListener('keydown', this._onKeyDown);
+        document.addEventListener('fullscreenchange', this._onFsChange);
         this.canvas.addEventListener('mouseleave', this._onMouseLeave);
         this.canvas.addEventListener('wheel', this._onWheel, { passive: false });
         this.canvas.addEventListener('dblclick', this._onDblClick);
@@ -849,8 +869,64 @@ class PoChartEngine {
         this.canvas.addEventListener('touchmove', this._onTouchMove, { passive: false });
         this.canvas.addEventListener('touchend', this._onTouchEnd, { passive: true });
 
+        this._mountFloatingControls();
         this.loadSeriesForTf(this.tfKey);
         this.start();
+    }
+
+    _syncFsIcon(isFs) {
+        if (!this._fsBtn) return;
+        this._fsBtn.title = isFs ? 'Выйти из полноэкранного режима' : 'График на весь экран';
+        this._fsBtn.innerHTML = isFs
+            ? '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 14 10 14 10 20"/><polyline points="20 10 14 10 14 4"/><line x1="14" y1="10" x2="21" y2="3"/><line x1="3" y1="21" x2="10" y2="14"/></svg>'
+            : '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>';
+    }
+
+    _mountFloatingControls() {
+        const frame = this.canvas && this.canvas.closest('.chart-frame');
+        if (!frame) return;
+        frame.querySelectorAll('.chart-float-controls').forEach(el => el.remove());
+        const wrap = document.createElement('div');
+        wrap.className = 'chart-float-controls';
+
+        const jumpBtn = document.createElement('button');
+        jumpBtn.type = 'button';
+        jumpBtn.className = 'chart-float-btn chart-jump-btn';
+        jumpBtn.title = 'Вернуться к текущей свече (1.0x)';
+        jumpBtn.innerHTML = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/></svg>';
+        jumpBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            this._animReset = true;
+        });
+
+        const fsBtn = document.createElement('button');
+        fsBtn.type = 'button';
+        fsBtn.className = 'chart-float-btn chart-fs-btn';
+        fsBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            const isFs = frame.classList.contains('is-fullscreen') || document.fullscreenElement === frame;
+            if (isFs) {
+                frame.classList.remove('is-fullscreen');
+                if (document.fullscreenElement === frame && document.exitFullscreen) {
+                    document.exitFullscreen().catch(() => {});
+                }
+                this._syncFsIcon(false);
+            } else {
+                frame.classList.add('is-fullscreen');
+                if (frame.requestFullscreen) {
+                    frame.requestFullscreen().catch(() => {});
+                }
+                this._syncFsIcon(true);
+            }
+        });
+
+        wrap.appendChild(jumpBtn);
+        wrap.appendChild(fsBtn);
+        frame.appendChild(wrap);
+        this._floatWrap = wrap;
+        this._jumpBtn = jumpBtn;
+        this._fsBtn = fsBtn;
+        this._syncFsIcon(false);
     }
 
     loadSeriesForTf(tfKey) {
@@ -927,12 +1003,17 @@ class PoChartEngine {
             this.canvas.removeEventListener('mousemove', this._onMouseMove);
             this.canvas.removeEventListener('mousedown', this._onMouseDown);
             window.removeEventListener('mouseup', this._onMouseUp);
+            window.removeEventListener('keydown', this._onKeyDown);
+            document.removeEventListener('fullscreenchange', this._onFsChange);
             this.canvas.removeEventListener('mouseleave', this._onMouseLeave);
             this.canvas.removeEventListener('wheel', this._onWheel);
             this.canvas.removeEventListener('dblclick', this._onDblClick);
             this.canvas.removeEventListener('touchstart', this._onTouchStart);
             this.canvas.removeEventListener('touchmove', this._onTouchMove);
             this.canvas.removeEventListener('touchend', this._onTouchEnd);
+        }
+        if (this._floatWrap && this._floatWrap.parentNode) {
+            this._floatWrap.parentNode.removeChild(this._floatWrap);
         }
     }
 
@@ -1022,6 +1103,21 @@ class PoChartEngine {
         ctx.scale(dpr, dpr);
         ctx.imageSmoothingEnabled = true;
         ctx.imageSmoothingQuality = 'high';
+
+        // Smooth spring return to live candle & 1.0x zoom when user clicks → or double-clicks
+        if (this._animReset) {
+            this.panOffsetBars *= 0.78;
+            this.zoomScale += (1.0 - this.zoomScale) * 0.22;
+            if (Math.abs(this.panOffsetBars) < 0.08 && Math.abs(this.zoomScale - 1.0) < 0.01) {
+                this.panOffsetBars = 0;
+                this.zoomScale = 1.0;
+                this._animReset = false;
+            }
+        }
+        if (this._jumpBtn) {
+            const away = Math.abs(this.zoomScale - 1.0) > 0.04 || this.panOffsetBars > 0.5;
+            this._jumpBtn.classList.toggle('visible', away);
+        }
 
         const { candles, expiryDone, remSec } = this.buildLiveSeries(ts);
         const inds = computeIndicators(candles);
