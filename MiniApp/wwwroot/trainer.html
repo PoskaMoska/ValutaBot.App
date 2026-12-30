@@ -1,13 +1,13 @@
-﻿<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="ru">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <title>ValutaBot Academy вЂ” РРЅС‚РµСЂР°РєС‚РёРІРЅС‹Р№ С‚СЂРµРЅР°Р¶С‘СЂ С‚СЂРµР№РґРёРЅРіР°</title>
+    <title>ValutaBot Academy — Интерактивный тренажёр трейдинга</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600;700&family=Manrope:wght@600;700;800&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="/css/trainer.css?v=20261230_v37">
+    <link rel="stylesheet" href="/css/trainer.css?v=20261230_v36">
     <script src="https://telegram.org/js/telegram-web-app.js"></script>
 </head>
 <body>
@@ -22,21 +22,21 @@
                 </div>
                 <div class="brand-text">
                     <h1>ValutaBot Academy</h1>
-                    <p>РўСЂРµРЅР°Р¶С‘СЂ РІСЃРµС… СЂС‹РЅРѕС‡РЅС‹С… СЃС†РµРЅР°СЂРёРµРІ РЅР° СЂРµР°Р»СЊРЅС‹С… РєРѕС‚РёСЂРѕРІРєР°С…</p>
+                    <p>Тренажёр всех рыночных сценариев на реальных котировках</p>
                 </div>
             </div>
 
             <div class="top-right">
                 <div class="top-controls">
-                    <button type="button" class="pill-btn" id="btnCheatSheet" title="РћС‚РєСЂС‹С‚СЊ С€РїР°СЂРіР°Р»РєСѓ С‚СЂРµР№РґРµСЂР°">
+                    <button type="button" class="pill-btn" id="btnCheatSheet" title="Открыть шпаргалку трейдера">
                         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
-                        <span>РЁРїР°СЂРіР°Р»РєР°</span>
+                        <span>Шпаргалка</span>
                     </button>
-                    <button type="button" class="pill-btn active" id="btnSfxToggle" title="Р—РІСѓРєРѕРІС‹Рµ СЌС„С„РµРєС‚С‹">
+                    <button type="button" class="pill-btn active" id="btnSfxToggle" title="Звуковые эффекты">
                         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
-                        <span>Р—РІСѓРє</span>
+                        <span>Звук</span>
                     </button>
-                    <a class="pill-btn pill-primary" id="btnOpenBot" href="/" title="Р’РµСЂРЅСѓС‚СЊСЃСЏ РІ TradeAI">
+                    <a class="pill-btn pill-primary" id="btnOpenBot" href="/" title="Вернуться в TradeAI">
                         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
                         <span>TradeAI</span>
                     </a>
@@ -44,34 +44,34 @@
             </div>
         </header>
 
-        <nav class="module-nav" id="moduleNav" aria-label="РњРѕРґСѓР»Рё С‚СЂРµРЅР°Р¶С‘СЂР°">
+        <nav class="module-nav" id="moduleNav" aria-label="Модули тренажёра">
             <button type="button" class="mod-tab active" data-mod="setup">
-                <div class="mod-num"><span>01 В· РЎС‚Р°СЂС‚</span><span class="mod-done" id="done-setup"></span></div>
-                <div class="mod-title">Р‘Р°Р·Р°, СЂРёСЃРє Рё РѕС€РёР±РєРё</div>
+                <div class="mod-num"><span>01 · Старт</span><span class="mod-done" id="done-setup"></span></div>
+                <div class="mod-title">База, риск и ошибки</div>
             </button>
             <button type="button" class="mod-tab" data-mod="structure">
-                <div class="mod-num"><span>02 В· РЎС‚СЂСѓРєС‚СѓСЂР°</span><span class="mod-done" id="done-structure"></span></div>
-                <div class="mod-title">РўСЂРµРЅРґ, MTF Рё СЃР»РѕРё</div>
+                <div class="mod-num"><span>02 · Структура</span><span class="mod-done" id="done-structure"></span></div>
+                <div class="mod-title">Тренд, MTF и слои</div>
             </button>
             <button type="button" class="mod-tab" data-mod="walls">
-                <div class="mod-num"><span>03 В· РЈСЂРѕРІРЅРё</span><span class="mod-done" id="done-walls"></span></div>
-                <div class="mod-title">РЎС‚РµРЅС‹ Рё С„РµР№РєР°СѓС‚</div>
+                <div class="mod-num"><span>03 · Уровни</span><span class="mod-done" id="done-walls"></span></div>
+                <div class="mod-title">Стены и фейкаут</div>
             </button>
             <button type="button" class="mod-tab" data-mod="train">
-                <div class="mod-num"><span>04 В· РРјРїСѓР»СЊСЃ</span><span class="mod-done" id="done-train"></span></div>
-                <div class="mod-title">РџР°СЂРѕРІРѕР· Рё РѕС‚РєР°С‚ EMA</div>
+                <div class="mod-num"><span>04 · Импульс</span><span class="mod-done" id="done-train"></span></div>
+                <div class="mod-title">Паровоз и откат EMA</div>
             </button>
             <button type="button" class="mod-tab" data-mod="noise">
-                <div class="mod-num"><span>05 В· Р¤РёР»СЊС‚СЂ</span><span class="mod-done" id="done-noise"></span></div>
-                <div class="mod-title">РџРёР»Р°, РґРѕРґР¶Рё Рё СЃРїР°Р№Рє</div>
+                <div class="mod-num"><span>05 · Фильтр</span><span class="mod-done" id="done-noise"></span></div>
+                <div class="mod-title">Пила, доджи и спайк</div>
             </button>
             <button type="button" class="mod-tab" data-mod="timing">
-                <div class="mod-num"><span>06 В· РўР°Р№РјРёРЅРі</span><span class="mod-done" id="done-timing"></span></div>
-                <div class="mod-title">РњРёРєСЂРѕ-РѕС‚РєР°С‚ +2СЃ</div>
+                <div class="mod-num"><span>06 · Тайминг</span><span class="mod-done" id="done-timing"></span></div>
+                <div class="mod-title">Микро-откат +2с</div>
             </button>
             <button type="button" class="mod-tab" data-mod="exam">
-                <div class="mod-num"><span>07 В· РђСЂРµРЅР°</span><span class="mod-done" id="done-exam"></span></div>
-                <div class="mod-title">Р­РєР·Р°РјРµРЅ Рё С‚СЂРµРЅР°Р¶С‘СЂ</div>
+                <div class="mod-num"><span>07 · Арена</span><span class="mod-done" id="done-exam"></span></div>
+                <div class="mod-title">Экзамен и тренажёр</div>
             </button>
         </nav>
 
@@ -83,79 +83,79 @@
         <aside class="drawer-panel" role="dialog" aria-modal="true" aria-labelledby="cheatTitle">
             <div class="drawer-head">
                 <div>
-                    <h2 id="cheatTitle">РЁРїР°СЂРіР°Р»РєР° С‚СЂРµР№РґРµСЂР° ValutaBot</h2>
-                    <p>Р’СЃРµ 8 СЃС†РµРЅР°СЂРёРµРІ СЂС‹РЅРєР° + СЂРµР°Р»СЊРЅР°СЏ РјР°С‚РµРјР°С‚РёРєР° СЃС‚Р°РІРѕРє РЅР° РѕРґРЅРѕРј СЌРєСЂР°РЅРµ</p>
+                    <h2 id="cheatTitle">Шпаргалка трейдера ValutaBot</h2>
+                    <p>Все 8 сценариев рынка + реальная математика ставок на одном экране</p>
                 </div>
-                <button type="button" class="icon-close" id="btnCloseCheat" aria-label="Р—Р°РєСЂС‹С‚СЊ С€РїР°СЂРіР°Р»РєСѓ">вњ•</button>
+                <button type="button" class="icon-close" id="btnCloseCheat" aria-label="Закрыть шпаргалку">✕</button>
             </div>
 
             <div class="drawer-actions">
                 <button type="button" class="act-btn btn-primary" style="margin-top:0;padding:12px 16px" id="btnCopyCheat">
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
-                    <span id="copyCheatLabel">РЎРєРѕРїРёСЂРѕРІР°С‚СЊ С€РїР°СЂРіР°Р»РєСѓ</span>
+                    <span id="copyCheatLabel">Скопировать шпаргалку</span>
                 </button>
             </div>
 
             <div class="drawer-body">
                 <div class="cheat-block">
-                    <h3>1. РРЅРґРёРєР°С‚РѕСЂС‹ РІ Pocket Option</h3>
+                    <h3>1. Индикаторы в Pocket Option</h3>
                     <div class="cheat-chips">
                         <span class="code-chip">Bollinger Bands 20 / 2.5</span>
                         <span class="code-chip">EMA 9</span>
-                        <span class="code-chip">RSI 14 (РѕРїС†.)</span>
-                        <span class="code-chip">ADX 14 (РѕРїС†.)</span>
+                        <span class="code-chip">RSI 14 (опц.)</span>
+                        <span class="code-chip">ADX 14 (опц.)</span>
                     </div>
                 </div>
 
                 <div class="cheat-block stop-block">
-                    <h3>2. РџСЏС‚СЊ РЎРўРћРџ-СЃС†РµРЅР°СЂРёРµРІ (Р»СѓС‡С€Рµ РїСЂРѕРїСѓСЃС‚РёС‚СЊ)</h3>
+                    <h3>2. Пять СТОП-сценариев (лучше пропустить)</h3>
                     <ul class="clean-list">
-                        <li><strong>РЈРґР°СЂ РІ СЃС‚РµРЅСѓ:</strong> С†РµРЅР° 2вЂ“3 СЂР°Р·Р° Р±РёР»Р°СЃСЊ РІ РїРѕС‚РѕР»РѕРє (РґР»СЏ Р’Р’Р•Р РҐ) РёР»Рё РІ РїРѕР» (РґР»СЏ Р’РќРР—).</li>
-                        <li><strong>Р›РѕР¶РЅС‹Р№ РїСЂРѕР±РѕР№ (Fakeout):</strong> СЃРІРµС‡Р° С‚РѕР»СЊРєРѕ РІС‹СЃСѓРЅСѓР»Р°СЃСЊ Р·Р° РїРѕС‚РѕР»РѕРє Р±РµР· Р·Р°РєСЂРµРїР»РµРЅРёСЏ вЂ” С‡Р°СЃС‚С‹Р№ РІРѕР·РІСЂР°С‚ РѕР±СЂР°С‚РЅРѕ.</li>
-                        <li><strong>РџР°СЂРѕРІРѕР· Р±РµР· С‚РµРЅРµР№:</strong> 3вЂ“5 СЃРІРµС‡РµР№ РїРѕ РіСЂР°РЅРёС†Рµ BB РґР°Р»РµРєРѕ РѕС‚ EMA (РїРѕ Р±Р°Р·Рµ РЅР° S5 +2СЃ РґР°С‘С‚ <strong>в€’2.3% EV</strong>).</li>
-                        <li><strong>Р¤Р»СЌС‚-РїРёР»Р° (РґРѕРґР¶Рё):</strong> РјРµР»РєРёРµ СЃРІРµС‡Рё СЃ С‚РµРЅСЏРјРё РІ РѕР±Рµ СЃС‚РѕСЂРѕРЅС‹ РІРѕРєСЂСѓРі EMA вЂ” СЂР°РЅРґРѕРј 50/50.</li>
-                        <li><strong>РђРЅРѕРјР°Р»СЊРЅС‹Р№ СЃРїР°Р№Рє / РџРѕР·РґРЅРёР№ СЂС‹РІРѕРє (+2СЃ):</strong> РіРёРіР°РЅС‚СЃРєР°СЏ РЅРѕРІРѕСЃС‚РЅР°СЏ СЃРІРµС‡Р° РёР»Рё С†РµРЅР° СѓР¶Рµ СѓР»РµС‚РµР»Р° РґРѕ РєР»РёРєР°.</li>
+                        <li><strong>Удар в стену:</strong> цена 2–3 раза билась в потолок (для ВВЕРХ) или в пол (для ВНИЗ).</li>
+                        <li><strong>Ложный пробой (Fakeout):</strong> свеча только высунулась за потолок без закрепления — частый возврат обратно.</li>
+                        <li><strong>Паровоз без теней:</strong> 3–5 свечей по границе BB далеко от EMA (по базе на S5 +2с даёт <strong>−2.3% EV</strong>).</li>
+                        <li><strong>Флэт-пила (доджи):</strong> мелкие свечи с тенями в обе стороны вокруг EMA — рандом 50/50.</li>
+                        <li><strong>Аномальный спайк / Поздний рывок (+2с):</strong> гигантская новостная свеча или цена уже улетела до клика.</li>
                     </ul>
                 </div>
 
                 <div class="cheat-block go-block">
-                    <h3>3. РўСЂРё Р—Р•Р›РЃРќР«РҐ СЃС†РµРЅР°СЂРёСЏ (Р»СѓС‡С€РёРµ РІС…РѕРґС‹)</h3>
+                    <h3>3. Три ЗЕЛЁНЫХ сценария (лучшие входы)</h3>
                     <ul class="clean-list">
-                        <li><strong>Р—РґРѕСЂРѕРІС‹Р№ РѕС‚РєР°С‚ Рє EMA РїРѕ С‚СЂРµРЅРґСѓ:</strong> С†РµРЅР° РєРѕСЃРЅСѓР»Р°СЃСЊ EMA 9 Рё РїРѕС€Р»Р° РґР°Р»СЊС€Рµ РїРѕ РґРІРёР¶РµРЅРёСЋ.</li>
-                        <li><strong>РўРµРЅСЊ С‚РѕСЂРјРѕР¶РµРЅРёСЏ Сѓ РєСЂР°СЏ BB:</strong> РґР»РёРЅРЅС‹Р№ С„РёС‚РёР»СЊ РїРѕСЃР»Рµ РёРјРїСѓР»СЊСЃР° вЂ” С‡РёСЃС‚С‹Р№ СЂР°Р·РІРѕСЂРѕС‚.</li>
-                        <li><strong>РЎРІРѕР±РѕРґРЅР°СЏ РґРѕСЂРѕРіР° / РњРёРєСЂРѕ-РѕС‚РєР°С‚ (+2СЃ):</strong> СЃРµСЂРµРґРёРЅР° РєР°РЅР°Р»Р° РёР»Рё РІС…РѕРґ РІС‹РіРѕРґРЅРµРµ С†РµРЅС‹ Р±РѕС‚Р°.</li>
+                        <li><strong>Здоровый откат к EMA по тренду:</strong> цена коснулась EMA 9 и пошла дальше по движению.</li>
+                        <li><strong>Тень торможения у края BB:</strong> длинный фитиль после импульса — чистый разворот.</li>
+                        <li><strong>Свободная дорога / Микро-откат (+2с):</strong> середина канала или вход выгоднее цены бота.</li>
                     </ul>
                 </div>
 
                 <div class="cheat-block">
-                    <h3>4. РњР°С‚РµРјР°С‚РёРєР° Рё СЂРёСЃРє-РјРµРЅРµРґР¶РјРµРЅС‚</h3>
+                    <h3>4. Математика и риск-менеджмент</h3>
                     <ul class="clean-list">
-                        <li><strong>РўРѕС‡РєР° Р±РµР·СѓР±С‹С‚РѕС‡РЅРѕСЃС‚Рё:</strong> РїСЂРё РІС‹РїР»Р°С‚Рµ <span class="code-chip">92% в†’ 52.1%</span>, РїСЂРё <span class="code-chip">84% в†’ 54.3%</span>, РїСЂРё <span class="code-chip">70% в†’ 58.8%</span>.</li>
-                        <li><strong>Р РµР°Р»СЊРЅС‹Р№ РєР»РёРє +2СЃ (РґР°РЅРЅС‹Рµ Р±РѕС‚Р°):</strong> <span class="code-chip">S15 (+6.8% EV)</span> Рё <span class="code-chip">S10 (+2.3% EV)</span> РїСЂРѕС‰Р°СЋС‚ Р·Р°РґРµСЂР¶РєСѓ РіРѕСЂР°Р·РґРѕ Р»СѓС‡С€Рµ, С‡РµРј S5.</li>
-                        <li>РЎС‚Р°РІРєР° РІСЃРµРіРґР° С„Р»СЌС‚ <span class="code-chip">1% вЂ“ 3%</span>, <strong>Р±РµР· РґРѕРіРѕРЅР°</strong>. 3 РјРёРЅСѓСЃР° РїРѕРґСЂСЏРґ в†’ РїР°СѓР·Р° 30 РјРёРЅСѓС‚.</li>
+                        <li><strong>Точка безубыточности:</strong> при выплате <span class="code-chip">92% → 52.1%</span>, при <span class="code-chip">84% → 54.3%</span>, при <span class="code-chip">70% → 58.8%</span>.</li>
+                        <li><strong>Реальный клик +2с (данные бота):</strong> <span class="code-chip">S15 (+6.8% EV)</span> и <span class="code-chip">S10 (+2.3% EV)</span> прощают задержку гораздо лучше, чем S5.</li>
+                        <li>Ставка всегда флэт <span class="code-chip">1% – 3%</span>, <strong>без догона</strong>. 3 минуса подряд → пауза 30 минут.</li>
                     </ul>
                 </div>
 
                 <div class="cheat-block">
-                    <h3>5. РЎР»РѕРІР°СЂСЊ РЅР° С‡РµР»РѕРІРµС‡РµСЃРєРѕРј</h3>
+                    <h3>5. Словарь на человеческом</h3>
                     <div class="glossary-grid">
-                        <div class="gloss-item"><strong>РўРµР»Рѕ СЃРІРµС‡Рё</strong><span>РџСЂСЏРјРѕСѓРіРѕР»СЊРЅРёРє РѕС‚ РѕС‚РєСЂС‹С‚РёСЏ РґРѕ Р·Р°РєСЂС‹С‚РёСЏ. Р‘РѕР»СЊС€РѕРµ С‚РµР»Рѕ = СѓРІРµСЂРµРЅРЅС‹Р№ С…РѕРґ С†РµРЅС‹.</span></div>
-                        <div class="gloss-item"><strong>РўРµРЅСЊ (С„РёС‚РёР»СЊ)</strong><span>РўРѕРЅРєР°СЏ Р»РёРЅРёСЏ СЃРІРµСЂС…Сѓ РёР»Рё СЃРЅРёР·Сѓ. Р”Р»РёРЅРЅС‹Р№ С„РёС‚РёР»СЊ Сѓ РєСЂР°СЏ РєР°РЅР°Р»Р° = С†РµРЅР° Р·Р°С‚РѕСЂРјРѕР·РёР»Р°.</span></div>
-                        <div class="gloss-item"><strong>РЎС‚СЂСѓРєС‚СѓСЂР° (HH/HL Рё LH/LL)</strong><span>Р’РѕСЃС…РѕРґСЏС‰РёР№ С‚СЂРµРЅРґ = РєР°Р¶РґС‹Р№ РїРёРє Рё РґРЅРѕ РІС‹С€Рµ РїСЂРµРґС‹РґСѓС‰РёС… (HH/HL). РќРёСЃС…РѕРґСЏС‰РёР№ = РЅРёР¶Рµ (LH/LL). Р•СЃР»Рё РїРёРєРё РЅР° РѕРґРЅРѕРј СѓСЂРѕРІРЅРµ вЂ” СЌС‚Рѕ Р±РѕРєРѕРІРёРє.</span></div>
-                        <div class="gloss-item"><strong>MTF (СЃС‚Р°СЂС€РёР№ С‚Р°Р№РјС„СЂРµР№Рј)</strong><span>РџСЂРѕРІРµСЂРєР° Р±РѕР»РµРµ РєСЂСѓРїРЅРѕРіРѕ РіСЂР°С„РёРєР° (РЅР°РїСЂРёРјРµСЂ, M1 РїРµСЂРµРґ РІС…РѕРґРѕРј РЅР° S15), С‡С‚РѕР±С‹ РІРёРґРµС‚СЊ РіР»Р°РІРЅС‹Р№ С‚СЂРµРЅРґ Рё РЅРµ РєСѓРїРёС‚СЊ РїРѕРґ РєСЂСѓРїРЅС‹Рј РїРѕС‚РѕР»РєРѕРј.</span></div>
-                        <div class="gloss-item"><strong>Р›РѕР¶РЅС‹Р№ РїСЂРѕР±РѕР№ (Fakeout)</strong><span>РЎРІРµС‡Р° РїСЂРѕР±РёР»Р° РїРѕС‚РѕР»РѕРє/РїРѕР», Р·Р°РјР°РЅРёР»Р° РІ СЃРґРµР»РєСѓ Рё СЂРµР·РєРѕ РІРµСЂРЅСѓР»Р°СЃСЊ РѕР±СЂР°С‚РЅРѕ.</span></div>
-                        <div class="gloss-item"><strong>Р¤Р»СЌС‚-РїРёР»Р° (Р”РѕРґР¶Рё)</strong><span>РЎРІРµС‡Рё-РєСЂРµСЃС‚РёРєРё РїРѕС‡С‚Рё Р±РµР· С‚РµР»Р°, СЂС‹РЅРѕРє СЃС‚РѕРёС‚ РІ СѓР·РєРѕРј РєРѕСЂРёРґРѕСЂРµ Р±РµР· С‚СЂРµРЅРґР°.</span></div>
-                        <div class="gloss-item"><strong>EMA 9 (В«СЂРµР·РёРЅРєР°В»)</strong><span>Р›РёРЅРёСЏ СЃСЂРµРґРЅРµР№ С†РµРЅС‹: РґР°Р»РµРєРѕ РѕС‚ РЅРµС‘ РѕРїР°СЃРЅРѕ РґРѕРіРѕРЅСЏС‚СЊ, Р° РѕС‚РєР°С‚ Рє РЅРµР№ РїРѕ С‚СЂРµРЅРґСѓ вЂ” РѕС‚Р»РёС‡РЅС‹Р№ РІС…РѕРґ.</span></div>
-                        <div class="gloss-item"><strong>RSI 14 Рё ADX 14</strong><span>RSI РїРѕРєР°Р·С‹РІР°РµС‚ РїРµСЂРµРіСЂРµРІ (&gt;70 / &lt;30), РЅРѕ РІ СЃРёР»СЊРЅРѕРј С‚СЂРµРЅРґРµ РѕРЅ РјРѕР¶РµС‚ РґРѕР»РіРѕ РІРёСЃРµС‚СЊ РІС‹С€Рµ 70. ADX РёР·РјРµСЂСЏРµС‚ СЃРёР»Сѓ РґРІРёР¶РµРЅРёСЏ: &lt;20 Р±РѕРєРѕРІРёРє, &gt;25 Р°РєС‚РёРІРЅС‹Р№ С‚СЂРµРЅРґ.</span></div>
-                        <div class="gloss-item"><strong>Р­РєСЃРїРёСЂР°С†РёСЏ</strong><span>Р’СЂРµРјСЏ Р¶РёР·РЅРё СЃРґРµР»РєРё РґРѕ РµС‘ Р·Р°РєСЂС‹С‚РёСЏ (РЅР°РїСЂРёРјРµСЂ, 15 СЃРµРєСѓРЅРґ РЅР° S15). РџРѕР±РµРґР° Р·Р°РІРёСЃРёС‚ РѕС‚ С†РµРЅС‹ РёРјРµРЅРЅРѕ РІ РјРѕРјРµРЅС‚ Р·Р°РєСЂС‹С‚РёСЏ.</span></div>
-                        <div class="gloss-item"><strong>EV (РјР°С‚РѕР¶РёРґР°РЅРёРµ)</strong><span>РЎСЂРµРґРЅРёР№ РїР»СЋСЃ РёР»Рё РјРёРЅСѓСЃ РЅР° РґРёСЃС‚Р°РЅС†РёРё РІ % РѕС‚ СЃС‚Р°РІРєРё. РџР»СЋСЃРѕРІРѕР№ EV (+6.8%) Р·РЅР°С‡РёС‚, С‡С‚Рѕ СЃС‚СЂР°С‚РµРіРёСЏ Р·Р°СЂР°Р±Р°С‚С‹РІР°РµС‚ РЅР° СЃРѕС‚РЅСЏС… СЃРґРµР»РѕРє, РјРёРЅСѓСЃРѕРІРѕР№ (в€’2.3%) вЂ” СЃР»РёРІР°РµС‚.</span></div>
-                        <div class="gloss-item"><strong>FX LIVE vs OTC</strong><span>FX LIVE вЂ” СЂРµР°Р»СЊРЅС‹Рµ РІР°Р»СЋС‚РЅС‹Рµ РєРѕС‚РёСЂРѕРІРєРё РјРёСЂРѕРІРѕРіРѕ СЂС‹РЅРєР° РІ Р±СѓРґРЅРё. OTC вЂ” РёСЃРєСѓСЃСЃС‚РІРµРЅРЅС‹Рµ (СЃРёРЅС‚РµС‚РёС‡РµСЃРєРёРµ) РєРѕС‚РёСЂРѕРІРєРё Р±СЂРѕРєРµСЂР° РїРѕ РІС‹С…РѕРґРЅС‹Рј Рё РЅРѕС‡СЊСЋ; РёС… РїРѕРІРµРґРµРЅРёРµ РѕС‚Р»РёС‡Р°РµС‚СЃСЏ РѕС‚ Р¶РёРІРѕРіРѕ СЂС‹РЅРєР°.</span></div>
+                        <div class="gloss-item"><strong>Тело свечи</strong><span>Прямоугольник от открытия до закрытия. Большое тело = уверенный ход цены.</span></div>
+                        <div class="gloss-item"><strong>Тень (фитиль)</strong><span>Тонкая линия сверху или снизу. Длинный фитиль у края канала = цена затормозила.</span></div>
+                        <div class="gloss-item"><strong>Структура (HH/HL и LH/LL)</strong><span>Восходящий тренд = каждый пик и дно выше предыдущих (HH/HL). Нисходящий = ниже (LH/LL). Если пики на одном уровне — это боковик.</span></div>
+                        <div class="gloss-item"><strong>MTF (старший таймфрейм)</strong><span>Проверка более крупного графика (например, M1 перед входом на S15), чтобы видеть главный тренд и не купить под крупным потолком.</span></div>
+                        <div class="gloss-item"><strong>Ложный пробой (Fakeout)</strong><span>Свеча пробила потолок/пол, заманила в сделку и резко вернулась обратно.</span></div>
+                        <div class="gloss-item"><strong>Флэт-пила (Доджи)</strong><span>Свечи-крестики почти без тела, рынок стоит в узком коридоре без тренда.</span></div>
+                        <div class="gloss-item"><strong>EMA 9 («резинка»)</strong><span>Линия средней цены: далеко от неё опасно догонять, а откат к ней по тренду — отличный вход.</span></div>
+                        <div class="gloss-item"><strong>RSI 14 и ADX 14</strong><span>RSI показывает перегрев (&gt;70 / &lt;30), но в сильном тренде он может долго висеть выше 70. ADX измеряет силу движения: &lt;20 боковик, &gt;25 активный тренд.</span></div>
+                        <div class="gloss-item"><strong>Экспирация</strong><span>Время жизни сделки до её закрытия (например, 15 секунд на S15). Победа зависит от цены именно в момент закрытия.</span></div>
+                        <div class="gloss-item"><strong>EV (матожидание)</strong><span>Средний плюс или минус на дистанции в % от ставки. Плюсовой EV (+6.8%) значит, что стратегия зарабатывает на сотнях сделок, минусовой (−2.3%) — сливает.</span></div>
+                        <div class="gloss-item"><strong>FX LIVE vs OTC</strong><span>FX LIVE — реальные валютные котировки мирового рынка в будни. OTC — искусственные (синтетические) котировки брокера по выходным и ночью; их поведение отличается от живого рынка.</span></div>
                     </div>
                 </div>
             </div>
         </aside>
     </div>
 
-    <script type="module" src="/js/trainer.js?v=20261230_v37"></script></script></script></script>
+    <script type="module" src="/js/trainer.js?v=20261230_v36"></script></script></script></script>
 </body>
 </html>
