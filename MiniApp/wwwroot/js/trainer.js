@@ -354,7 +354,7 @@ function bindVoicePlayer(id, audioUrl) {
     const timeEl = wrap.querySelector('[data-role="time"]');
     const track = wrap.querySelector('[data-role="track"]');
     const fill = wrap.querySelector('[data-role="fill"]');
-    const audio = new Audio(`${audioUrl}?v=20261230_v1`);
+    const audio = new Audio(`${audioUrl}?v=20261230_charlie`);
     audio.preload = 'metadata';
 
     let rafId = null;
