@@ -412,13 +412,14 @@ body {
     display: grid;
     grid-template-columns: 0.95fr 1.35fr;
     gap: 18px;
-    align-items: start;
+    align-items: stretch;
 }
 
 .rule-stack {
     display: flex;
     flex-direction: column;
     gap: 10px;
+    height: 100%;
 }
 
 .rule-card {
@@ -428,6 +429,10 @@ body {
     border-radius: 13px;
     padding: 13px 15px;
     width: 100%;
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
     text-align: left;
     font-family: var(--font-sans);
     cursor: pointer;

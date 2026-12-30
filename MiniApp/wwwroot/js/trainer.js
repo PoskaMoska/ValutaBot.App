@@ -2831,9 +2831,10 @@ function renderLessonView(mod) {
                         <canvas id="lessonCanvas"></canvas>
                         <div class="live-caption" id="lessonCaption">${meta.rules[0].caption}</div>
                     </div>
-                    ${layerTourHtml}
                 </div>
             </div>
+
+            ${layerTourHtml}
 
             ${swingRuleHtml}
 
