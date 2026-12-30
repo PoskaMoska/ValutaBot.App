@@ -42,6 +42,7 @@ public static partial class MiniAppController
     #region Domain Group 1: Core & Health Endpoints
 
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<long, DateTime> _lastMiniAppOpenTrackedUtc = new();
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<long, DateTime> _lastTrainerOpenTrackedUtc = new();
 
     private static void RegisterCoreAndHealthRoutes(WebApplication app)
     {
@@ -124,6 +125,49 @@ public static partial class MiniAppController
             AuthService.EnsureSessionCookieIfNeeded(context, auth);
             string saved = await ValutaBot.App.MiniApp.Data.Repositories.UserRepository.SetUserLanguageAsync(auth.UserId, lang ?? "ru");
             return Results.Json(new { ok = true, lang = saved });
+        }).RequireRateLimiting("Global");
+
+        // Lightweight trainer funnel telemetry (works for both gated and registered Telegram users)
+        app.MapPost("/api/trainer/event", async Task<IResult> (HttpContext context) =>
+        {
+            context.Response.Headers.CacheControl = "no-cache, no-store, must-revalidate";
+            try
+            {
+                using var doc = await JsonDocument.ParseAsync(context.Request.Body);
+                var root = doc.RootElement;
+                string rawType = root.TryGetProperty("eventType", out var et) ? (et.GetString() ?? "") : "";
+                string cleanType = rawType.Trim().ToLowerInvariant();
+                if (cleanType != "trainer_open" && cleanType != "trainer_exam_passed")
+                    return Results.Json(new { ok = false, reason = "unsupported_event" }, statusCode: 400);
+
+                string? meta = root.TryGetProperty("meta", out var mt) && mt.ValueKind == JsonValueKind.String
+                    ? mt.GetString()
+                    : null;
+
+                var auth = await AuthService.IsRequestAuthorizedDetailed(context);
+                if (auth.UserId > 0)
+                {
+                    bool shouldTrack = true;
+                    if (cleanType == "trainer_open")
+                    {
+                        DateTime nowUtc = DateTime.UtcNow;
+                        shouldTrack = !_lastTrainerOpenTrackedUtc.TryGetValue(auth.UserId, out var prev)
+                            || (nowUtc - prev).TotalMinutes >= 10.0;
+                        if (shouldTrack)
+                            _lastTrainerOpenTrackedUtc[auth.UserId] = nowUtc;
+                    }
+                    if (shouldTrack)
+                    {
+                        _ = ValutaBot.App.MiniApp.Data.Repositories.UserEventRepository.TrackEventAsync(
+                            auth.UserId, cleanType, meta);
+                    }
+                }
+                return Results.Json(new { ok = true });
+            }
+            catch
+            {
+                return Results.Json(new { ok = false }, statusCode: 400);
+            }
         }).RequireRateLimiting("Global");
 
         // /api/time for clock-drift compensation (synchronized with Pocket Option broker clock when active)

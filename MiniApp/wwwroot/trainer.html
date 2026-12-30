@@ -7,7 +7,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600;700&family=Manrope:wght@600;700;800&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="/css/trainer.css?v=20261230_v40">
+    <link rel="stylesheet" href="/css/trainer.css?v=20261230_v41">
     <script src="https://telegram.org/js/telegram-web-app.js"></script>
 </head>
 <body>
@@ -22,8 +22,14 @@
                 </div>
                 <div class="brand-text">
                     <h1>ValutaBot Academy</h1>
-                    <p>Тренажёр всех рыночных сценариев на реальных котировках</p>
+                    <p id="brandSub">Тренажёр всех рыночных сценариев на реальных котировках</p>
                 </div>
+            </div>
+
+            <div class="lang-switch" id="langSwitch" role="group" aria-label="Language">
+                <button type="button" class="lang-btn active" data-lang="ru">RU</button>
+                <button type="button" class="lang-btn" data-lang="uk">UA</button>
+                <button type="button" class="lang-btn" data-lang="en">EN</button>
             </div>
 
             <div class="top-right">
@@ -84,7 +90,7 @@
             <div class="drawer-head">
                 <div>
                     <h2 id="cheatTitle">Шпаргалка трейдера ValutaBot</h2>
-                    <p>Все 8 сценариев рынка + реальная математика ставок на одном экране</p>
+                    <p id="cheatSub">Все 8 сценариев рынка + реальная математика ставок на одном экране</p>
                 </div>
                 <button type="button" class="icon-close" id="btnCloseCheat" aria-label="Закрыть шпаргалку">✕</button>
             </div>
@@ -96,7 +102,7 @@
                 </button>
             </div>
 
-            <div class="drawer-body">
+            <div class="drawer-body" id="cheatDrawerBody">
                 <div class="cheat-block">
                     <h3>1. Индикаторы в Pocket Option</h3>
                     <div class="cheat-chips">
@@ -156,6 +162,6 @@
         </aside>
     </div>
 
-    <script type="module" src="/js/trainer.js?v=20261230_v40"></script></script>
+    <script type="module" src="/js/trainer.js?v=20261230_v41"></script>
 </body>
 </html>

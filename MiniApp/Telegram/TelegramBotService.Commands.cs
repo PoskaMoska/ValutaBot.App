@@ -69,21 +69,28 @@ public partial class TelegramBotService
         await SendMessageWithKeyboard(token, chatId, BotI18n.ChooseLanguagePrompt(lang), inlineKeyboard);
     }
 
-    internal static string GetTrainerWebAppUrl(string baseUrl, long chatId, string botToken)
+    internal static string GetTrainerWebAppUrl(string baseUrl, long chatId, string botToken, string lang = "ru")
     {
         string cleanBase = string.IsNullOrWhiteSpace(baseUrl) ? _webAppUrl : baseUrl;
         int qIdx = cleanBase.IndexOf('?');
         if (qIdx >= 0) cleanBase = cleanBase[..qIdx];
         string trainerBase = $"{cleanBase.TrimEnd('/')}/trainer.html";
-        return GetCustomWebAppUrl(trainerBase, chatId, botToken);
+        string signedUrl = GetCustomWebAppUrl(trainerBase, chatId, botToken);
+        string normLang = (lang ?? "ru").Trim().ToLowerInvariant() switch
+        {
+            "uk" or "ua" => "uk",
+            "en" => "en",
+            _ => "ru"
+        };
+        return $"{signedUrl}&lang={normLang}";
     }
 
-    internal static async Task SendGatedWelcome(string token, long chatId, string? webAppUrl = null)
+    internal static (string Text, object Keyboard) BuildGatedWelcomePayload(string token, long chatId, string lang, string? webAppUrl = null)
     {
-        string lang = await ValutaBot.App.MiniApp.Data.Repositories.UserRepository.GetUserLanguageAsync(chatId);
         string promoCode = System.Net.WebUtility.HtmlEncode(GetReferralPromoCode());
-        string text = BotI18n.GatedWelcome(lang, promoCode);
-        string trainerUrl = GetTrainerWebAppUrl(string.IsNullOrWhiteSpace(webAppUrl) ? _webAppUrl : webAppUrl, chatId, token);
+        string minDisp = System.Net.WebUtility.HtmlEncode(GetMinDepositDisplay());
+        string text = BotI18n.GatedWelcome(lang, promoCode, minDisp);
+        string trainerUrl = GetTrainerWebAppUrl(string.IsNullOrWhiteSpace(webAppUrl) ? _webAppUrl : webAppUrl, chatId, token, lang);
 
         var inlineKeyboard = new
         {
@@ -110,7 +117,25 @@ public partial class TelegramBotService
             }
         };
 
+        return (text, inlineKeyboard);
+    }
+
+    internal static async Task SendGatedWelcome(string token, long chatId, string? webAppUrl = null)
+    {
+        string lang = await ValutaBot.App.MiniApp.Data.Repositories.UserRepository.GetUserLanguageAsync(chatId);
+        var (text, inlineKeyboard) = BuildGatedWelcomePayload(token, chatId, lang, webAppUrl);
         await SendMessageWithKeyboard(token, chatId, text, inlineKeyboard);
+    }
+
+    internal static async Task EditOrSendGatedWelcome(string token, long chatId, int messageId, string? webAppUrl = null)
+    {
+        string lang = await ValutaBot.App.MiniApp.Data.Repositories.UserRepository.GetUserLanguageAsync(chatId);
+        var (text, inlineKeyboard) = BuildGatedWelcomePayload(token, chatId, lang, webAppUrl);
+        bool edited = messageId > 0 && await EditMessageTextWithKeyboard(token, chatId, messageId, text, inlineKeyboard);
+        if (!edited)
+        {
+            await SendMessageWithKeyboard(token, chatId, text, inlineKeyboard);
+        }
     }
 
     private static string GetCustomWebAppUrl(string baseUrl, long chatId, string botToken)
@@ -127,7 +152,7 @@ public partial class TelegramBotService
     internal static object BuildUserReplyKeyboard(string token, long chatId, string webAppUrl, string lang = "ru")
     {
         string customUrl = GetCustomWebAppUrl(webAppUrl, chatId, token);
-        string trainerUrl = GetTrainerWebAppUrl(webAppUrl, chatId, token);
+        string trainerUrl = GetTrainerWebAppUrl(webAppUrl, chatId, token, lang);
         return new
         {
             keyboard = new object[]

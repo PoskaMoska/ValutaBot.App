@@ -1,11 +1,24 @@
 import { SETUP_QUIZ, TRAINER_SCENARIOS } from './trainer-data.js?v=20261229_v29';
+import {
+    UI_TEXT,
+    LAYER_TOUR_I18N,
+    LESSON_META_I18N,
+    SETUP_QUIZ_I18N,
+    CHEAT_SHEET_HTML_I18N,
+    CHEAT_SHEET_TEXT_I18N,
+    resolveTrainerLang,
+    saveTrainerLang,
+    getTrainerAudioUrl,
+    localizeScenario,
+    fmt,
+} from './trainer-i18n.js?v=20261230_v41';
 
 const STORAGE_KEY = 'vbot_trainer_progress_v3';
 const SKILLS_KEY = 'vbot_trainer_skills_v1';
 const MISTAKES_KEY = 'vbot_trainer_mistakes_v1';
 const LAST_POS_KEY = 'vbot_trainer_last_v1';
 const VALID_MODULES = new Set(['setup', 'structure', 'walls', 'train', 'noise', 'timing', 'exam']);
-const VOICEOVER_ENABLED = true; // ElevenLabs eleven_multilingual_v2 studio MP3s in /audio/trainer/
+const VOICEOVER_ENABLED = true; // ElevenLabs eleven_multilingual_v2 studio MP3s in /audio/trainer/{,uk/,en/}
 
 const TF_SECONDS = { s5: 5, s10: 10, s15: 15, s30: 30, m1: 60 };
 
@@ -23,6 +36,7 @@ function loadLastPos() {
 const initialPos = loadLastPos();
 
 const state = {
+    lang: resolveTrainerLang(),
     module: initialPos.module,
     setupStep: initialPos.setupStep, // 1: Candle anatomy | 2: Terminal & bot setup | 3: Risk, mistakes & quiz
     arenaMode: 'exam', // 'exam' | 'free' inside Module 06
@@ -64,7 +78,53 @@ const state = {
     activeAudio: null,
     audioRafId: null,
     layerTourTimerId: null,
+    examPassedTracked: false,
 };
+
+function T() {
+    return UI_TEXT[state.lang] || UI_TEXT.ru;
+}
+
+function getActiveQuiz() {
+    return (SETUP_QUIZ_I18N[state.lang] && SETUP_QUIZ_I18N[state.lang].length)
+        ? SETUP_QUIZ_I18N[state.lang]
+        : SETUP_QUIZ;
+}
+
+function getLayerTourSteps() {
+    return LAYER_TOUR_I18N[state.lang] || LAYER_TOUR_I18N.ru;
+}
+
+function getAuthHeaderForTelemetry() {
+    try {
+        const tgInit = window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initData;
+        if (tgInit) return tgInit;
+    } catch (_) {}
+    try {
+        const params = new URLSearchParams(window.location.search || '');
+        const uid = params.get('custom_user_id');
+        const sig = params.get('custom_user_sign');
+        const dt = params.get('auth_date');
+        if (uid && sig && dt) {
+            return `custom_user_id=${encodeURIComponent(uid)}&custom_user_sign=${encodeURIComponent(sig)}&auth_date=${encodeURIComponent(dt)}`;
+        }
+    } catch (_) {}
+    return '';
+}
+
+function trackTrainerEvent(eventType, meta) {
+    try {
+        const headers = { 'Content-Type': 'application/json' };
+        const initData = getAuthHeaderForTelemetry();
+        if (initData) headers['X-Telegram-Init-Data'] = initData;
+        fetch('/api/trainer/event', {
+            method: 'POST',
+            headers,
+            body: JSON.stringify({ eventType, meta: meta || state.lang }),
+            keepalive: true,
+        }).catch(() => {});
+    } catch (_) {}
+}
 
 function loadProgress() {
     try { return JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}') || {}; }
@@ -108,9 +168,10 @@ function recordMistake(id, isRight) {
 }
 
 function computeMarketRegime(sc) {
+    const tReg = T().regimes;
     const bars = (sc.tfSeries && sc.tfSeries[sc.tf || 's15'] ? sc.tfSeries[sc.tf || 's15'].candles : sc.candles) || [];
     const pre = Math.min(sc.preCount || 24, bars.length);
-    if (pre < 10) return { label: 'Спокойный', ratio: 1.0, cls: 'vol-calm' };
+    if (pre < 10) return { label: tReg['vol-calm'], ratio: 1.0, cls: 'vol-calm' };
     const ranges = [];
     for (let i = 0; i < pre; i++) ranges.push(Math.max(bars[i][1] - bars[i][2], 1e-9));
     const baseSlice = ranges.slice(0, Math.max(1, pre - 5));
@@ -119,13 +180,14 @@ function computeMarketRegime(sc) {
     const recAvg = recentSlice.reduce((a, b) => a + b, 0) / recentSlice.length;
     const ratio = baseAvg > 1e-9 ? recAvg / baseAvg : 1.0;
     const lastRatio = baseAvg > 1e-9 ? ranges[pre - 1] / baseAvg : 1.0;
-    if (lastRatio >= 2.4 || ratio >= 1.65) return { label: 'Волатильный', ratio: Math.max(ratio, lastRatio * 0.75), cls: 'vol-high' };
-    if (ratio <= 0.70 && (sc.adx || 20) <= 20) return { label: 'Сжатие', ratio, cls: 'vol-low' };
-    if ((sc.adx || 20) >= 25) return { label: 'Активный тренд', ratio, cls: 'vol-trend' };
-    return { label: 'Спокойный', ratio, cls: 'vol-calm' };
+    if (lastRatio >= 2.4 || ratio >= 1.65) return { label: tReg['vol-high'], ratio: Math.max(ratio, lastRatio * 0.75), cls: 'vol-high' };
+    if (ratio <= 0.70 && (sc.adx || 20) <= 20) return { label: tReg['vol-low'], ratio, cls: 'vol-low' };
+    if ((sc.adx || 20) >= 25) return { label: tReg['vol-trend'], ratio, cls: 'vol-trend' };
+    return { label: tReg['vol-calm'], ratio, cls: 'vol-calm' };
 }
 
 function renderSessionsCardMarkup() {
+    const ts = T().sessions;
     const now = new Date();
     const utcDay = now.getUTCDay(); // 0 Sun, 6 Sat
     const utcH = now.getUTCHours();
@@ -142,43 +204,39 @@ function renderSessionsCardMarkup() {
     };
 
     let activeKey = 'asia';
-    let liveBadge = 'Азия · спокойный рынок';
+    let liveBadge = ts.badges.asia;
     let liveCls = 'badge-purple';
     if (isWeekend) {
         activeKey = 'weekend';
-        liveBadge = 'Выходные · FX закрыт (только OTC)';
+        liveBadge = ts.badges.weekend;
         liveCls = 'badge-amber';
     } else if (utcH >= 12 && utcH < 17) {
         activeKey = 'overlap';
-        liveBadge = 'Сейчас: Лондон + США · пик ликвидности ✓';
+        liveBadge = ts.badges.overlap;
         liveCls = 'badge-green';
     } else if (utcH >= 7 && utcH < 12) {
         activeKey = 'london';
-        liveBadge = 'Сейчас: Лондон · рабочая сессия ✓';
+        liveBadge = ts.badges.london;
         liveCls = 'badge-green';
     } else if (utcH >= 17 && utcH < 21) {
         activeKey = 'overlap';
-        liveBadge = 'Сейчас: Нью-Йорк · рабочая сессия';
+        liveBadge = ts.badges.ny;
         liveCls = 'badge-green';
     } else if (utcH >= 21) {
         activeKey = 'rollover';
-        liveBadge = 'Сейчас: Ролловер · тонкий рынок (осторожно)';
+        liveBadge = ts.badges.rollover;
         liveCls = 'badge-amber';
     }
 
-    const tiles = [
-        { k: 'asia', name: 'Азия', hours: fmtRange(0, 7), note: 'Спокойный темп, меньше импульсов' },
-        { k: 'london', name: 'Лондон', hours: fmtRange(7, 12), note: 'Чистые движения по EUR / GBP' },
-        { k: 'overlap', name: 'Лондон + США', hours: fmtRange(12, 21), note: 'Лучшая ликвидность · новости в 15:30' },
-        { k: 'rollover', name: 'Ролловер', hours: fmtRange(21, 24), note: 'Тонкий рынок и рваные свечи — пауза' },
-    ];
+    const hourMap = { asia: fmtRange(0, 7), london: fmtRange(7, 12), overlap: fmtRange(12, 21), rollover: fmtRange(21, 24) };
+    const tiles = ts.tiles.map(t => Object.assign({}, t, { hours: hourMap[t.k] }));
 
     return `
         <div class="sessions-box">
             <div class="sessions-head">
                 <div>
-                    <h3>Карта торговых сессий (твоё время UTC${tzSign}${tzH})</h3>
-                    <p>Время суток напрямую меняет характер графика: от спокойного канала до тонкого ночного шума.</p>
+                    <h3>${fmt(ts.title, { tz: `${tzSign}${tzH}` })}</h3>
+                    <p>${ts.sub}</p>
                 </div>
                 <span class="badge ${liveCls}">${liveBadge}</span>
             </div>
@@ -276,7 +334,7 @@ function voicePlayerMarkup(id, label) {
     if (!VOICEOVER_ENABLED) return '';
     return `
         <div class="voice-player" id="${id}">
-            <button type="button" class="vp-play" data-role="play" aria-label="Воспроизвести озвучку">${VP_ICON_PLAY}</button>
+            <button type="button" class="vp-play" data-role="play" aria-label="${T().voiceAria}">${VP_ICON_PLAY}</button>
             <div class="vp-body">
                 <div class="vp-meta">
                     <span class="vp-title">${label}</span>
@@ -876,7 +934,7 @@ class PoChartEngine {
 
     _syncFsIcon(isFs) {
         if (!this._fsBtn) return;
-        this._fsBtn.title = isFs ? 'Выйти из полноэкранного режима' : 'График на весь экран';
+        this._fsBtn.title = isFs ? T().fsExit : T().fsEnter;
         this._fsBtn.innerHTML = isFs
             ? '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 14 10 14 10 20"/><polyline points="20 10 14 10 14 4"/><line x1="14" y1="10" x2="21" y2="3"/><line x1="3" y1="21" x2="10" y2="14"/></svg>'
             : '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>';
@@ -897,7 +955,7 @@ class PoChartEngine {
         const jumpBtn = document.createElement('button');
         jumpBtn.type = 'button';
         jumpBtn.className = 'chart-float-btn chart-jump-btn';
-        jumpBtn.title = 'Вернуться к текущей свече (1.0x)';
+        jumpBtn.title = T().jumpLive;
         jumpBtn.innerHTML = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/></svg>';
         jumpBtn.addEventListener('click', (e) => {
             e.stopPropagation();
@@ -1242,7 +1300,7 @@ class PoChartEngine {
         const layerParts = [];
         if (showBb) layerParts.push('Bollinger 20/2.5');
         if (showEma) layerParts.push('EMA 9');
-        const layerLabel = layerParts.length ? layerParts.join(' · ') : 'Чистые свечи (Price Action)';
+        const layerLabel = layerParts.length ? layerParts.join(' · ') : T().canvas.cleanCandles;
         ctx.fillStyle = 'rgba(163, 230, 53, 0.65)';
         ctx.font = '600 9px "Inter", sans-serif';
         ctx.fillText(layerLabel, padL + 2, 53);
@@ -1351,7 +1409,7 @@ class PoChartEngine {
             ctx.beginPath(); ctx.moveTo(0, ly); ctx.lineTo(W - padR, ly); ctx.stroke();
             ctx.restore();
 
-            const txt = isCeil ? 'ПОТОЛОК · СТЕНА' : 'ПОЛ · СТЕНА';
+            const txt = isCeil ? T().canvas.ceilWall : T().canvas.floorWall;
             ctx.font = '700 9px "Inter", sans-serif';
             const tw = ctx.measureText(txt).width + 12;
             const tx = W - padR - tw - 6;
@@ -1384,7 +1442,7 @@ class PoChartEngine {
             const cdTxt = `${mm < 10 ? '0' : ''}${mm}:${ss < 10 ? '0' : ''}${ss}`;
             ctx.font = '600 9px "Inter", sans-serif';
             ctx.fillStyle = this.mode === 'playing' && !expiryDone ? '#fbbf24' : 'rgba(148, 163, 184, 0.72)';
-            ctx.fillText('Время закрытия', expX + 12, 13);
+            ctx.fillText(T().canvas.closeTime, expX + 12, 13);
             ctx.font = '700 9.5px "JetBrains Mono", monospace';
             ctx.fillStyle = this.mode === 'playing' && !expiryDone ? '#fde68a' : '#94a3b8';
             ctx.fillText(this.mode === 'playing' ? cdTxt : formatClockTimeSec(this.anchorUnixSec + this.tfSec), expX + 12, 24);
@@ -1453,7 +1511,7 @@ class PoChartEngine {
             ctx.beginPath(); ctx.moveTo(sigX, entryY); ctx.lineTo(W - padR, entryY); ctx.stroke();
 
             // Place +2s badge cleanly to the right of the expiry line (never collides with $0/+$3.68 pill)
-            const lbl = isBetter ? 'ВХОД +2с · ОТКАТ' : 'ВХОД +2с · ПОЗДНО';
+            const lbl = isBetter ? T().canvas.entryPullback : T().canvas.entryLate;
             ctx.font = '700 8.5px "Inter", sans-serif';
             const lw = ctx.measureText(lbl).width + 10;
             const lx = Math.max(padL + 6, Math.min(W - padR - lw - 4, expX + 8));
@@ -1702,9 +1760,9 @@ class PoChartEngine {
         // Subtle zoom / pan indicator pill when zoomed or scrolled (double-click to reset)
         if (Math.abs(this.zoomScale - 1.0) > 0.04 || this.panOffsetBars > 0.5) {
             const parts = [];
-            if (Math.abs(this.zoomScale - 1.0) > 0.04) parts.push(`Зум ${this.zoomScale.toFixed(1)}x`);
-            if (this.panOffsetBars > 0.5) parts.push(`История −${Math.round(this.panOffsetBars)}`);
-            const zTxt = `${parts.join(' · ')} · 2× сброс`;
+            if (Math.abs(this.zoomScale - 1.0) > 0.04) parts.push(`${T().canvas.zoom} ${this.zoomScale.toFixed(1)}x`);
+            if (this.panOffsetBars > 0.5) parts.push(`${T().canvas.history} −${Math.round(this.panOffsetBars)}`);
+            const zTxt = `${parts.join(' · ')} · ${T().canvas.dblReset}`;
             ctx.font = '600 9px "JetBrains Mono", monospace';
             const zw = ctx.measureText(zTxt).width + 12;
             drawRoundedRect(ctx, padL, padT + plotH - 22, zw, 17, 4);
@@ -1783,7 +1841,7 @@ class PoChartEngine {
                     ctx.fill();
                     ctx.fillStyle = isH ? '#fca5a5' : '#86efac';
                     ctx.textAlign = 'center';
-                    ctx.fillText(isH ? 'ХАЙ' : 'ЛОЙ', sx, isH ? sy - 7 : sy + 12);
+                    ctx.fillText(isH ? T().canvas.high : T().canvas.low, sx, isH ? sy - 7 : sy + 12);
                 });
                 ctx.textAlign = 'left';
                 ctx.restore();
@@ -1791,16 +1849,16 @@ class PoChartEngine {
             // Place trend callout cleanly in top-center open sky (never collides with S15/00:00 timer or live price!)
             const tagX = Math.max(padL + 140, Math.min(toX(lastPreIdx) - 70, W - padR - 140));
             if (sc.tag === 'trend_up') {
-                drawTag(tagX, padT + 4, 'Тренд вверх · HH / HL ✓', 'rgba(21, 128, 61, 0.94)');
+                drawTag(tagX, padT + 4, T().canvas.trendUpTag, 'rgba(21, 128, 61, 0.94)');
             } else {
-                drawTag(tagX, padT + 4, 'Тренд вниз · LH / LL ✓', 'rgba(21, 128, 61, 0.94)');
+                drawTag(tagX, padT + 4, T().canvas.trendDownTag, 'rgba(21, 128, 61, 0.94)');
             }
             return;
         }
         if (sc.tag === 'mtf_conflict') {
             const lx = toX(lastPreIdx);
             const cy = toY(candles[lastPreIdx][1]);
-            drawTag(lx - 26, cy - 28, 'Старший M1 вниз · потолок!', 'rgba(185, 28, 28, 0.94)');
+            drawTag(lx - 26, cy - 28, T().canvas.mtfTag, 'rgba(185, 28, 28, 0.94)');
             return;
         }
         if (sc.tag === 'range_box') {
@@ -1820,13 +1878,13 @@ class PoChartEngine {
             ctx.lineWidth = 1.6;
             ctx.stroke();
             ctx.restore();
-            drawTag((x1 + x2) / 2, ry - 21, 'Боковик · нет тренда (ADX < 20)', 'rgba(180, 83, 9, 0.94)');
+            drawTag((x1 + x2) / 2, ry - 21, T().canvas.rangeTag, 'rgba(180, 83, 9, 0.94)');
             return;
         }
         if (sc.tag === 'rsi_trap') {
             const lx = toX(lastPreIdx);
             const cy = toY(candles[lastPreIdx][1]);
-            drawTag(lx - 30, cy - 28, 'RSI > 70 + ADX > 25 · сильный тренд!', 'rgba(185, 28, 28, 0.94)');
+            drawTag(lx - 30, cy - 28, T().canvas.rsiTrapTag, 'rgba(185, 28, 28, 0.94)');
             return;
         }
 
@@ -1853,7 +1911,7 @@ class PoChartEngine {
                 ctx.strokeStyle = isCeil ? '#ff6b5b' : '#4ade80';
                 ctx.lineWidth = 2;
                 ctx.stroke();
-                drawTag(cx, isCeil ? cy - 26 : cy + 11, `Отбой ${idx + 1}`, isCeil ? 'rgba(185, 28, 28, 0.92)' : 'rgba(21, 128, 61, 0.92)');
+                drawTag(cx, isCeil ? cy - 26 : cy + 11, `${T().canvas.bounce} ${idx + 1}`, isCeil ? 'rgba(185, 28, 28, 0.92)' : 'rgba(21, 128, 61, 0.92)');
             });
             return;
         }
@@ -1867,7 +1925,7 @@ class PoChartEngine {
             ctx.strokeStyle = '#ff6b5b';
             ctx.lineWidth = 2.2;
             ctx.stroke();
-            drawTag(lx, wy - 26, 'Ложный пробой (Fakeout)', 'rgba(185, 28, 28, 0.94)');
+            drawTag(lx, wy - 26, T().canvas.fakeoutTag, 'rgba(185, 28, 28, 0.94)');
             return;
         }
 
@@ -1880,7 +1938,7 @@ class PoChartEngine {
             ctx.strokeStyle = '#22d3ee';
             ctx.lineWidth = 2.2;
             ctx.stroke();
-            drawTag(lx, ey + 13, 'Откат к EMA по тренду ✓', 'rgba(21, 128, 61, 0.94)');
+            drawTag(lx, ey + 13, T().canvas.emaTag, 'rgba(21, 128, 61, 0.94)');
             return;
         }
 
@@ -1902,7 +1960,7 @@ class PoChartEngine {
             ctx.lineWidth = 1.6;
             ctx.stroke();
             ctx.restore();
-            drawTag((x1 + x2) / 2, ry - 21, 'Флэт-пила · доджи (рандом 50/50)', 'rgba(180, 83, 9, 0.94)');
+            drawTag((x1 + x2) / 2, ry - 21, T().canvas.chopTag, 'rgba(180, 83, 9, 0.94)');
             return;
         }
 
@@ -1919,7 +1977,7 @@ class PoChartEngine {
             ctx.lineWidth = 2;
             ctx.stroke();
             ctx.restore();
-            drawTag(lx, ry - 22, 'Аномальный спайк · пауза!', 'rgba(185, 28, 28, 0.94)');
+            drawTag(lx, ry - 22, T().canvas.spikeTag, 'rgba(185, 28, 28, 0.94)');
             return;
         }
 
@@ -1951,7 +2009,7 @@ class PoChartEngine {
             ctx.lineWidth = 1.6;
             ctx.beginPath(); ctx.moveTo(lx + 10, py); ctx.lineTo(lx + 10, ey); ctx.stroke();
             ctx.restore();
-            drawTag((x1 + x2) / 2, ry - 21, 'Паровоз без тени · далеко от EMA', 'rgba(180, 83, 9, 0.94)');
+            drawTag((x1 + x2) / 2, ry - 21, T().canvas.trainTag, 'rgba(180, 83, 9, 0.94)');
             return;
         }
 
@@ -1963,7 +2021,7 @@ class PoChartEngine {
             ctx.strokeStyle = '#fbbf24';
             ctx.lineWidth = 2.2;
             ctx.beginPath(); ctx.moveTo(sx, yBot); ctx.lineTo(sx, yUsr); ctx.stroke();
-            drawTag(sx - 68, Math.min(yBot, yUsr) - 42, 'Цена уже улетела (+2с)', 'rgba(180, 83, 9, 0.94)');
+            drawTag(sx - 68, Math.min(yBot, yUsr) - 42, T().canvas.chaseTag, 'rgba(180, 83, 9, 0.94)');
             return;
         }
 
@@ -1973,7 +2031,7 @@ class PoChartEngine {
             const last = candles[lastPreIdx];
             const hasShift = Math.abs(sc.userEntryPrice - sc.botEntryPrice) > 1e-7;
             if (hasShift) {
-                drawTag(lx, toY(sc.userEntryPrice) + 12, 'Микро-откат · цена лучше бота', 'rgba(2, 132, 199, 0.94)');
+                drawTag(lx, toY(sc.userEntryPrice) + 12, T().canvas.microTag, 'rgba(2, 132, 199, 0.94)');
                 return;
             }
             const upWick = last[1] - Math.max(last[0], last[3]);
@@ -1983,19 +2041,19 @@ class PoChartEngine {
                 const wy = toY(last[1]);
                 ctx.beginPath(); ctx.arc(lx, wy, 9, 0, Math.PI * 2);
                 ctx.strokeStyle = '#4ade80'; ctx.lineWidth = 2; ctx.stroke();
-                drawTag(lx, wy - 26, 'Тень торможения сверху', 'rgba(21, 128, 61, 0.94)');
+                drawTag(lx, wy - 26, T().canvas.wickTopTag, 'rgba(21, 128, 61, 0.94)');
                 return;
             }
             if (sc.botDir === 'BUY' && dnWick > 0.3 * barRng) {
                 const wy = toY(last[2]);
                 ctx.beginPath(); ctx.arc(lx, wy, 9, 0, Math.PI * 2);
                 ctx.strokeStyle = '#4ade80'; ctx.lineWidth = 2; ctx.stroke();
-                drawTag(lx, wy + 12, 'Тень торможения снизу', 'rgba(21, 128, 61, 0.94)');
+                drawTag(lx, wy + 12, T().canvas.wickBotTag, 'rgba(21, 128, 61, 0.94)');
                 return;
             }
             const dirUp = sc.botDir === 'BUY';
             const cy = toY(last[3]);
-            drawTag(lx, dirUp ? cy - 30 : cy + 16, dirUp ? 'Свободный ход вверх' : 'Свободный ход вниз', 'rgba(21, 128, 61, 0.92)');
+            drawTag(lx, dirUp ? cy - 30 : cy + 16, dirUp ? T().canvas.roadUpTag : T().canvas.roadDownTag, 'rgba(21, 128, 61, 0.92)');
         }
     }
 }
@@ -2007,7 +2065,7 @@ function tfSelectorMarkup(id) {
                 <button type="button" class="tf-btn ${state.selectedTf === tf ? 'active' : ''}" data-tf="${tf}">${tf.toUpperCase()}</button>
             `).join('')}
             <span class="tf-sep" aria-hidden="true"></span>
-            <button type="button" class="speed-btn ${state.speedMult > 1 ? 'fast' : ''}" data-role="speed" title="Темп воспроизведения (1x реальное время / 3x ускорение)">${state.speedMult > 1 ? '⚡ 3x' : 'Темп 1x'}</button>
+            <button type="button" class="speed-btn ${state.speedMult > 1 ? 'fast' : ''}" data-role="speed" title="${T().speedTitle}">${state.speedMult > 1 ? '⚡ 3x' : T().speed1x}</button>
         </div>
     `;
 }
@@ -2020,7 +2078,7 @@ function bindTfSelector(id, getEngine, onChange) {
         if (spBtn) {
             sfxClick();
             state.speedMult = state.speedMult === 1 ? 3 : 1;
-            spBtn.textContent = state.speedMult > 1 ? '⚡ 3x' : 'Темп 1x';
+            spBtn.textContent = state.speedMult > 1 ? '⚡ 3x' : T().speed1x;
             spBtn.classList.toggle('fast', state.speedMult > 1);
             const eng = getEngine();
             if (eng) eng.setSpeed(state.speedMult);
@@ -2218,6 +2276,13 @@ const LESSON_META = {
     },
 };
 
+function getLessonMeta(mod) {
+    const localized = LESSON_META_I18N[state.lang] && LESSON_META_I18N[state.lang][mod];
+    if (localized) return localized;
+    const base = LESSON_META[mod];
+    return base ? Object.assign({ audioName: mod }, base) : null;
+}
+
 function cleanupEngines() {
     if (state.chartEngine) { state.chartEngine.destroy(); state.chartEngine = null; }
     if (state.lessonEngine) { state.lessonEngine.destroy(); state.lessonEngine = null; }
@@ -2256,22 +2321,23 @@ function renderSetupModule() {
     stopActiveAudio();
     const root = document.getElementById('appRoot');
     const step = state.setupStep || 1;
+    const ts = T().setup;
 
     const stepperHtml = `
         <div class="setup-stepper-bar">
-            <div class="setup-stepper" role="tablist" aria-label="Шаги первого модуля">
+            <div class="setup-stepper" role="tablist">
                 <button type="button" class="setup-step-btn ${step === 1 ? 'active' : ''}" data-step="1">
-                    <span class="setup-step-num">1</span>Свеча
+                    <span class="setup-step-num">1</span>${ts.steps[0]}
                 </button>
                 <button type="button" class="setup-step-btn ${step === 2 ? 'active' : ''}" data-step="2">
-                    <span class="setup-step-num">2</span>Настройка
+                    <span class="setup-step-num">2</span>${ts.steps[1]}
                 </button>
                 <button type="button" class="setup-step-btn ${step === 3 ? 'active' : ''}" data-step="3">
-                    <span class="setup-step-num">3</span>Риск и квиз
+                    <span class="setup-step-num">3</span>${ts.steps[2]}
                 </button>
             </div>
             <button type="button" class="pill-btn pill-primary" id="btnJumpToCharts">
-                <span>Сразу к графикам →</span>
+                <span>${ts.jumpCharts}</span>
             </button>
         </div>
     `;
@@ -2283,17 +2349,17 @@ function renderSetupModule() {
         <section class="card">
             <div class="card-head">
                 <div>
-                    <h2>Как читать свечу за 10 секунд</h2>
-                    <p class="card-sub">Если ты впервые видишь свечной график — вот вся анатомия одной свечи, которая понадобится во всех уроках.</p>
+                    <h2>${ts.step1Title}</h2>
+                    <p class="card-sub">${ts.step1Sub}</p>
                 </div>
-                <span class="badge badge-purple">Шаг 1 из 3</span>
+                <span class="badge badge-purple">${fmt(ts.stepBadge, { n: 1 })}</span>
             </div>
 
-            ${voicePlayerMarkup('vpCandle', 'Голосовой разбор · Как читать свечу')}
+            ${voicePlayerMarkup('vpCandle', ts.audioCandle)}
 
             <div class="candle-anatomy">
                 <div class="candle-svg-box">
-                    <svg viewBox="0 0 540 220" fill="none" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Строение зелёной свечи, красной свечи и свечи торможения с длинной тенью">
+                    <svg viewBox="0 0 540 220" fill="none" xmlns="http://www.w3.org/2000/svg" role="img">
                         <defs>
                             <linearGradient id="bullGrad" x1="0" y1="0" x2="0" y2="1">
                                 <stop offset="0%" stop-color="#34e870"/>
@@ -2311,71 +2377,67 @@ function renderSetupModule() {
                             </filter>
                         </defs>
 
-                        <!-- Subtle grid lines -->
                         <line x1="16" y1="45" x2="524" y2="45" stroke="rgba(148,163,184,0.08)" stroke-dasharray="4 4"/>
                         <line x1="16" y1="110" x2="524" y2="110" stroke="rgba(148,163,184,0.08)" stroke-dasharray="4 4"/>
                         <line x1="16" y1="175" x2="524" y2="175" stroke="rgba(148,163,184,0.08)" stroke-dasharray="4 4"/>
 
-                        <!-- 1. BULL CANDLE (GREEN) -->
                         <line x1="112" y1="30" x2="112" y2="188" stroke="#4ade80" stroke-width="2.6" stroke-linecap="round"/>
                         <rect x="94" y="64" width="36" height="88" rx="5" fill="url(#bullGrad)" filter="url(#glowG)"/>
                         <line x1="116" y1="32" x2="152" y2="32" stroke="rgba(148,163,184,0.5)" stroke-width="1"/>
                         <circle cx="112" cy="32" r="3" fill="#4ade80"/>
-                        <text x="157" y="35" fill="#94a3b8" font-size="10.5" font-family="Inter, sans-serif" font-weight="500">Максимум (тень)</text>
+                        <text x="157" y="35" fill="#94a3b8" font-size="10.5" font-family="Inter, sans-serif" font-weight="500">${ts.svgMax}</text>
 
                         <line x1="132" y1="68" x2="152" y2="68" stroke="rgba(74,222,128,0.65)" stroke-width="1"/>
-                        <text x="157" y="71" fill="#86efac" font-size="10.5" font-family="Inter, sans-serif" font-weight="700">Закрытие ▲</text>
+                        <text x="157" y="71" fill="#86efac" font-size="10.5" font-family="Inter, sans-serif" font-weight="700">${ts.svgCloseUp}</text>
 
                         <line x1="132" y1="108" x2="152" y2="108" stroke="rgba(148,163,184,0.45)" stroke-width="1"/>
-                        <text x="157" y="111" fill="#f8fafc" font-size="10.5" font-family="Inter, sans-serif" font-weight="700">Тело свечи</text>
+                        <text x="157" y="111" fill="#f8fafc" font-size="10.5" font-family="Inter, sans-serif" font-weight="700">${ts.svgBody}</text>
 
                         <line x1="132" y1="148" x2="152" y2="148" stroke="rgba(74,222,128,0.65)" stroke-width="1"/>
-                        <text x="157" y="151" fill="#cbd5e1" font-size="10.5" font-family="Inter, sans-serif" font-weight="600">Открытие</text>
+                        <text x="157" y="151" fill="#cbd5e1" font-size="10.5" font-family="Inter, sans-serif" font-weight="600">${ts.svgOpen}</text>
 
                         <line x1="116" y1="186" x2="152" y2="186" stroke="rgba(148,163,184,0.5)" stroke-width="1"/>
                         <circle cx="112" cy="186" r="3" fill="#4ade80"/>
-                        <text x="157" y="189" fill="#94a3b8" font-size="10.5" font-family="Inter, sans-serif" font-weight="500">Минимум (тень)</text>
+                        <text x="157" y="189" fill="#94a3b8" font-size="10.5" font-family="Inter, sans-serif" font-weight="500">${ts.svgMin}</text>
 
-                        <text x="112" y="210" text-anchor="middle" fill="#4ade80" font-size="11" font-family="Manrope, Inter, sans-serif" font-weight="800" letter-spacing="0.04em">РОСТ (ВВЕРХ)</text>
+                        <text x="112" y="210" text-anchor="middle" fill="#4ade80" font-size="11" font-family="Manrope, Inter, sans-serif" font-weight="800" letter-spacing="0.04em">${ts.svgBull}</text>
 
-                        <!-- 2. BEAR CANDLE (RED) -->
                         <line x1="300" y1="30" x2="300" y2="188" stroke="#ff6b5b" stroke-width="2.6" stroke-linecap="round"/>
                         <rect x="282" y="64" width="36" height="88" rx="5" fill="url(#bearGrad)" filter="url(#glowR)"/>
                         <line x1="320" y1="68" x2="338" y2="68" stroke="rgba(255,107,91,0.65)" stroke-width="1"/>
-                        <text x="343" y="71" fill="#cbd5e1" font-size="10.5" font-family="Inter, sans-serif" font-weight="600">Открытие</text>
+                        <text x="343" y="71" fill="#cbd5e1" font-size="10.5" font-family="Inter, sans-serif" font-weight="600">${ts.svgOpen}</text>
 
                         <line x1="320" y1="148" x2="338" y2="148" stroke="rgba(255,107,91,0.65)" stroke-width="1"/>
-                        <text x="343" y="151" fill="#fca5a5" font-size="10.5" font-family="Inter, sans-serif" font-weight="700">Закрытие ▼</text>
+                        <text x="343" y="151" fill="#fca5a5" font-size="10.5" font-family="Inter, sans-serif" font-weight="700">${ts.svgCloseDn}</text>
 
-                        <text x="300" y="210" text-anchor="middle" fill="#ff6b5b" font-size="11" font-family="Manrope, Inter, sans-serif" font-weight="800" letter-spacing="0.04em">ПАДЕНИЕ (ВНИЗ)</text>
+                        <text x="300" y="210" text-anchor="middle" fill="#ff6b5b" font-size="11" font-family="Manrope, Inter, sans-serif" font-weight="800" letter-spacing="0.04em">${ts.svgBear}</text>
 
-                        <!-- 3. BRAKE WICK CANDLE (REJECTION) -->
                         <line x1="464" y1="30" x2="464" y2="162" stroke="#ff6b5b" stroke-width="2.6" stroke-linecap="round"/>
                         <circle cx="464" cy="48" r="16" stroke="#f59e0b" stroke-width="1.8" stroke-dasharray="3 3"/>
                         <rect x="448" y="124" width="32" height="24" rx="4" fill="url(#bearGrad)"/>
-                        <text x="464" y="22" text-anchor="middle" fill="#fde68a" font-size="10.5" font-family="Inter, sans-serif" font-weight="700">Длинная тень</text>
-                        <text x="464" y="210" text-anchor="middle" fill="#fde68a" font-size="11" font-family="Manrope, Inter, sans-serif" font-weight="800" letter-spacing="0.04em">ТОРМОЖЕНИЕ</text>
+                        <text x="464" y="22" text-anchor="middle" fill="#fde68a" font-size="10.5" font-family="Inter, sans-serif" font-weight="700">${ts.svgLongWick}</text>
+                        <text x="464" y="210" text-anchor="middle" fill="#fde68a" font-size="11" font-family="Manrope, Inter, sans-serif" font-weight="800" letter-spacing="0.04em">${ts.svgBrake}</text>
                     </svg>
                 </div>
 
                 <div class="candle-notes">
                     <div class="cn-item cn-bull">
-                        <strong style="color:#4ade80">Тело свечи (прямоугольник)</strong>
-                        <span>Показывает, куда и насколько сильно сдвинулась цена за время свечи. Большое тело без теней — <b>сильный «паровоз»</b>.</span>
+                        <strong style="color:#4ade80">${ts.noteBullTitle}</strong>
+                        <span>${ts.noteBullText}</span>
                     </div>
                     <div class="cn-item cn-wick">
-                        <strong style="color:#fbbf24">Тень / фитиль (тонкая линия)</strong>
-                        <span>Показывает, докуда цена доходила, но её оттолкнули обратно. Длинная тень у границы канала — <b>импульс затормозил</b>.</span>
+                        <strong style="color:#fbbf24">${ts.noteWickTitle}</strong>
+                        <span>${ts.noteWickText}</span>
                     </div>
                     <div class="cn-item cn-doji">
-                        <strong style="color:#38bdf8">Крошечное тело с тенями (Доджи)</strong>
-                        <span>Цена почти не сдвинулась — на рынке <b>неопределённость (пила)</b>. Такие участки лучше пропускать.</span>
+                        <strong style="color:#38bdf8">${ts.noteDojiTitle}</strong>
+                        <span>${ts.noteDojiText}</span>
                     </div>
                 </div>
             </div>
 
             <div class="step-footer">
-                <button type="button" class="act-btn btn-primary" id="btnStepNext">Далее: Настройка терминала и бота →</button>
+                <button type="button" class="act-btn btn-primary" id="btnStepNext">${ts.nextStep2}</button>
             </div>
         </section>`;
     } else if (step === 2) {
@@ -2383,13 +2445,13 @@ function renderSetupModule() {
         <section class="card">
             <div class="card-head">
                 <div>
-                    <h2>Настройка терминала и работа с ValutaBot</h2>
-                    <p class="card-sub">Базовая конфигурация, которая убирает визуальный шум с графика и раскрывает весь функционал бота.</p>
+                    <h2>${ts.step2Title}</h2>
+                    <p class="card-sub">${ts.step2Sub}</p>
                 </div>
-                <span class="badge badge-purple">Шаг 2 из 3</span>
+                <span class="badge badge-purple">${fmt(ts.stepBadge, { n: 2 })}</span>
             </div>
 
-            ${voicePlayerMarkup('vpSetup', 'Голосовой разбор · Настройка')}
+            ${voicePlayerMarkup('vpSetup', ts.audioSetup)}
 
             <div class="setup-grid">
                 <div class="info-box">
@@ -2397,16 +2459,13 @@ function renderSetupModule() {
                         <div class="icon-box icon-cyan">
                             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="M7 14l4-4 4 4 5-6"/></svg>
                         </div>
-                        <h3>Индикаторы в Pocket Option</h3>
+                        <h3>${ts.poTitle}</h3>
                     </div>
-                    <p class="info-desc">Добавь на график только чистую базу — ничего лишнего:</p>
+                    <p class="info-desc">${ts.poDesc}</p>
                     <table class="param-table">
-                        <thead><tr><th>Индикатор</th><th>Параметры</th><th>Роль</th></tr></thead>
+                        <thead><tr>${ts.poCols.map(c => `<th>${c}</th>`).join('')}</tr></thead>
                         <tbody>
-                            <tr><td><strong>Bollinger Bands</strong></td><td><span class="code-chip">20 / 2.5</span></td><td>Границы канала и «паровоз»</td></tr>
-                            <tr><td><strong>Moving Average</strong></td><td><span class="code-chip">EMA 9</span></td><td>Линия средней цены («резинка»)</td></tr>
-                            <tr><td><strong>RSI</strong> <i>(опц.)</i></td><td><span class="code-chip">14</span></td><td>Зоны перегрева &gt;70 / &lt;30</td></tr>
-                            <tr><td><strong>ADX</strong> <i>(опц.)</i></td><td><span class="code-chip">14</span></td><td>Сила тренда (&lt;25 спокойный)</td></tr>
+                            ${ts.poRows.map(r => `<tr><td>${r[0]}</td><td><span class="code-chip">${r[1]}</span></td><td>${r[2]}</td></tr>`).join('')}
                         </tbody>
                     </table>
                 </div>
@@ -2416,14 +2475,9 @@ function renderSetupModule() {
                         <div class="icon-box icon-purple">
                             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
                         </div>
-                        <h3>Весь функционал ValutaBot</h3>
+                        <h3>${ts.botTitle}</h3>
                     </div>
-                    <ul class="clean-list">
-                        <li><strong>Две колонки активов:</strong> <span class="code-chip">FX LIVE</span> для живого рынка в будни и <span class="code-chip">OTC 24/7</span> для круглосуточной торговли.</li>
-                        <li><strong>Линейка таймфреймов:</strong> переключай темп от <span class="code-chip">S5 / S10 / S15 / S30</span> до <span class="code-chip">M1 / M3 / M5</span> синхронно с терминалом.</li>
-                        <li><strong>Живой светофор (<span class="code-chip">0:00</span>):</strong> зелёный цвет подсказывает точный момент запуска анализа к открытию свечи.</li>
-                        <li><strong>Погода рынка и шкала %:</strong> сессия, фаза, уровень шума и фактический винрейт пары на одном экране.</li>
-                    </ul>
+                    <ul class="clean-list">${ts.botList.map(li => `<li>${li}</li>`).join('')}</ul>
                 </div>
 
                 <div class="info-box">
@@ -2431,14 +2485,9 @@ function renderSetupModule() {
                         <div class="icon-box icon-green">
                             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
                         </div>
-                        <h3>Дисциплина и риск-менеджмент</h3>
+                        <h3>${ts.riskTitle}</h3>
                     </div>
-                    <ul class="clean-list">
-                        <li><strong>Фиксированная ставка:</strong> держи <span class="code-chip">1% – 3%</span> от депозита на каждую сделку.</li>
-                        <li><strong>Без догона (мартингейла):</strong> удвоение после минуса превращает обычную просадку в потерю счёта.</li>
-                        <li><strong>Правило 3 минусов:</strong> три минуса подряд — закрываешь терминал минимум на 30 минут.</li>
-                        <li><strong>Новостной фильтр:</strong> делай паузу ±5 минут вокруг важных новостей по USD и EUR.</li>
-                    </ul>
+                    <ul class="clean-list">${ts.riskList.map(li => `<li>${li}</li>`).join('')}</ul>
                 </div>
 
                 <div class="info-box">
@@ -2446,22 +2495,17 @@ function renderSetupModule() {
                         <div class="icon-box icon-amber">
                             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 11 12 14 22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
                         </div>
-                        <h3>Быстрый чеклист перед кликом</h3>
+                        <h3>${ts.checkTitle}</h3>
                     </div>
-                    <ul class="clean-list">
-                        <li>Таймфрейм в терминале совпадает с ботом, а светофор загорелся <strong>зелёным</strong>.</li>
-                        <li>Впереди <strong>нет потолка или пола</strong>, в который упрётся цена.</li>
-                        <li>Ты не встаёшь против <strong>«паровоза» без теней</strong> и не догоняешь свечу далеко от EMA.</li>
-                        <li>За 2 секунды переключения цена <strong>не успела улететь</strong> в сторону сигнала.</li>
-                    </ul>
+                    <ul class="clean-list">${ts.checkList.map(li => `<li>${li}</li>`).join('')}</ul>
                 </div>
             </div>
 
             ${renderSessionsCardMarkup()}
 
             <div class="step-footer">
-                <button type="button" class="btn-step-back" id="btnStepBack">← Назад: Свеча</button>
-                <button type="button" class="act-btn btn-primary" id="btnStepNext">Далее: Риск и проверка базы →</button>
+                <button type="button" class="btn-step-back" id="btnStepBack">${ts.backStep1}</button>
+                <button type="button" class="act-btn btn-primary" id="btnStepNext">${ts.nextStep3}</button>
             </div>
         </section>`;
     } else {
@@ -2469,24 +2513,24 @@ function renderSetupModule() {
         <section class="card">
             <div class="card-head">
                 <div>
-                    <h2>Интерактивный калькулятор риска: Флэт vs Догон</h2>
-                    <p class="card-sub">Покрути ползунки и посмотри реальную математику: почему выплата решает безубыток, а догон сжигает депозит на первой же серии из 5 минусов.</p>
+                    <h2>${ts.calcTitle}</h2>
+                    <p class="card-sub">${ts.calcSub}</p>
                 </div>
-                <span class="badge badge-green">Шаг 3 из 3</span>
+                <span class="badge badge-green">${fmt(ts.stepBadge, { n: 3 })}</span>
             </div>
 
             <div class="calc-grid">
                 <div class="calc-controls">
                     <div class="slider-row">
-                        <label><span>Твой депозит</span><strong id="calcDepLbl">$100</strong></label>
+                        <label><span>${ts.calcDep}</span><strong id="calcDepLbl">$100</strong></label>
                         <input type="range" id="calcDep" min="20" max="2000" step="10" value="100">
                     </div>
                     <div class="slider-row">
-                        <label><span>Ставка (% от банка)</span><strong id="calcPctLbl">2.0%</strong></label>
+                        <label><span>${ts.calcPct}</span><strong id="calcPctLbl">2.0%</strong></label>
                         <input type="range" id="calcPct" min="1" max="5" step="0.5" value="2">
                     </div>
                     <div class="slider-row">
-                        <label><span>Выплата пары (Payout)</span><strong id="calcPayLbl">84%</strong></label>
+                        <label><span>${ts.calcPay}</span><strong id="calcPayLbl">84%</strong></label>
                         <input type="range" id="calcPay" min="65" max="92" step="1" value="84">
                     </div>
                 </div>
@@ -2494,15 +2538,15 @@ function renderSetupModule() {
                 <div>
                     <div class="calc-metrics">
                         <div class="calc-stat">
-                            <div class="lbl">1 ставка</div>
+                            <div class="lbl">${ts.calcStake}</div>
                             <div class="val" id="calcStakeVal">$2.00</div>
                         </div>
                         <div class="calc-stat">
-                            <div class="lbl">Безубыток (WR)</div>
+                            <div class="lbl">${ts.calcBe}</div>
                             <div class="val" id="calcBeVal" style="color:var(--cyan)">54.3%</div>
                         </div>
                         <div class="calc-stat">
-                            <div class="lbl">Плюс за сделку</div>
+                            <div class="lbl">${ts.calcWin}</div>
                             <div class="val" id="calcWinVal" style="color:var(--green)">+$1.68</div>
                         </div>
                     </div>
@@ -2510,15 +2554,15 @@ function renderSetupModule() {
                     <div class="compare-bars">
                         <div>
                             <div class="cbar-head">
-                                <span><strong>Флэт</strong> после 5 минусов подряд</span>
-                                <strong id="calcFlatRes" style="color:var(--green)">Остаток $90.00 (−10%)</strong>
+                                <span>${ts.calcFlatLbl}</span>
+                                <strong id="calcFlatRes" style="color:var(--green)"></strong>
                             </div>
                             <div class="cbar-track"><div class="cbar-fill" id="calcFlatBar" style="width:90%;background:var(--green)"></div></div>
                         </div>
                         <div>
                             <div class="cbar-head">
-                                <span><strong>Догон (x2.2)</strong> после 5 минусов подряд</span>
-                                <strong id="calcMartRes" style="color:var(--red)">Остаток $14.30 (−86%)</strong>
+                                <span>${ts.calcMartLbl}</span>
+                                <strong id="calcMartRes" style="color:var(--red)"></strong>
                             </div>
                             <div class="cbar-track"><div class="cbar-fill" id="calcMartBar" style="width:14%;background:var(--red)"></div></div>
                         </div>
@@ -2531,21 +2575,15 @@ function renderSetupModule() {
             <details class="mistakes-details">
                 <summary>
                     <div>
-                        <span style="font-size:17px;font-weight:800">7 главных ошибок, на которых сливают депозит</span>
-                        <span class="badge badge-amber" style="margin-left:8px">Развернуть список</span>
+                        <span style="font-size:17px;font-weight:800">${ts.mistakesTitle}</span>
+                        <span class="badge badge-amber" style="margin-left:8px">${ts.mistakesExpand}</span>
                     </div>
                     <span class="md-arrow">▼</span>
                 </summary>
-                <p class="card-sub" style="margin:8px 0 14px">Не книжная теория, а реальные причины потерь по нашей статистике торговли.</p>
+                <p class="card-sub" style="margin:8px 0 14px">${ts.mistakesSub}</p>
 
                 <div class="mistakes-grid">
-                    <div class="mistake-card"><div class="mistake-num">01</div><div><h4>Догон (мартингейл)</h4><p>Серия из 5 минусов подряд бывает даже при винрейте 60%. На флэте ты теряешь 10%, на догоне — почти весь банк.</p></div></div>
-                    <div class="mistake-card"><div class="mistake-num">02</div><div><h4>Тильт и «отыгрыш»</h4><p>После 2–3 минусов хочется срочно отбиться, ставки идут подряд без анализа. Правило 3 минусов → пауза 30 мин спасает счёт.</p></div></div>
-                    <div class="mistake-card"><div class="mistake-num">03</div><div><h4>Торговля в флэт-пиле (доджи)</h4><p>Когда скучно ждать, рука тянется кликнуть в узком боковике с мелкими свечами. Там нет преимущества — чистая монетка.</p></div></div>
-                    <div class="mistake-card"><div class="mistake-num">04</div><div><h4>Вход в стену и ложный пробой</h4><p>Покупка прямо под потолком или на первом проколе уровня без закрепления — любимая ловушка рынка.</p></div></div>
-                    <div class="mistake-card"><div class="mistake-num">05</div><div><h4>Против паровоза на S5 (+2с)</h4><p>По нашей живой базе вход против 3+ свечей без теней на S5 при клике +2с даёт <strong>−2.3% EV</strong> (против +2.8% на обычном S5).</p></div></div>
-                    <div class="mistake-card"><div class="mistake-num">06</div><div><h4>Догон улетевшей свечи (+2с)</h4><p>Задержка свайпа + рывок цены = покупка на самой макушке перед естественной передышкой назад.</p></div></div>
-                    <div class="mistake-card"><div class="mistake-num">07</div><div><h4>Игнор низкой выплаты</h4><p>При выплате 70% нужно выигрывать 58.8% сделок только ради нуля. Выбирай пары с выплатой от 80–92%.</p></div></div>
+                    ${ts.mistakes.map(m => `<div class="mistake-card"><div class="mistake-num">${m[0]}</div><div><h4>${m[1]}</h4><p>${m[2]}</p></div></div>`).join('')}
                 </div>
             </details>
         </section>
@@ -2579,8 +2617,8 @@ function renderSetupModule() {
     const btnBack = document.getElementById('btnStepBack');
     if (btnBack) btnBack.onclick = () => goStep(step - 1);
 
-    if (step === 1) bindVoicePlayer('vpCandle', '/audio/trainer/candle.mp3');
-    if (step === 2) bindVoicePlayer('vpSetup', '/audio/trainer/setup.mp3');
+    if (step === 1) bindVoicePlayer('vpCandle', getTrainerAudioUrl('candle', state.lang));
+    if (step === 2) bindVoicePlayer('vpSetup', getTrainerAudioUrl('setup', state.lang));
     if (step === 3) {
         bindRiskCalculator();
         renderSetupQuiz();
@@ -2594,6 +2632,7 @@ function bindRiskCalculator() {
     if (!depEl || !pctEl || !payEl) return;
 
     const recalc = () => {
+        const ts = T().setup;
         const dep = Number(depEl.value);
         const pct = Number(pctEl.value);
         const pay = Number(payEl.value);
@@ -2601,7 +2640,6 @@ function bindRiskCalculator() {
         const be = (100 / (100 + pay)) * 100;
         const winAmt = stake * (pay / 100);
 
-        // 5 consecutive losses: flat vs x2.2 martingale
         const flatLoss = stake * 5;
         const flatRem = Math.max(0, dep - flatLoss);
         let martLoss = 0, curStake = stake;
@@ -2619,11 +2657,11 @@ function bindRiskCalculator() {
 
         const flatPctRem = (flatRem / dep) * 100;
         const martPctRem = (martRem / dep) * 100;
-        document.getElementById('calcFlatRes').textContent = `Остаток $${flatRem.toFixed(0)} (−${Math.round(100 - flatPctRem)}%)`;
+        document.getElementById('calcFlatRes').textContent = fmt(ts.calcRem, { rem: flatRem.toFixed(0), loss: Math.round(100 - flatPctRem) });
         document.getElementById('calcFlatBar').style.width = `${Math.max(2, flatPctRem)}%`;
         document.getElementById('calcMartRes').textContent = martRem <= 0
-            ? `СЛИВ ДЕПОЗИТА (−100%)`
-            : `Остаток $${martRem.toFixed(0)} (−${Math.round(100 - martPctRem)}%)`;
+            ? ts.calcBust
+            : fmt(ts.calcRem, { rem: martRem.toFixed(0), loss: Math.round(100 - martPctRem) });
         document.getElementById('calcMartBar').style.width = `${Math.max(2, martPctRem)}%`;
     };
 
@@ -2634,31 +2672,33 @@ function bindRiskCalculator() {
 function renderSetupQuiz() {
     const card = document.getElementById('quizCard');
     if (!card) return;
-    if (state.quizIdx >= SETUP_QUIZ.length) {
+    const quizList = getActiveQuiz();
+    const ts = T().setup;
+    if (state.quizIdx >= quizList.length) {
         state.progress.setup = true;
         saveProgress();
         card.innerHTML = `
             <div class="card-head">
                 <div>
-                    <h2>Разминка завершена: ${state.quizScore} из ${SETUP_QUIZ.length}</h2>
-                    <p class="card-sub">База закреплена. Переходим к живому графику — разберём структуру рынка, старший таймфрейм и слои индикаторов.</p>
+                    <h2>${fmt(ts.quizDoneTitle, { score: state.quizScore, total: quizList.length })}</h2>
+                    <p class="card-sub">${ts.quizDoneSub}</p>
                 </div>
-                <span class="badge badge-green">Пройдено</span>
+                <span class="badge badge-green">${ts.quizPassed}</span>
             </div>
-            <button type="button" class="act-btn btn-primary" id="btnGoMod1">Перейти к Модулю 2: Структура рынка →</button>
+            <button type="button" class="act-btn btn-primary" id="btnGoMod1">${ts.quizGoMod2}</button>
         `;
         document.getElementById('btnGoMod1').onclick = () => switchModule('structure');
         return;
     }
 
-    const q = SETUP_QUIZ[state.quizIdx];
+    const q = quizList[state.quizIdx];
     card.innerHTML = `
         <div class="card-head">
             <div>
-                <h2>Проверка базы</h2>
-                <p class="card-sub">Вопрос ${state.quizIdx + 1} из ${SETUP_QUIZ.length}</p>
+                <h2>${ts.quizTitle}</h2>
+                <p class="card-sub">${fmt(ts.quizQOf, { n: state.quizIdx + 1, total: quizList.length })}</p>
             </div>
-            <span class="badge badge-purple">${state.quizIdx + 1} / ${SETUP_QUIZ.length}</span>
+            <span class="badge badge-purple">${state.quizIdx + 1} / ${quizList.length}</span>
         </div>
         <div class="quiz-q">${q.q}</div>
         <div class="quiz-opts" id="quizOpts">
@@ -2667,7 +2707,7 @@ function renderSetupQuiz() {
         <div class="feedback-box" id="quizFeedback">
             <div class="feedback-title" id="qfTitle"></div>
             <div class="feedback-text" id="qfText"></div>
-            <button type="button" class="act-btn btn-primary" id="btnNextQuiz">Следующий вопрос →</button>
+            <button type="button" class="act-btn btn-primary" id="btnNextQuiz">${ts.quizNext}</button>
         </div>
     `;
 
@@ -2683,7 +2723,7 @@ function renderSetupQuiz() {
             });
             const fb = document.getElementById('quizFeedback');
             fb.className = `feedback-box show ${ok ? 'ok' : 'bad'}`;
-            document.getElementById('qfTitle').textContent = ok ? 'Верно' : 'Есть нюанс';
+            document.getElementById('qfTitle').textContent = ok ? ts.quizOk : ts.quizBad;
             document.getElementById('qfText').textContent = q.explain;
         };
     });
@@ -2697,7 +2737,10 @@ function renderSetupQuiz() {
 
 // ==================== LESSON INTRO (STRUCTURED CARDS + CALM LIVE PREVIEW) ====================
 function renderLessonView(mod) {
-    const meta = LESSON_META[mod];
+    const meta = getLessonMeta(mod);
+    const tl = T().lesson;
+    const tc = T().canvas;
+    const tourSteps = getLayerTourSteps();
     const root = document.getElementById('appRoot');
     let activeRuleIdx = 0;
     let activeLayers = { ema: true, bb: true, rsi: true, adx: true };
@@ -2706,17 +2749,17 @@ function renderLessonView(mod) {
     const layerTourHtml = meta.hasLayerTour ? `
         <div class="layer-tour-box" id="layerTourBox">
             <div class="layer-tour-head">
-                <span class="layer-tour-title">Слои графика (нажимай по одному или запусти тур):</span>
-                <button type="button" class="layer-tour-btn" id="btnLayerTour">▶ Тур 30с по слоям</button>
+                <span class="layer-tour-title">${tl.layersTitle}</span>
+                <button type="button" class="layer-tour-btn" id="btnLayerTour">${tl.tourBtn}</button>
             </div>
             <div class="layer-chips" id="layerChips">
-                <button type="button" class="layer-chip on locked" data-layer="candles">1. Свечи</button>
+                <button type="button" class="layer-chip on locked" data-layer="candles">${tl.layerCandles}</button>
                 <button type="button" class="layer-chip on" data-layer="ema">2. EMA 9</button>
                 <button type="button" class="layer-chip on" data-layer="bb">3. Bollinger 20/2.5</button>
                 <button type="button" class="layer-chip on" data-layer="rsi">4. RSI 14</button>
                 <button type="button" class="layer-chip on" data-layer="adx">5. ADX 14</button>
             </div>
-            <div class="layer-desc" id="layerDesc"><strong>Все слои включены:</strong> нажми на любой индикатор выше, чтобы скрыть его, или запусти <b>Тур 30с по слоям</b> для пошагового разбора от чистых свечей.</div>
+            <div class="layer-desc" id="layerDesc">${tl.layersDefaultDesc}</div>
         </div>
     ` : '';
 
@@ -2724,74 +2767,64 @@ function renderLessonView(mod) {
         <div class="swing-rule-card">
             <div class="swing-rule-head">
                 <div>
-                    <h3>Правило 3 свечей: как безошибочно находить пик (ХАЙ) и дно (ЛОЙ)</h3>
-                    <p>Чтобы не гадать на живом графике, где реальный разворот HH/HL, проверяй любые 3 свечи подряд:</p>
+                    <h3>${tl.swingTitle}</h3>
+                    <p>${tl.swingSub}</p>
                 </div>
-                <span class="badge badge-amber">Схема 10 сек</span>
+                <span class="badge badge-amber">${tl.swingBadge}</span>
             </div>
             <div class="swing-svg-wrap">
-                <svg viewBox="0 0 620 185" fill="none" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Правило трёх свечей: Свинг Хай, Свинг Лой и контр-пример Не свинг">
-                    <!-- Panel 1: SWING HIGH -->
+                <svg viewBox="0 0 620 185" fill="none" xmlns="http://www.w3.org/2000/svg" role="img">
                     <rect x="6" y="6" width="194" height="173" rx="12" fill="rgba(7,11,22,0.85)" stroke="rgba(255,91,77,0.34)"/>
                     <line x1="22" y1="54" x2="184" y2="54" stroke="rgba(255,91,77,0.55)" stroke-width="1.2" stroke-dasharray="4 3"/>
-                    <!-- Candle 1 -->
                     <line x1="60" y1="68" x2="60" y2="128" stroke="#4ade80" stroke-width="2" stroke-linecap="round"/>
                     <rect x="51" y="80" width="18" height="36" rx="3" fill="#22c55e"/>
                     <text x="60" y="143" text-anchor="middle" fill="#94a3b8" font-size="10" font-family="JetBrains Mono, monospace" font-weight="700">1</text>
-                    <!-- Candle 2 (Highest) -->
                     <line x1="103" y1="40" x2="103" y2="114" stroke="#ff6b5b" stroke-width="2.2" stroke-linecap="round"/>
                     <rect x="94" y="58" width="18" height="40" rx="3" fill="#ff4b3a"/>
                     <circle cx="103" cy="40" r="4" fill="#ff4b3a"/>
                     <rect x="82" y="16" width="42" height="17" rx="5" fill="rgba(185,28,28,0.92)"/>
-                    <text x="103" y="28" text-anchor="middle" fill="#fff" font-size="9.5" font-family="Manrope, Inter, sans-serif" font-weight="800">ХАЙ</text>
+                    <text x="103" y="28" text-anchor="middle" fill="#fff" font-size="9.5" font-family="Manrope, Inter, sans-serif" font-weight="800">${tc.high}</text>
                     <text x="103" y="143" text-anchor="middle" fill="#fca5a5" font-size="10" font-family="JetBrains Mono, monospace" font-weight="700">2</text>
-                    <!-- Candle 3 -->
                     <line x1="146" y1="72" x2="146" y2="132" stroke="#ff6b5b" stroke-width="2" stroke-linecap="round"/>
                     <rect x="137" y="84" width="18" height="34" rx="3" fill="#ef4444"/>
                     <text x="146" y="143" text-anchor="middle" fill="#94a3b8" font-size="10" font-family="JetBrains Mono, monospace" font-weight="700">3</text>
-                    <text x="103" y="165" text-anchor="middle" fill="#fca5a5" font-size="10.5" font-family="Inter, sans-serif" font-weight="700">Центр (2) выше соседей</text>
+                    <text x="103" y="165" text-anchor="middle" fill="#fca5a5" font-size="10.5" font-family="Inter, sans-serif" font-weight="700">${tl.swingHighCap}</text>
 
-                    <!-- Panel 2: SWING LOW -->
                     <rect x="213" y="6" width="194" height="173" rx="12" fill="rgba(7,11,22,0.85)" stroke="rgba(74,222,128,0.34)"/>
                     <line x1="229" y1="112" x2="391" y2="112" stroke="rgba(74,222,128,0.55)" stroke-width="1.2" stroke-dasharray="4 3"/>
-                    <!-- Candle 1 -->
                     <line x1="267" y1="42" x2="267" y2="98" stroke="#ff6b5b" stroke-width="2" stroke-linecap="round"/>
                     <rect x="258" y="54" width="18" height="32" rx="3" fill="#ef4444"/>
                     <text x="267" y="34" text-anchor="middle" fill="#94a3b8" font-size="10" font-family="JetBrains Mono, monospace" font-weight="700">1</text>
-                    <!-- Candle 2 (Lowest) -->
                     <line x1="310" y1="58" x2="310" y2="128" stroke="#4ade80" stroke-width="2.2" stroke-linecap="round"/>
                     <rect x="301" y="72" width="18" height="38" rx="3" fill="#22c55e"/>
                     <circle cx="310" cy="128" r="4" fill="#22c55e"/>
                     <rect x="289" y="135" width="42" height="17" rx="5" fill="rgba(21,128,61,0.94)"/>
-                    <text x="310" y="147" text-anchor="middle" fill="#fff" font-size="9.5" font-family="Manrope, Inter, sans-serif" font-weight="800">ЛОЙ</text>
+                    <text x="310" y="147" text-anchor="middle" fill="#fff" font-size="9.5" font-family="Manrope, Inter, sans-serif" font-weight="800">${tc.low}</text>
                     <text x="310" y="34" text-anchor="middle" fill="#86efac" font-size="10" font-family="JetBrains Mono, monospace" font-weight="700">2</text>
-                    <!-- Candle 3 -->
                     <line x1="353" y1="44" x2="353" y2="100" stroke="#4ade80" stroke-width="2" stroke-linecap="round"/>
                     <rect x="344" y="56" width="18" height="32" rx="3" fill="#22c55e"/>
                     <text x="353" y="34" text-anchor="middle" fill="#94a3b8" font-size="10" font-family="JetBrains Mono, monospace" font-weight="700">3</text>
-                    <text x="310" y="168" text-anchor="middle" fill="#86efac" font-size="10.5" font-family="Inter, sans-serif" font-weight="700">Центр (2) ниже соседей</text>
+                    <text x="310" y="168" text-anchor="middle" fill="#86efac" font-size="10.5" font-family="Inter, sans-serif" font-weight="700">${tl.swingLowCap}</text>
 
-                    <!-- Panel 3: NOT A SWING -->
                     <rect x="420" y="6" width="194" height="173" rx="12" fill="rgba(7,11,22,0.85)" stroke="rgba(245,158,11,0.42)" stroke-dasharray="5 3"/>
-                    <!-- Candle 1 -->
                     <line x1="474" y1="84" x2="474" y2="134" stroke="#4ade80" stroke-width="2" stroke-linecap="round"/>
                     <rect x="465" y="96" width="18" height="28" rx="3" fill="#22c55e"/>
                     <text x="474" y="147" text-anchor="middle" fill="#94a3b8" font-size="10" font-family="JetBrains Mono, monospace" font-weight="700">1</text>
-                    <!-- Candle 2 -->
                     <line x1="517" y1="62" x2="517" y2="112" stroke="#4ade80" stroke-width="2" stroke-linecap="round"/>
                     <rect x="508" y="72" width="18" height="30" rx="3" fill="#22c55e"/>
                     <text x="517" y="147" text-anchor="middle" fill="#94a3b8" font-size="10" font-family="JetBrains Mono, monospace" font-weight="700">2</text>
-                    <!-- Candle 3 (Higher!) -->
                     <line x1="560" y1="36" x2="560" y2="92" stroke="#4ade80" stroke-width="2.2" stroke-linecap="round"/>
                     <rect x="551" y="48" width="18" height="34" rx="3" fill="#34e870"/>
                     <text x="560" y="147" text-anchor="middle" fill="#fcd34d" font-size="10" font-family="JetBrains Mono, monospace" font-weight="700">3 ▲</text>
-                    <rect x="472" y="15" width="90" height="18" rx="5" fill="rgba(180,83,9,0.92)"/>
-                    <text x="517" y="27.5" text-anchor="middle" fill="#fff" font-size="9.5" font-family="Manrope, Inter, sans-serif" font-weight="800">НЕ СВИНГ (?)</text>
-                    <text x="517" y="166" text-anchor="middle" fill="#fde68a" font-size="10.5" font-family="Inter, sans-serif" font-weight="700">3-я выше — пика ещё нет</text>
+                    <rect x="468" y="15" width="98" height="18" rx="5" fill="rgba(180,83,9,0.92)"/>
+                    <text x="517" y="27.5" text-anchor="middle" fill="#fff" font-size="9" font-family="Manrope, Inter, sans-serif" font-weight="800">${tl.swingNotBadge}</text>
+                    <text x="517" y="166" text-anchor="middle" fill="#fde68a" font-size="10.5" font-family="Inter, sans-serif" font-weight="700">${tl.swingNotCap}</text>
                 </svg>
             </div>
         </div>
     ` : '';
+
+    const audioUrl = getTrainerAudioUrl(meta.audioName || mod, state.lang);
 
     root.innerHTML = `
         <section class="card">
@@ -2803,7 +2836,7 @@ function renderLessonView(mod) {
                 <span class="badge badge-purple">${meta.badge}</span>
             </div>
 
-            ${meta.audio ? voicePlayerMarkup('vpLesson', meta.audioLabel) : ''}
+            ${audioUrl ? voicePlayerMarkup('vpLesson', meta.audioLabel) : ''}
 
             <div class="lesson-split">
                 <div class="rule-stack" id="lessonRuleStack">
@@ -2811,7 +2844,7 @@ function renderLessonView(mod) {
                         <button type="button" class="rule-card ${r.kind} ${idx === 0 ? 'active' : ''}" data-ridx="${idx}">
                             <div class="rule-top">
                                 <span class="rule-tag">${r.tag}</span>
-                                <span class="rule-cta">${idx === 0 ? '● На графике' : 'Показать пример →'}</span>
+                                <span class="rule-cta">${idx === 0 ? tl.onChart : tl.showExample}</span>
                             </div>
                             <h4>${r.title}</h4>
                             <p>${r.text}</p>
@@ -2839,12 +2872,12 @@ function renderLessonView(mod) {
             ${swingRuleHtml}
 
             <button type="button" class="act-btn btn-primary" id="btnStartPractice">
-                Начать практику на реальных графиках →
+                ${tl.startPractice}
             </button>
         </section>
     `;
 
-    if (meta.audio) bindVoicePlayer('vpLesson', meta.audio);
+    if (audioUrl) bindVoicePlayer('vpLesson', audioUrl);
 
     const syncLayerUi = (descHtml) => {
         if (!meta.hasLayerTour) return;
@@ -2871,7 +2904,7 @@ function renderLessonView(mod) {
         const btn = document.getElementById('btnLayerTour');
         if (btn) {
             btn.classList.remove('running');
-            btn.textContent = '▶ Тур 30с по слоям';
+            btn.textContent = tl.tourBtn;
         }
     };
 
@@ -2885,11 +2918,10 @@ function renderLessonView(mod) {
             const tfBar = document.getElementById('lessonTfBar');
             if (tfBar) tfBar.querySelectorAll('.tf-btn').forEach(b => b.classList.toggle('active', b.dataset.tf === useTf));
         }
-        // For rule cards that mention RSI/ADX, make sure those layers are visible so the student sees them
         if (meta.hasLayerTour && idx > 0) {
             stopLayerTour();
             activeLayers = { ema: true, bb: true, rsi: true, adx: true };
-            syncLayerUi('<strong>Все слои включены:</strong> можешь отключать любые чипы выше, чтобы сравнить чистый график с индикаторами.');
+            syncLayerUi(tl.layersAllOnDesc);
         }
         if (state.lessonEngine) { state.lessonEngine.destroy(); state.lessonEngine = null; }
         const canvas = document.getElementById('lessonCanvas');
@@ -2911,7 +2943,7 @@ function renderLessonView(mod) {
             const isAct = i === idx;
             card.classList.toggle('active', isAct);
             const cta = card.querySelector('.rule-cta');
-            if (cta) cta.textContent = isAct ? '● На графике' : 'Показать пример →';
+            if (cta) cta.textContent = isAct ? tl.onChart : tl.showExample;
         });
     };
 
@@ -2928,11 +2960,11 @@ function renderLessonView(mod) {
                 const k = chip.dataset.layer;
                 if (k === 'candles') {
                     activeLayers = { ema: false, bb: false, rsi: false, adx: false };
-                    syncLayerUi(LAYER_TOUR_STEPS[0].desc);
+                    syncLayerUi(tourSteps[0].desc);
                     return;
                 }
                 activeLayers[k] = !activeLayers[k];
-                const stepDef = LAYER_TOUR_STEPS.find(s => s.key === k);
+                const stepDef = tourSteps.find(s => s.key === k);
                 syncLayerUi(stepDef ? stepDef.desc : null);
             });
         }
@@ -2946,16 +2978,16 @@ function renderLessonView(mod) {
                 }
                 activeLayerStepIdx = 0;
                 const applyStep = (i) => {
-                    const st = LAYER_TOUR_STEPS[i];
+                    const st = tourSteps[i];
                     activeLayers = Object.assign({}, st.layers);
                     syncLayerUi(st.desc);
                     tourBtn.classList.add('running');
-                    tourBtn.textContent = `■ Шаг ${i + 1}/5 · Стоп`;
+                    tourBtn.textContent = fmt(tl.tourStop, { n: i + 1 });
                 };
                 applyStep(0);
                 state.layerTourTimerId = setInterval(() => {
                     activeLayerStepIdx++;
-                    if (activeLayerStepIdx >= LAYER_TOUR_STEPS.length) {
+                    if (activeLayerStepIdx >= tourSteps.length) {
                         stopLayerTour();
                         return;
                     }
@@ -2983,13 +3015,14 @@ function renderLessonView(mod) {
 }
 
 function renderSkillMapMarkup() {
+    const tk = T().skills;
     const defs = [
-        { k: 'structure', name: 'Структура рынка и MTF', mod: 'structure' },
-        { k: 'levels', name: 'Уровни и ложный пробой', mod: 'walls' },
-        { k: 'impulse', name: 'Паровоз и откат к EMA', mod: 'train' },
-        { k: 'noise', name: 'Фильтр пилы и спайков', mod: 'noise' },
-        { k: 'timing', name: 'Тайминг и микро-откат +2с', mod: 'timing' },
-        { k: 'discipline', name: 'Общая дисциплина', mod: 'exam' },
+        { k: 'structure', name: tk.structure, mod: 'structure' },
+        { k: 'levels', name: tk.levels, mod: 'walls' },
+        { k: 'impulse', name: tk.impulse, mod: 'train' },
+        { k: 'noise', name: tk.noise, mod: 'noise' },
+        { k: 'timing', name: tk.timing, mod: 'timing' },
+        { k: 'discipline', name: tk.discipline, mod: 'exam' },
     ];
     return `
         <div class="skill-list">
@@ -3001,7 +3034,7 @@ function renderSkillMapMarkup() {
                     <div class="skill-row">
                         <div class="skill-meta">
                             <span>${d.name}</span>
-                            <strong style="color:${col}">${pct === null ? 'нет данных' : `${pct}% (${s.ok}/${s.tot})`}</strong>
+                            <strong style="color:${col}">${pct === null ? tk.noData : `${pct}% (${s.ok}/${s.tot})`}</strong>
                         </div>
                         <div class="cp-track"><div class="cp-fill" style="width:${pct ?? 0}%;background:${col}"></div></div>
                     </div>
@@ -3012,23 +3045,24 @@ function renderSkillMapMarkup() {
 }
 
 function renderExamIntro() {
+    const ta = T().arena;
     const root = document.getElementById('appRoot');
     root.innerHTML = `
         <section class="card">
             <div class="card-head">
                 <div>
-                    <h2>Арена трейдера · Экзамен и Свободный режим</h2>
-                    <p class="card-sub">Все 8 реальных сценариев рынка вперемешку: уровни, ложный пробой, паровоз, откат к EMA, флэт-пила, спайк и тайминг +2с.</p>
+                    <h2>${ta.title}</h2>
+                    <p class="card-sub">${ta.sub}</p>
                 </div>
-                <span class="badge badge-amber">${TRAINER_SCENARIOS.length} реальных графиков</span>
+                <span class="badge badge-amber">${fmt(ta.badgeCharts, { n: TRAINER_SCENARIOS.length })}</span>
             </div>
 
             <div class="arena-switch" role="tablist">
-                <button type="button" class="arena-tab ${state.arenaMode === 'exam' ? 'active' : ''}" id="tabArenaExam">Экзамен $100 (15 сделок)</button>
-                <button type="button" class="arena-tab ${state.arenaMode === 'free' ? 'active' : ''}" id="tabArenaFree">∞ Свободная тренировка</button>
+                <button type="button" class="arena-tab ${state.arenaMode === 'exam' ? 'active' : ''}" id="tabArenaExam">${ta.tabExam}</button>
+                <button type="button" class="arena-tab ${state.arenaMode === 'free' ? 'active' : ''}" id="tabArenaFree">${ta.tabFree}</button>
             </div>
 
-            ${voicePlayerMarkup('vpExam', 'Голосовой разбор · Арена и экзамен')}
+            ${voicePlayerMarkup('vpExam', ta.audioExam)}
 
             ${state.arenaMode === 'exam' ? `
             <div class="setup-grid">
@@ -3037,26 +3071,22 @@ function renderExamIntro() {
                         <div class="icon-box icon-amber">
                             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
                         </div>
-                        <h3>Условия экзамена</h3>
+                        <h3>${ta.examCondTitle}</h3>
                     </div>
-                    <ul class="clean-list">
-                        <li>Виртуальный баланс: <strong>$100.00</strong>, фиксированная ставка <strong>$2.00</strong> (2%).</li>
-                        <li><strong>15 реальных ситуаций</strong> по всем 8 рыночным сценариям без подсказок.</li>
-                        <li>Таймфрейм (<span class="code-chip">S5–M1</span>) и темп (<span class="code-chip">1x / 3x</span>) переключаются прямо в терминале.</li>
-                    </ul>
+                    <ul class="clean-list">${ta.examCondList.map(li => `<li>${li}</li>`).join('')}</ul>
                 </div>
                 <div class="info-box">
                     <div class="info-head">
                         <div class="icon-box icon-green">
                             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>
                         </div>
-                        <h3>Твоя карта навыков</h3>
+                        <h3>${ta.skillMapTitle}</h3>
                     </div>
                     ${renderSkillMapMarkup()}
                 </div>
             </div>
             <button type="button" class="act-btn btn-primary" id="btnStartExam">
-                Начать экзамен ($100 банк · 15 сделок) →
+                ${ta.btnStartExam}
             </button>
             ` : `
             <div class="info-box">
@@ -3064,23 +3094,23 @@ function renderExamIntro() {
                     <div class="icon-box icon-cyan">
                         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
                     </div>
-                    <h3>Бесконечный тренажёр без таймера</h3>
+                    <h3>${ta.freeTitle}</h3>
                 </div>
-                <p class="info-desc">Случайный поток из всех ${TRAINER_SCENARIOS.length} реальных графиков с живым счётчиком точности, серии и спасённых денег. Внутри можно включить режим «Чистый график» (3 кнопки: КУПИТЬ / ПРОДАТЬ / ПРОПУСТИТЬ) для самостоятельного чтения структуры без подсказки бота.</p>
+                <p class="info-desc">${fmt(ta.freeDesc, { n: TRAINER_SCENARIOS.length })}</p>
                 ${renderSkillMapMarkup()}
             </div>
             <button type="button" class="act-btn btn-primary" id="btnStartFree">
-                Запустить свободную тренировку (${TRAINER_SCENARIOS.length} графиков) →
+                ${fmt(ta.btnStartFree, { n: TRAINER_SCENARIOS.length })}
             </button>
             `}
 
             ${state.mistakeIds.length > 0 ? `
             <button type="button" class="act-btn btn-mistakes" id="btnArenaMistakes">
-                Закрепить мои ошибки (${state.mistakeIds.length}) →
+                ${fmt(ta.btnMistakes, { n: state.mistakeIds.length })}
             </button>` : ''}
         </section>
     `;
-    bindVoicePlayer('vpExam', '/audio/trainer/exam.mp3');
+    bindVoicePlayer('vpExam', getTrainerAudioUrl('exam', state.lang));
     document.getElementById('tabArenaExam').onclick = () => { sfxClick(); state.arenaMode = 'exam'; renderExamIntro(); };
     document.getElementById('tabArenaFree').onclick = () => { sfxClick(); state.arenaMode = 'free'; renderExamIntro(); };
     const bExam = document.getElementById('btnStartExam');
@@ -3164,12 +3194,15 @@ function startFreeRound() {
 
 function renderPracticeView() {
     cleanupEngines();
-    const sc = state.cases[state.caseIdx];
-    if (!sc) {
+    const rawSc = state.cases[state.caseIdx];
+    if (!rawSc) {
         state.view = 'summary';
         renderSummaryView();
         return;
     }
+    const sc = localizeScenario(rawSc, state.lang);
+    const tp = T().practice;
+    const tRf = T().regimeFilter;
 
     state.answered = false;
     state.hintUsed = false;
@@ -3192,86 +3225,76 @@ function renderPracticeView() {
     const freeWr = state.freeTotal > 0 ? Math.round((state.freeCorrect / state.freeTotal) * 100) : 0;
 
     const rsiExplain = curRsi >= 70
-        ? `<strong>RSI ${curRsi} (перегрев &gt;70):</strong> цена росла быстро. Внимание: при ADX &gt; 25 высокий RSI означает сильный тренд — продавать без тени торможения опасно!`
-        : (curRsi <= 30
-            ? `<strong>RSI ${curRsi} (перепроданность &lt;30):</strong> цена падала быстро. При ADX &gt; 25 низкий RSI означает сильный тренд вниз — не лови падающий нож без тени.`
-            : `<strong>RSI ${curRsi} (нейтральная зона 30–70):</strong> рынок без сильного перегрева, ход цены свободный.`);
+        ? fmt(tp.rsiHigh, { v: curRsi })
+        : (curRsi <= 30 ? fmt(tp.rsiLow, { v: curRsi }) : fmt(tp.rsiMid, { v: curRsi }));
     const adxExplain = curAdx >= 25
-        ? `<strong>ADX ${curAdx} (сильный тренд &gt;25):</strong> на рынке активный импульс — работать против него без явной тени торможения рискованно.`
-        : (curAdx < 20
-            ? `<strong>ADX ${curAdx} (боковик/пила &lt;20):</strong> тренда нет, цена часто пилит в узком коридоре — будь осторожен.`
-            : `<strong>ADX ${curAdx} (умеренный 20–25):</strong> спокойное рабочее движение без крайностей.`);
+        ? fmt(tp.adxHigh, { v: curAdx })
+        : (curAdx < 20 ? fmt(tp.adxLow, { v: curAdx }) : fmt(tp.adxMid, { v: curAdx }));
     const beWr = (100 / (100 + sc.payout) * 100).toFixed(1);
     const botActionBtn = sc.botDir === 'BUY'
-        ? `<button type="button" class="act-btn btn-buy" id="btnEnterBot">▲ ВОЙТИ ВВЕРХ (по боту)</button>`
-        : `<button type="button" class="act-btn btn-put" id="btnEnterBot">▼ ВОЙТИ ВНИЗ (по боту)</button>`;
+        ? `<button type="button" class="act-btn btn-buy" id="btnEnterBot">${tp.btnEnterBuy}</button>`
+        : `<button type="button" class="act-btn btn-put" id="btnEnterBot">${tp.btnEnterPut}</button>`;
 
     const root = document.getElementById('appRoot');
     root.innerHTML = `
         ${isExam ? `
         <div class="exam-hud">
-            <div class="hud-box"><div class="lbl">Баланс</div><div class="val" id="hudBal">$${state.balance.toFixed(2)}</div></div>
-            <div class="hud-box"><div class="lbl">Сделка</div><div class="val">${state.caseIdx + 1} / ${state.cases.length}</div></div>
-            <div class="hud-box"><div class="lbl">Спасено</div><div class="val" id="hudSaved" style="color:var(--green)">+$${state.savedBySkip.toFixed(2)}</div></div>
-            <div class="hud-box"><div class="lbl">Таймер</div><div class="val" id="hudTimer" style="color:var(--amber)">12с</div></div>
+            <div class="hud-box"><div class="lbl">${tp.balance}</div><div class="val" id="hudBal">$${state.balance.toFixed(2)}</div></div>
+            <div class="hud-box"><div class="lbl">${tp.trade}</div><div class="val">${state.caseIdx + 1} / ${state.cases.length}</div></div>
+            <div class="hud-box"><div class="lbl">${tp.saved}</div><div class="val" id="hudSaved" style="color:var(--green)">+$${state.savedBySkip.toFixed(2)}</div></div>
+            <div class="hud-box"><div class="lbl">${tp.timer}</div><div class="val" id="hudTimer" style="color:var(--amber)">12${tp.secUnit}</div></div>
         </div>` : ''}
 
         ${isFree ? `
         <div class="exam-hud">
-            <div class="hud-box"><div class="lbl">Точность</div><div class="val" id="hudFreeWr" style="color:${freeWr >= 70 ? 'var(--green)' : 'var(--text)'}">${freeWr}%</div></div>
-            <div class="hud-box"><div class="lbl">Сделок</div><div class="val" id="hudFreeTot">${state.freeTotal}</div></div>
-            <div class="hud-box"><div class="lbl">Серия</div><div class="val" id="hudFreeStreak" style="color:var(--cyan)">${state.freeStreak} <span style="font-size:12px;color:var(--muted)">(топ ${state.freeBestStreak})</span></div></div>
-            <div class="hud-box"><div class="lbl">Спасено</div><div class="val" id="hudFreeSaved" style="color:var(--green)">+$${state.freeSaved.toFixed(2)}</div></div>
+            <div class="hud-box"><div class="lbl">${tp.accuracy}</div><div class="val" id="hudFreeWr" style="color:${freeWr >= 70 ? 'var(--green)' : 'var(--text)'}">${freeWr}%</div></div>
+            <div class="hud-box"><div class="lbl">${tp.trades}</div><div class="val" id="hudFreeTot">${state.freeTotal}</div></div>
+            <div class="hud-box"><div class="lbl">${tp.streak}</div><div class="val" id="hudFreeStreak" style="color:var(--cyan)">${state.freeStreak} <span style="font-size:12px;color:var(--muted)">(${tp.best} ${state.freeBestStreak})</span></div></div>
+            <div class="hud-box"><div class="lbl">${tp.saved}</div><div class="val" id="hudFreeSaved" style="color:var(--green)">+$${state.freeSaved.toFixed(2)}</div></div>
         </div>` : ''}
 
         <section class="card">
             <div class="arena-header">
-                <span class="badge ${isDrill ? 'badge-amber' : 'badge-purple'}" id="caseBadge">${isDrill ? `Работа над ошибками · ${state.caseIdx + 1} / ${state.cases.length}` : (isFree ? `Свободный режим · Кейс #${state.freeTotal + 1}` : `Кейс ${state.caseIdx + 1} / ${state.cases.length} · Оцени график`)}</span>
+                <span class="badge ${isDrill ? 'badge-amber' : 'badge-purple'}" id="caseBadge">${isDrill ? fmt(tp.drillBadge, { i: state.caseIdx + 1, n: state.cases.length }) : (isFree ? fmt(tp.freeBadge, { n: state.freeTotal + 1 }) : fmt(tp.caseBadge, { i: state.caseIdx + 1, n: state.cases.length }))}</span>
                 <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
                     ${canHint ? `
-                    <button type="button" class="pill-btn" id="btnToggleHint" title="Подсветить ключевой паттерн прямо на графике">
+                    <button type="button" class="pill-btn" id="btnToggleHint" title="${tp.hintTitle}">
                         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-                        <span>Подсказка</span>
+                        <span>${tp.hint}</span>
                     </button>` : ''}
                     ${canBlind ? `
                     <button type="button" class="pill-btn ${isBlind ? 'active' : ''}" id="btnBlindMode">
-                        <span>${isBlind ? 'Чистый график: ВКЛ' : 'Чистый график'}</span>
+                        <span>${isBlind ? tp.blindOn : tp.blindOff}</span>
                     </button>` : ''}
-                    ${isFree ? `<button type="button" class="pill-btn" id="btnResetFree">Сбросить счёт</button>` : `<button type="button" class="pill-btn" id="btnBackLesson">← К правилу</button>`}
+                    ${isFree ? `<button type="button" class="pill-btn" id="btnResetFree">${tp.resetFree}</button>` : `<button type="button" class="pill-btn" id="btnBackLesson">${tp.backLesson}</button>`}
                 </div>
             </div>
 
             ${isFree ? `
-            <div class="regime-filter-bar" id="freeRegimeBar" aria-label="Фильтр состояния рынка">
-                ${[
-                    { k: 'all', lbl: 'Все рынки' },
-                    { k: 'vol-calm', lbl: 'Спокойный' },
-                    { k: 'vol-trend', lbl: 'Тренд' },
-                    { k: 'vol-high', lbl: 'Волатильный' },
-                    { k: 'vol-low', lbl: 'Сжатие' },
-                ].map(item => {
-                    const cnt = item.k === 'all'
+            <div class="regime-filter-bar" id="freeRegimeBar">
+                ${['all', 'vol-calm', 'vol-trend', 'vol-high', 'vol-low'].map(k => {
+                    const cnt = k === 'all'
                         ? TRAINER_SCENARIOS.length
-                        : TRAINER_SCENARIOS.filter(x => computeMarketRegime(x).cls === item.k).length;
-                    return `<button type="button" class="rf-chip ${state.freeRegimeFilter === item.k ? 'active' : ''}" data-rf="${item.k}">${item.lbl} <span>${cnt}</span></button>`;
+                        : TRAINER_SCENARIOS.filter(x => computeMarketRegime(x).cls === k).length;
+                    return `<button type="button" class="rf-chip ${state.freeRegimeFilter === k ? 'active' : ''}" data-rf="${k}">${tRf[k]} <span>${cnt}</span></button>`;
                 }).join('')}
             </div>` : ''}
 
             <div class="signal-strip">
                 <div class="sig-cell">
-                    <div class="lbl">Актив</div>
+                    <div class="lbl">${tp.asset}</div>
                     <div class="val">${sc.pair}</div>
                 </div>
                 <div class="sig-cell">
-                    <div class="lbl">Таймфрейм</div>
+                    <div class="lbl">${tp.tf}</div>
                     <div class="val" id="sigTfVal">${state.selectedTf.toUpperCase()}</div>
                 </div>
                 <div class="sig-cell ${isBlind ? '' : (sc.botDir === 'BUY' ? 'buy' : 'put')}" id="sigBotCell">
-                    <div class="lbl">Сигнал бота</div>
-                    <div class="val" id="sigBotVal">${isBlind ? 'Скрыт · Price Action' : `${sc.botDir === 'BUY' ? '▲ ВВЕРХ' : '▼ ВНИЗ'} ${sc.botProb}%`}</div>
+                    <div class="lbl">${tp.botSignal}</div>
+                    <div class="val" id="sigBotVal">${isBlind ? tp.blindHidden : `${sc.botDir === 'BUY' ? tp.up : tp.down} ${sc.botProb}%`}</div>
                 </div>
                 <button type="button" class="sig-cell sig-info-btn" id="btnPayoutHelp" aria-expanded="false">
-                    <div class="sig-lbl-row"><span class="lbl">Выплата</span><span class="sig-help-dot">?</span></div>
+                    <div class="sig-lbl-row"><span class="lbl">${tp.payout}</span><span class="sig-help-dot">?</span></div>
                     <div class="val">${sc.payout}%</div>
                 </button>
                 <button type="button" class="sig-cell sig-info-btn" id="btnIndHelp" aria-expanded="false">
@@ -3282,8 +3305,8 @@ function renderPracticeView() {
 
             <div class="ind-popover" id="indPopover" role="region" aria-live="polite">
                 <div class="ind-popover-head">
-                    <strong id="indPopoverTitle">Расшифровка индикаторов</strong>
-                    <button type="button" class="ind-popover-close" id="btnClosePopover" aria-label="Закрыть подсказку">✕</button>
+                    <strong id="indPopoverTitle"></strong>
+                    <button type="button" class="ind-popover-close" id="btnClosePopover">✕</button>
                 </div>
                 <div id="indPopoverBody"></div>
             </div>
@@ -3291,42 +3314,42 @@ function renderPracticeView() {
             <div class="chart-frame">
                 <div class="chart-toolbar">
                     <div class="legend-items">
-                        <span class="vol-pill ${regime.cls}" title="Фактическая волатильность последних 5 свечей относительно предыдущего диапазона">Рынок: ${regime.label} (${regime.ratio.toFixed(1)}x)</span>
+                        <span class="vol-pill ${regime.cls}" title="${tp.volTitle}">${tp.marketPrefix} ${regime.label} (${regime.ratio.toFixed(1)}x)</span>
                         <span><i class="lg-dot" style="background:#a3e635"></i>Bollinger 20/2.5</span>
                         <span><i class="lg-dot" style="background:#22d3ee"></i>EMA 9</span>
-                        <span><i class="lg-dot" style="background:#8b5cf6"></i>Вход бота</span>
-                        ${Math.abs(sc.userEntryPrice - sc.botEntryPrice) > 1e-7 ? '<span><i class="lg-dot" style="background:#fbbf24"></i>Цена +2с</span>' : ''}
+                        <span><i class="lg-dot" style="background:#8b5cf6"></i>${tp.botEntryLeg}</span>
+                        ${Math.abs(sc.userEntryPrice - sc.botEntryPrice) > 1e-7 ? `<span><i class="lg-dot" style="background:#fbbf24"></i>${tp.price2sLeg}</span>` : ''}
                     </div>
                     <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
                         ${tfSelectorMarkup('practiceTfBar')}
-                        <span class="status-pill" id="chartStatus" style="color:#a78bfa">● Ожидание решения</span>
+                        <span class="status-pill" id="chartStatus" style="color:#a78bfa">${tp.waiting}</span>
                     </div>
                 </div>
                 <div class="tf-mtf-notice ${state.selectedTf !== nativeTf ? 'show' : ''}" id="tfMtfNotice">
-                    <span id="tfMtfText">Обзор старшего/младшего TF (<strong>${state.selectedTf.toUpperCase()}</strong>) — сама сделка откроется на таймфрейме сигнала (<strong>${nativeTf.toUpperCase()}</strong>).</span>
-                    <button type="button" class="tf-mtf-back" id="btnBackNativeTf">Вернуться на ${nativeTf.toUpperCase()}</button>
+                    <span id="tfMtfText">${fmt(tp.mtfNotice, { tf: state.selectedTf.toUpperCase(), native: nativeTf.toUpperCase() })}</span>
+                    <button type="button" class="tf-mtf-back" id="btnBackNativeTf">${fmt(tp.backNativeTf, { native: nativeTf.toUpperCase() })}</button>
                 </div>
                 <canvas id="trainerCanvas"></canvas>
             </div>
 
-            <div class="prompt-banner">${isBlind ? 'Режим чистого графика: оцени структуру (HH/HL), старший TF M1, уровни и индикаторы сам — КУПИТЬ, ПРОДАТЬ или ПРОПУСТИТЬ?' : sc.prompt}</div>
+            <div class="prompt-banner">${isBlind ? tp.blindPrompt : sc.prompt}</div>
 
             ${isBlind ? `
             <div class="action-row">
-                <button type="button" class="act-btn btn-buy" id="btnBuy">▲ КУПИТЬ</button>
-                <button type="button" class="act-btn btn-put" id="btnPut">▼ ПРОДАТЬ</button>
-                <button type="button" class="act-btn btn-skip" id="btnSkip">ПРОПУСТИТЬ</button>
+                <button type="button" class="act-btn btn-buy" id="btnBuy">${tp.btnBuy}</button>
+                <button type="button" class="act-btn btn-put" id="btnPut">${tp.btnPut}</button>
+                <button type="button" class="act-btn btn-skip" id="btnSkip">${tp.btnSkip}</button>
             </div>` : `
             <div class="action-row two-cols">
                 ${botActionBtn}
-                <button type="button" class="act-btn btn-skip" id="btnSkip">ПРОПУСТИТЬ (фильтр)</button>
+                <button type="button" class="act-btn btn-skip" id="btnSkip">${tp.btnSkipFilter}</button>
             </div>`}
 
             <div class="feedback-box" id="caseFeedback">
                 <div class="feedback-title" id="fbTitle"></div>
                 <div class="feedback-text" id="fbText"></div>
                 <button type="button" class="act-btn btn-primary" id="btnNextCase">
-                    ${isFree ? 'Следующий случайный график →' : (state.caseIdx + 1 < state.cases.length ? 'Следующий график →' : 'Посмотреть итог →')}
+                    ${isFree ? tp.nextFree : (state.caseIdx + 1 < state.cases.length ? tp.nextCase : tp.seeSummary)}
                 </button>
             </div>
         </section>
@@ -3345,7 +3368,7 @@ function renderPracticeView() {
         const isOther = tf !== nativeTf;
         notice.classList.toggle('show', isOther && !state.answered);
         if (txt && isOther) {
-            txt.innerHTML = `Обзор <strong>${tf.toUpperCase()}</strong> (MTF) — сама сделка откроется на таймфрейме сигнала (<strong>${nativeTf.toUpperCase()}</strong>).`;
+            txt.innerHTML = fmt(tp.mtfNotice, { tf: tf.toUpperCase(), native: nativeTf.toUpperCase() });
         }
     };
 
@@ -3381,7 +3404,6 @@ function renderPracticeView() {
         };
     }
 
-    // Clickable mobile-friendly popovers for RSI/ADX & Payout
     const popover = document.getElementById('indPopover');
     const popTitle = document.getElementById('indPopoverTitle');
     const popBody = document.getElementById('indPopoverBody');
@@ -3403,12 +3425,12 @@ function renderPracticeView() {
         activePopKind = kind;
         if (!popover || !popTitle || !popBody) return;
         if (kind === 'ind') {
-            popTitle.textContent = `Как читать RSI ${sc.rsi} и ADX ${sc.adx} на этом графике`;
+            popTitle.textContent = fmt(tp.popIndTitle, { rsi: curRsi, adx: curAdx });
             popBody.innerHTML = `<ul><li>${rsiExplain}</li><li>${adxExplain}</li></ul>`;
             if (btnIndHelp) { btnIndHelp.classList.add('open'); btnIndHelp.setAttribute('aria-expanded', 'true'); }
         } else {
-            popTitle.textContent = `Математика выплаты ${sc.payout}%`;
-            popBody.innerHTML = `<ul><li><strong>Точка безубыточности:</strong> <span class="code-chip">${beWr}%</span> — нужно выигрывать чаще этой цифры, чтобы расти на дистанции.</li><li><strong>Прибыль со ставки $${state.stake.toFixed(2)}:</strong> +$${(state.stake * sc.payout / 100).toFixed(2)} при плюсе и −$${state.stake.toFixed(2)} при минусе.</li></ul>`;
+            popTitle.textContent = fmt(tp.popPayTitle, { payout: sc.payout });
+            popBody.innerHTML = fmt(tp.popPayBody, { be: beWr, stake: state.stake.toFixed(2), win: (state.stake * sc.payout / 100).toFixed(2) });
             if (btnPayoutHelp) { btnPayoutHelp.classList.add('open'); btnPayoutHelp.setAttribute('aria-expanded', 'true'); }
         }
         popover.classList.add('open');
@@ -3487,7 +3509,7 @@ function renderPracticeView() {
             state.timeLeft--;
             const el = document.getElementById('hudTimer');
             if (el) {
-                el.textContent = `${Math.max(0, state.timeLeft)}с`;
+                el.textContent = `${Math.max(0, state.timeLeft)}${tp.secUnit}`;
                 el.style.color = state.timeLeft <= 3 ? 'var(--red)' : 'var(--amber)';
             }
             if (state.timeLeft <= 0) {
@@ -3503,6 +3525,7 @@ function handleDecision(choice, timedOut = false) {
     if (state.answered) return;
     state.answered = true;
     if (state.timerId) { clearInterval(state.timerId); state.timerId = null; }
+    const tp = T().practice;
 
     ['btnBuy', 'btnPut', 'btnEnterBot', 'btnSkip'].forEach(id => {
         const b = document.getElementById(id);
@@ -3510,8 +3533,7 @@ function handleDecision(choice, timedOut = false) {
     });
     if (choice === 'SKIP') sfxClick(); else sfxOrder();
 
-    const sc = state.cases[state.caseIdx];
-    // Lock expiry execution to the signal's native timeframe and explicitly notify if switched from MTF view
+    const sc = localizeScenario(state.cases[state.caseIdx], state.lang);
     const nativeTf = sc.tf || 's15';
     const switchedFromOtherTf = state.selectedTf !== nativeTf;
     if (switchedFromOtherTf) {
@@ -3527,10 +3549,10 @@ function handleDecision(choice, timedOut = false) {
 
     const statusEl = document.getElementById('chartStatus');
     if (statusEl) {
-        const tfPrefix = switchedFromOtherTf ? `Переключено на ${nativeTf.toUpperCase()} (TF сигнала) · ` : '';
+        const tfPrefix = switchedFromOtherTf ? fmt(tp.switchedTf, { tf: nativeTf.toUpperCase() }) : '';
         statusEl.textContent = choice === 'SKIP'
-            ? `● ${tfPrefix}Пропуск · смотрим закрытие (${TF_SECONDS[nativeTf]}с)`
-            : `● ${tfPrefix}Сделка открыта · экспирация ${nativeTf.toUpperCase()} (${TF_SECONDS[nativeTf]}с)`;
+            ? fmt(tp.statusSkipPlay, { prefix: tfPrefix, sec: TF_SECONDS[nativeTf] })
+            : fmt(tp.statusTradePlay, { prefix: tfPrefix, tf: nativeTf.toUpperCase(), sec: TF_SECONDS[nativeTf] });
         statusEl.style.color = '#fbbf24';
     }
 
@@ -3544,6 +3566,7 @@ function handleDecision(choice, timedOut = false) {
 }
 
 function finalizeCase(sc, choice, timedOut) {
+    const tp = T().practice;
     const exitPx = state.chartEngine ? state.chartEngine.getExpiryClosePrice() : sc.candles[sc.preCount][3];
     const userEntry = sc.userEntryPrice;
     const isDecisionRight = choice === sc.expected;
@@ -3586,7 +3609,7 @@ function finalizeCase(sc, choice, timedOut) {
         const eSav = document.getElementById('hudFreeSaved');
         if (eWr) { eWr.textContent = `${wr}%`; eWr.style.color = wr >= 70 ? 'var(--green)' : 'var(--amber)'; }
         if (eTot) eTot.textContent = String(state.freeTotal);
-        if (eStr) eStr.innerHTML = `${state.freeStreak} <span style="font-size:12px;color:var(--muted)">(топ ${state.freeBestStreak})</span>`;
+        if (eStr) eStr.innerHTML = `${state.freeStreak} <span style="font-size:12px;color:var(--muted)">(${tp.best} ${state.freeBestStreak})</span>`;
         if (eSav) eSav.textContent = `+$${state.freeSaved.toFixed(2)}`;
     }
 
@@ -3598,19 +3621,19 @@ function finalizeCase(sc, choice, timedOut) {
     const statusEl = document.getElementById('chartStatus');
     if (statusEl) {
         if (choice === 'SKIP') {
-            statusEl.textContent = isDecisionRight ? '● Пропуск спас ставку' : '● Цена ушла по сигналу';
+            statusEl.textContent = isDecisionRight ? tp.statusSkipSaved : tp.statusSkipMissed;
             statusEl.style.color = isDecisionRight ? '#4ade80' : '#fcd34d';
         } else {
-            statusEl.textContent = tradeWon ? `● ПЛЮС (+$${pnlDelta.toFixed(2)})` : `● МИНУС (-$${state.stake.toFixed(2)})`;
+            statusEl.textContent = tradeWon ? fmt(tp.statusWin, { amt: pnlDelta.toFixed(2) }) : fmt(tp.statusLoss, { amt: state.stake.toFixed(2) });
             statusEl.style.color = tradeWon ? '#4ade80' : '#ff6b5b';
         }
     }
 
     const badgeEl = document.getElementById('caseBadge');
-    if (badgeEl) badgeEl.textContent = `Паттерн: ${sc.title}`;
+    if (badgeEl) badgeEl.textContent = `${tp.patternPrefix} ${sc.title}`;
     const sigBotVal = document.getElementById('sigBotVal');
     const sigBotCell = document.getElementById('sigBotCell');
-    if (sigBotVal) sigBotVal.textContent = `${sc.botDir === 'BUY' ? '▲ ВВЕРХ' : '▼ ВНИЗ'} ${sc.botProb}%`;
+    if (sigBotVal) sigBotVal.textContent = `${sc.botDir === 'BUY' ? tp.up : tp.down} ${sc.botProb}%`;
     if (sigBotCell) sigBotCell.className = `sig-cell ${sc.botDir === 'BUY' ? 'buy' : 'put'}`;
 
     const fb = document.getElementById('caseFeedback');
@@ -3619,12 +3642,13 @@ function finalizeCase(sc, choice, timedOut) {
     const titleEl = document.getElementById('fbTitle');
     const textEl = document.getElementById('fbText');
 
-    const prefix = timedOut ? 'Время вышло (автопропуск). ' : '';
+    const prefix = timedOut ? tp.timeoutPrefix : '';
     if (isDecisionRight) {
-        titleEl.textContent = choice === 'SKIP' ? 'Отличный пропуск' : 'Точный вход';
+        titleEl.textContent = choice === 'SKIP' ? tp.fbOkSkip : tp.fbOkTrade;
         textEl.textContent = prefix + sc.explainOk;
     } else {
-        titleEl.textContent = `Ошибка · верное решение: ${sc.expected === 'SKIP' ? 'ПРОПУСТИТЬ' : (sc.expected === 'BUY' ? 'КУПИТЬ' : 'ПРОДАТЬ')}`;
+        const rightAns = sc.expected === 'SKIP' ? tp.ansSkip : (sc.expected === 'BUY' ? tp.ansBuy : tp.ansPut);
+        titleEl.textContent = fmt(tp.fbErr, { ans: rightAns });
         textEl.textContent = prefix + sc.explainBad;
     }
 }
@@ -3632,33 +3656,25 @@ function finalizeCase(sc, choice, timedOut) {
 // ==================== SUMMARY VIEW ====================
 function renderSummaryView() {
     cleanupEngines();
+    const ts = T().summary;
+    const tp = T().practice;
     const pct = Math.round((state.correctCount / Math.max(1, state.totalCount)) * 100);
     if (pct >= 60) {
         state.progress[state.module] = true;
         saveProgress();
     }
+    if (state.module === 'exam' && pct >= 70 && !state.examPassedTracked) {
+        state.examPassedTracked = true;
+        trackTrainerEvent('trainer_exam_passed', `${state.lang}:${pct}%`);
+    }
 
-    const tagNames = {
-        trend_up: 'Чтение восходящего тренда (HH/HL)',
-        trend_down: 'Чтение нисходящего тренда (LH/LL)',
-        mtf_conflict: 'Игнор старшего таймфрейма (M1)',
-        range_box: 'Торговля в боковике без тренда (ADX < 20)',
-        rsi_trap: 'Продажа по перегретому RSI против сильного тренда',
-        wall: 'Вход в потолок или пол',
-        fakeout: 'Ложный пробой (Fakeout)',
-        train: 'Вход против паровоза без теней',
-        ema_pullback: 'Пропуск здорового отката к EMA',
-        chop: 'Торговля в флэт-пиле (доджи)',
-        spike: 'Вход сразу после аномального спайка',
-        chase: 'Поздний вход после рывка +2с',
-        good: 'Пропуск чистых рабочих сигналов',
-    };
+    const tagNames = ts.tagNames;
     const topMistake = Object.entries(state.mistakesByTag).sort((a, b) => b[1] - a[1])[0];
     const nextModMap = { structure: 'walls', walls: 'train', train: 'noise', noise: 'timing', timing: 'exam', exam: 'exam' };
     const nextMod = nextModMap[state.module] || 'exam';
 
     const pnl = state.balance - 100.0;
-    const rank = pct >= 90 ? 'Снайпер ValutaBot' : (pct >= 75 ? 'Уверенный результат' : 'Стоит закрепить ещё раунд');
+    const rank = pct >= 90 ? ts.rankHigh : (pct >= 75 ? ts.rankMid : ts.rankLow);
 
     const root = document.getElementById('appRoot');
     root.innerHTML = `
@@ -3666,27 +3682,27 @@ function renderSummaryView() {
             <div class="card-head">
                 <div>
                     <h2>${rank}</h2>
-                    <p class="card-sub">Итоги раунда по реальным рыночным сценариям</p>
+                    <p class="card-sub">${ts.sub}</p>
                 </div>
                 <span class="badge ${pct >= 75 ? 'badge-green' : 'badge-amber'}">${state.correctCount} / ${state.totalCount} (${pct}%)</span>
             </div>
 
             <div class="summary-grid ${state.module === 'exam' ? '' : 'cols-2'}">
                 <div class="hud-box">
-                    <div class="lbl">Точность</div>
+                    <div class="lbl">${tp.accuracy}</div>
                     <div class="val" style="color:${pct >= 75 ? 'var(--green)' : 'var(--amber)'}">${pct}%</div>
                 </div>
                 <div class="hud-box">
-                    <div class="lbl">Спасено</div>
+                    <div class="lbl">${tp.saved}</div>
                     <div class="val" style="color:var(--green)">+$${state.savedBySkip.toFixed(2)}</div>
                 </div>
                 ${state.module === 'exam' ? `
                 <div class="hud-box">
-                    <div class="lbl">Итоговый баланс</div>
+                    <div class="lbl">${ts.finalBal}</div>
                     <div class="val">$${state.balance.toFixed(2)}</div>
                 </div>
                 <div class="hud-box">
-                    <div class="lbl">Чистый PnL</div>
+                    <div class="lbl">${ts.netPnl}</div>
                     <div class="val" style="color:${pnl >= 0 ? 'var(--green)' : 'var(--red)'}">${pnl >= 0 ? '+' : '-'}$${Math.abs(pnl).toFixed(2)}</div>
                 </div>` : ''}
             </div>
@@ -3694,10 +3710,10 @@ function renderSummaryView() {
             ${state.module === 'exam' && pct >= 70 ? `
             <div class="cta-bridge">
                 <div>
-                    <h3>Ты готов к реальным сигналам TradeAI</h3>
-                    <p>Точность <strong>${pct}%</strong> и <strong>+$${state.savedBySkip.toFixed(2)}</strong> спасённых пропусками — отличная дисциплина. Переходи в TradeAI, чтобы применять навыки на реальных сигналах бота.</p>
+                    <h3>${ts.ctaTitle}</h3>
+                    <p>${fmt(ts.ctaDesc, { pct, saved: state.savedBySkip.toFixed(2) })}</p>
                 </div>
-                <button type="button" class="act-btn btn-buy" style="padding:12px 18px" id="btnBridgeOpenBot">Открыть TradeAI →</button>
+                <button type="button" class="act-btn btn-buy" style="padding:12px 18px" id="btnBridgeOpenBot">${ts.ctaBtn}</button>
             </div>` : ''}
 
             <div class="info-box" style="margin-bottom:14px">
@@ -3705,25 +3721,25 @@ function renderSummaryView() {
                     <div class="icon-box icon-purple">
                         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
                     </div>
-                    <h3>Диагностика</h3>
+                    <h3>${ts.diagTitle}</h3>
                 </div>
                 <p style="font-size:13.5px;color:var(--text-2);margin-bottom:10px">
                     ${topMistake
-                        ? `Чаще всего ошибка встречалась здесь: <strong style="color:var(--text)">${tagNames[topMistake[0]] || topMistake[0]}</strong> (${topMistake[1]} раз). Пройди этот блок ещё раз, чтобы закрепить навык.`
-                        : 'Ноль ошибок. Ты забрал все сильные входы и спокойно пропустил каждую ловушку.'}
+                        ? fmt(ts.diagTop, { name: tagNames[topMistake[0]] || topMistake[0], cnt: topMistake[1] })
+                        : ts.diagZero}
                 </p>
                 ${renderSkillMapMarkup()}
             </div>
 
             ${state.roundMistakeIds.length > 0 ? `
             <button type="button" class="act-btn btn-mistakes" style="margin-bottom:10px" id="btnSummaryMistakes">
-                Разобрать только мои ошибки (${state.roundMistakeIds.length}) →
+                ${fmt(ts.drillBtn, { n: state.roundMistakeIds.length })}
             </button>` : ''}
 
             <div class="summary-actions">
-                <button type="button" class="act-btn btn-skip" id="btnRetry">Пройти ещё раз</button>
+                <button type="button" class="act-btn btn-skip" id="btnRetry">${ts.retry}</button>
                 <button type="button" class="act-btn btn-primary" style="margin-top:0" id="btnNextMod">
-                    ${state.module === 'exam' ? 'Свободная тренировка →' : 'Следующий модуль →'}
+                    ${state.module === 'exam' ? ts.toFree : ts.nextMod}
                 </button>
             </div>
         </section>
@@ -3768,8 +3784,79 @@ btnSfx.onclick = () => {
     state.sfxOn = !state.sfxOn;
     btnSfx.classList.toggle('active', state.sfxOn);
     const sp = btnSfx.querySelector('span');
-    if (sp) sp.textContent = state.sfxOn ? 'Звук' : 'Без звука';
+    if (sp) sp.textContent = state.sfxOn ? T().btnSfxOn : T().btnSfxOff;
 };
+
+// ==================== STATIC DOM I18N & LANGUAGE SWITCHER ====================
+const DEFAULT_RU_CHEAT_HTML = (() => {
+    const el = document.getElementById('cheatDrawerBody');
+    return el ? el.innerHTML : '';
+})();
+
+function applyStaticI18n() {
+    const t = T();
+    document.documentElement.lang = state.lang;
+    document.title = t.pageTitle;
+    const brandSub = document.getElementById('brandSub');
+    if (brandSub) brandSub.textContent = t.brandSub;
+
+    const btnCheat = document.getElementById('btnCheatSheet');
+    if (btnCheat) {
+        btnCheat.title = t.btnCheatSheetTitle;
+        const sp = btnCheat.querySelector('span');
+        if (sp) sp.textContent = t.btnCheatSheet;
+    }
+    if (btnSfx) {
+        btnSfx.title = t.btnSfxTitle;
+        const sp = btnSfx.querySelector('span');
+        if (sp) sp.textContent = state.sfxOn ? t.btnSfxOn : t.btnSfxOff;
+    }
+    const btnBot = document.getElementById('btnOpenBot');
+    if (btnBot) btnBot.title = t.btnOpenBotTitle;
+
+    const nav = document.getElementById('moduleNav');
+    if (nav) {
+        nav.setAttribute('aria-label', t.navLabel);
+        nav.querySelectorAll('.mod-tab').forEach(tab => {
+            const m = tab.dataset.mod;
+            const pair = t.mods && t.mods[m];
+            if (!pair) return;
+            const numSp = tab.querySelector('.mod-num span:first-child');
+            const titleEl = tab.querySelector('.mod-title');
+            if (numSp) numSp.textContent = pair[0];
+            if (titleEl) titleEl.textContent = pair[1];
+        });
+    }
+
+    const ct = document.getElementById('cheatTitle');
+    if (ct) ct.textContent = t.drawerTitle;
+    const cs = document.getElementById('cheatSub');
+    if (cs) cs.textContent = t.drawerSub;
+    const ccl = document.getElementById('copyCheatLabel');
+    if (ccl) ccl.textContent = t.copyCheat;
+    const cdb = document.getElementById('cheatDrawerBody');
+    if (cdb) {
+        cdb.innerHTML = CHEAT_SHEET_HTML_I18N[state.lang] || DEFAULT_RU_CHEAT_HTML;
+    }
+
+    document.querySelectorAll('#langSwitch .lang-btn').forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.lang === state.lang);
+    });
+}
+
+const langSwitchEl = document.getElementById('langSwitch');
+if (langSwitchEl) {
+    langSwitchEl.addEventListener('click', (e) => {
+        const btn = e.target.closest('.lang-btn');
+        if (!btn) return;
+        const nextLang = btn.dataset.lang;
+        if (!nextLang || nextLang === state.lang) return;
+        sfxClick();
+        state.lang = saveTrainerLang(nextLang);
+        applyStaticI18n();
+        renderApp();
+    });
+}
 
 // ==================== CHEAT SHEET DRAWER & 1-CLICK COPY ====================
 const CHEAT_SHEET_TEXT = `📋 ШПАРГАЛКА ТРЕЙДЕРА — VALUTABOT + POCKET OPTION (ВСЕ 8 СЦЕНАРИЕВ)
@@ -3837,17 +3924,18 @@ document.addEventListener('keydown', (e) => {
 if (btnCopyCheat) {
     btnCopyCheat.onclick = async () => {
         sfxWin();
+        const cheatText = CHEAT_SHEET_TEXT_I18N[state.lang] || CHEAT_SHEET_TEXT;
         let copied = false;
         try {
             if (navigator.clipboard && navigator.clipboard.writeText) {
-                await navigator.clipboard.writeText(CHEAT_SHEET_TEXT);
+                await navigator.clipboard.writeText(cheatText);
                 copied = true;
             }
         } catch (_) {}
         if (!copied) {
             try {
                 const ta = document.createElement('textarea');
-                ta.value = CHEAT_SHEET_TEXT;
+                ta.value = cheatText;
                 ta.style.position = 'fixed';
                 ta.style.opacity = '0';
                 document.body.appendChild(ta);
@@ -3858,8 +3946,8 @@ if (btnCopyCheat) {
             } catch (_) {}
         }
         if (copyCheatLabel) {
-            copyCheatLabel.textContent = copied ? 'Скопировано в буфер ✓' : 'Выдели и скопируй вручную';
-            setTimeout(() => { copyCheatLabel.textContent = 'Скопировать шпаргалку'; }, 2400);
+            copyCheatLabel.textContent = copied ? T().copyCheatOk : T().copyCheatManual;
+            setTimeout(() => { copyCheatLabel.textContent = T().copyCheat; }, 2400);
         }
     };
 }
@@ -3874,7 +3962,9 @@ try {
 } catch (_) {}
 
 function navigateToBot() {
-    const search = window.location.search || '';
+    const params = new URLSearchParams(window.location.search || '');
+    params.set('lang', state.lang);
+    const search = `?${params.toString()}`;
     let hash = window.location.hash || '';
     try {
         const tgApp = window.Telegram && window.Telegram.WebApp;
@@ -3892,11 +3982,13 @@ if (btnOpenBot) {
         const search = window.location.search || '';
         const hash = window.location.hash || '';
         const hasTgInit = Boolean(window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initData);
-        if (search || hash || hasTgInit) {
+        if (search || hash || hasTgInit || state.lang !== 'ru') {
             e.preventDefault();
             navigateToBot();
         }
     });
 }
 
+applyStaticI18n();
 renderApp();
+trackTrainerEvent('trainer_open', state.lang);

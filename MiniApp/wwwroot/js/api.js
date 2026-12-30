@@ -639,14 +639,6 @@ export async function executeAnalysis() {
         // Guard against race condition: user switched asset while request was in-flight
         if (isStale()) return;
 
-        const elapsed = Date.now() - startTime;
-        const remainingDelay = (currentTf && currentTf.toLowerCase().startsWith('s')) ? 0 : Math.max(0, 450 - elapsed);
-        if (remainingDelay > 0) {
-            await new Promise(resolve => setTimeout(resolve, remainingDelay));
-        }
-
-        if (isStale()) return;
-
         cleanupUi();
 
         // 1. Explicit Circuit Breaker Check First
