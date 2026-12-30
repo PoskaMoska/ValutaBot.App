@@ -904,10 +904,6 @@ body {
 }
 .layer-desc strong { color: var(--text); }
 
-.action-row.two-cols {
-    grid-template-columns: 1.2fr 1fr;
-}
-
 .prompt-banner {
     background: rgba(124, 92, 255, 0.09);
     border: 1px solid rgba(124, 92, 255, 0.28);
@@ -923,31 +919,69 @@ body {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 10px;
+    max-width: 660px;
+    margin: 0 auto;
+}
+.action-row.two-cols {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    max-width: 540px;
+    margin: 0 auto;
 }
 
 .act-btn {
-    border: none;
-    border-radius: 13px;
-    padding: 15px 14px;
+    border: 1px solid transparent;
+    border-radius: 12px;
+    min-height: 46px;
+    padding: 11px 18px;
     font-family: var(--font-sans);
-    font-size: 14.5px;
-    font-weight: 800;
-    letter-spacing: 0.01em;
+    font-size: 13.5px;
+    font-weight: 700;
+    letter-spacing: 0.015em;
     cursor: pointer;
     display: flex;
     align-items: center;
     justify-content: center;
     gap: 8px;
-    transition: transform 0.12s ease, filter 0.15s ease, box-shadow 0.15s ease;
+    transition: transform 0.15s ease, background 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease, filter 0.18s ease;
     color: #fff;
 }
-.act-btn:hover:not(:disabled) { transform: translateY(-1px); filter: brightness(1.07); }
+.act-btn:hover:not(:disabled) { transform: translateY(-1px); filter: brightness(1.08); }
 .act-btn:active:not(:disabled) { transform: translateY(1px) scale(0.985); }
-.act-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+.act-btn:disabled { opacity: 0.38; cursor: not-allowed; }
 
-.btn-buy { background: linear-gradient(135deg, #22c55e, #15803d); box-shadow: 0 8px 22px rgba(34, 197, 94, 0.26); }
-.btn-put { background: linear-gradient(135deg, #ff4b3a, #b91c1c); box-shadow: 0 8px 22px rgba(255, 75, 58, 0.26); }
-.btn-skip { background: linear-gradient(135deg, #f59e0b, #b45309); box-shadow: 0 8px 22px rgba(245, 158, 11, 0.22); color: #090d16; }
+.btn-buy {
+    background: linear-gradient(135deg, rgba(34, 197, 94, 0.22), rgba(21, 128, 61, 0.30));
+    border-color: rgba(74, 222, 128, 0.55);
+    color: #86efac;
+    box-shadow: 0 6px 20px rgba(34, 197, 94, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+.btn-buy:hover:not(:disabled) {
+    background: linear-gradient(135deg, rgba(34, 197, 94, 0.32), rgba(21, 128, 61, 0.42));
+    border-color: rgba(74, 222, 128, 0.8);
+    color: #dcfce7;
+}
+.btn-put {
+    background: linear-gradient(135deg, rgba(255, 75, 58, 0.22), rgba(185, 28, 28, 0.30));
+    border-color: rgba(255, 107, 91, 0.55);
+    color: #fca5a5;
+    box-shadow: 0 6px 20px rgba(255, 75, 58, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+.btn-put:hover:not(:disabled) {
+    background: linear-gradient(135deg, rgba(255, 75, 58, 0.32), rgba(185, 28, 28, 0.42));
+    border-color: rgba(255, 107, 91, 0.8);
+    color: #fee2e2;
+}
+.btn-skip {
+    background: linear-gradient(135deg, rgba(245, 158, 11, 0.16), rgba(180, 83, 9, 0.22));
+    border-color: rgba(251, 191, 36, 0.45);
+    color: #fde68a;
+    box-shadow: 0 6px 18px rgba(245, 158, 11, 0.10), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+.btn-skip:hover:not(:disabled) {
+    background: linear-gradient(135deg, rgba(245, 158, 11, 0.26), rgba(180, 83, 9, 0.34));
+    border-color: rgba(251, 191, 36, 0.72);
+    color: #fef3c7;
+}
 .btn-primary {
     background: linear-gradient(135deg, #7c5cff, #2563eb);
     box-shadow: 0 10px 26px rgba(124, 92, 255, 0.32);
@@ -1733,11 +1767,11 @@ body {
 
     .prompt-banner { padding: 10px 12px; font-size: 12.5px; margin: 10px 0; line-height: 1.45; }
 
-    .action-row { grid-template-columns: 1fr 1fr; gap: 8px; }
+    .action-row { grid-template-columns: 1fr 1fr; gap: 8px; max-width: 100%; }
     .action-row .btn-skip { grid-column: 1 / -1; }
-    .action-row.two-cols { grid-template-columns: 1fr 1fr; }
+    .action-row.two-cols { grid-template-columns: 1fr 1fr; max-width: 100%; }
     .action-row.two-cols .btn-skip { grid-column: auto; }
-    .act-btn { padding: 13px 10px; font-size: 13.5px; border-radius: 12px; }
+    .act-btn { min-height: 44px; padding: 11px 10px; font-size: 13px; border-radius: 11px; }
 
     .exam-hud, .summary-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; }
     .hud-box { padding: 9px 11px; border-radius: 12px; }
