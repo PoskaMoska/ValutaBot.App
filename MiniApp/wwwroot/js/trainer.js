@@ -296,7 +296,7 @@ function bindVoicePlayer(id, audioUrl) {
     const timeEl = wrap.querySelector('[data-role="time"]');
     const track = wrap.querySelector('[data-role="track"]');
     const fill = wrap.querySelector('[data-role="fill"]');
-    const audio = new Audio(`${audioUrl}?v=20261225_v14`);
+    const audio = new Audio(`${audioUrl}?v=20261230_v1`);
     audio.preload = 'metadata';
 
     let rafId = null;
@@ -408,37 +408,40 @@ function computeIndicators(candles) {
         rsi[i] = Math.max(0, Math.min(100, 100 - 100 / (1 + rs)));
     }
 
-    // Warmed-up Wilder ADX 14 (organic broker range 12..48, zero flatline at ceiling)
-    const adx = new Array(n).fill(22);
+    // True Wilder ADX 14 with properly scaled warm-up (prevents false 45+ spikes in flat ranges)
+    const adx = new Array(n).fill(20);
     const adxP = 14;
-    let wTr = 0, wPlus = 0, wMinus = 0;
-    for (let i = 1; i <= warmN; i++) {
-        const [, h, l] = candles[i];
-        const [, ph, pl, pc] = candles[i - 1];
-        wTr += Math.max(h - l, Math.abs(h - pc), Math.abs(l - pc));
-        const up = h - ph, dn = pl - l;
-        if (up > dn && up > 0) wPlus += up;
-        if (dn > up && dn > 0) wMinus += dn;
-    }
-    let smTr = Math.max(wTr, 1e-5);
-    let smPlus = wPlus;
-    let smMinus = wMinus;
-    const pDi0 = (100 * smPlus) / smTr;
-    const mDi0 = (100 * smMinus) / smTr;
-    let smAdx = (pDi0 + mDi0) > 1e-9 ? (100 * Math.abs(pDi0 - mDi0)) / (pDi0 + mDi0) : 22;
-    smAdx = Math.max(14, Math.min(38, smAdx));
-    adx[0] = smAdx;
+    const trArr = new Array(n).fill(0);
+    const pDmArr = new Array(n).fill(0);
+    const mDmArr = new Array(n).fill(0);
     for (let i = 1; i < n; i++) {
         const [, h, l] = candles[i];
         const [, ph, pl, pc] = candles[i - 1];
-        const tr = Math.max(h - l, Math.abs(h - pc), Math.abs(l - pc));
+        trArr[i] = Math.max(h - l, Math.abs(h - pc), Math.abs(l - pc));
         const upMove = h - ph;
         const dnMove = pl - l;
-        const pDm = (upMove > dnMove && upMove > 0) ? upMove : 0;
-        const mDm = (dnMove > upMove && dnMove > 0) ? dnMove : 0;
-        smTr = smTr - smTr / adxP + tr;
-        smPlus = smPlus - smPlus / adxP + pDm;
-        smMinus = smMinus - smMinus / adxP + mDm;
+        pDmArr[i] = (upMove > dnMove && upMove > 0) ? upMove : 0;
+        mDmArr[i] = (dnMove > upMove && dnMove > 0) ? dnMove : 0;
+    }
+    const seedN = Math.min(n - 1, adxP);
+    let wTr = 0, wPlus = 0, wMinus = 0;
+    for (let i = 1; i <= seedN; i++) {
+        wTr += trArr[i];
+        wPlus += pDmArr[i];
+        wMinus += mDmArr[i];
+    }
+    const seedScale = seedN > 0 ? (adxP / seedN) : 1;
+    let smTr = Math.max(wTr * seedScale, 1e-6);
+    let smPlus = wPlus * seedScale;
+    let smMinus = wMinus * seedScale;
+    const pDi0 = (100 * smPlus) / smTr;
+    const mDi0 = (100 * smMinus) / smTr;
+    let smAdx = (pDi0 + mDi0) > 1e-9 ? (100 * Math.abs(pDi0 - mDi0)) / (pDi0 + mDi0) : 20;
+    adx[0] = smAdx;
+    for (let i = 1; i < n; i++) {
+        smTr = smTr - smTr / adxP + trArr[i];
+        smPlus = smPlus - smPlus / adxP + pDmArr[i];
+        smMinus = smMinus - smMinus / adxP + mDmArr[i];
         const pDi = smTr > 1e-9 ? (100 * smPlus) / smTr : 0;
         const mDi = smTr > 1e-9 ? (100 * smMinus) / smTr : 0;
         const dx = (pDi + mDi) > 1e-9 ? (100 * Math.abs(pDi - mDi)) / (pDi + mDi) : 0;
@@ -3068,19 +3071,27 @@ function renderPracticeView() {
     const isBlind = canBlind && state.freeBlindMode;
     const canHint = isDrill || (!isExam && !isFree);
     const nativeTf = sc.tf || 's15';
+    const activeTfKey = state.selectedTf || nativeTf;
+    const activeSeries = (sc.tfSeries && sc.tfSeries[activeTfKey])
+        ? sc.tfSeries[activeTfKey]
+        : { preCount: sc.preCount, candles: sc.candles };
+    const liveInds = computeIndicators(activeSeries.candles);
+    const liveIdx = Math.max(0, Math.min(activeSeries.candles.length - 1, (activeSeries.preCount || 24) - 1));
+    const curRsi = Math.round(liveInds.rsi[liveIdx]);
+    const curAdx = Math.round(liveInds.adx[liveIdx]);
     const regime = computeMarketRegime(sc);
     const freeWr = state.freeTotal > 0 ? Math.round((state.freeCorrect / state.freeTotal) * 100) : 0;
 
-    const rsiExplain = sc.rsi >= 70
-        ? `<strong>RSI ${sc.rsi} (перегрев &gt;70):</strong> цена росла быстро. Внимание: при ADX &gt; 25 высокий RSI означает сильный тренд — продавать без тени торможения опасно!`
-        : (sc.rsi <= 30
-            ? `<strong>RSI ${sc.rsi} (перепроданность &lt;30):</strong> цена падала быстро. При ADX &gt; 25 низкий RSI означает сильный тренд вниз — не лови падающий нож без тени.`
-            : `<strong>RSI ${sc.rsi} (нейтральная зона 30–70):</strong> рынок без сильного перегрева, ход цены свободный.`);
-    const adxExplain = sc.adx >= 25
-        ? `<strong>ADX ${sc.adx} (сильный тренд &gt;25):</strong> на рынке активный импульс — работать против него без явной тени торможения рискованно.`
-        : (sc.adx < 20
-            ? `<strong>ADX ${sc.adx} (боковик/пила &lt;20):</strong> тренда нет, цена часто пилит в узком коридоре — будь осторожен.`
-            : `<strong>ADX ${sc.adx} (умеренный 20–25):</strong> спокойное рабочее движение без крайностей.`);
+    const rsiExplain = curRsi >= 70
+        ? `<strong>RSI ${curRsi} (перегрев &gt;70):</strong> цена росла быстро. Внимание: при ADX &gt; 25 высокий RSI означает сильный тренд — продавать без тени торможения опасно!`
+        : (curRsi <= 30
+            ? `<strong>RSI ${curRsi} (перепроданность &lt;30):</strong> цена падала быстро. При ADX &gt; 25 низкий RSI означает сильный тренд вниз — не лови падающий нож без тени.`
+            : `<strong>RSI ${curRsi} (нейтральная зона 30–70):</strong> рынок без сильного перегрева, ход цены свободный.`);
+    const adxExplain = curAdx >= 25
+        ? `<strong>ADX ${curAdx} (сильный тренд &gt;25):</strong> на рынке активный импульс — работать против него без явной тени торможения рискованно.`
+        : (curAdx < 20
+            ? `<strong>ADX ${curAdx} (боковик/пила &lt;20):</strong> тренда нет, цена часто пилит в узком коридоре — будь осторожен.`
+            : `<strong>ADX ${curAdx} (умеренный 20–25):</strong> спокойное рабочее движение без крайностей.`);
     const beWr = (100 / (100 + sc.payout) * 100).toFixed(1);
     const botActionBtn = sc.botDir === 'BUY'
         ? `<button type="button" class="act-btn btn-buy" id="btnEnterBot">▲ ВОЙТИ ВВЕРХ (по боту)</button>`
@@ -3156,7 +3167,7 @@ function renderPracticeView() {
                 </button>
                 <button type="button" class="sig-cell sig-info-btn" id="btnIndHelp" aria-expanded="false">
                     <div class="sig-lbl-row"><span class="lbl">RSI / ADX</span><span class="sig-help-dot">?</span></div>
-                    <div class="val"><span style="color:${sc.rsi >= 70 ? '#ff6b5b' : (sc.rsi <= 30 ? '#4ade80' : 'inherit')}">${sc.rsi}</span> / <span style="color:${sc.adx >= 25 ? '#fbbf24' : 'inherit'}">${sc.adx}</span></div>
+                    <div class="val" id="sigRsiAdxVal"><span style="color:${curRsi >= 70 ? '#ff6b5b' : (curRsi <= 30 ? '#4ade80' : 'inherit')}">${curRsi}</span> / <span style="color:${curAdx >= 25 ? '#fbbf24' : 'inherit'}">${curAdx}</span></div>
                 </button>
             </div>
 
@@ -3229,10 +3240,21 @@ function renderPracticeView() {
         }
     };
 
+    const syncRsiAdxCell = () => {
+        const raCell = document.getElementById('sigRsiAdxVal');
+        if (raCell && state.chartEngine && state.chartEngine.inds) {
+            const idx = Math.max(0, state.chartEngine.preCount - 1);
+            const r = Math.round(state.chartEngine.inds.rsi[idx]);
+            const a = Math.round(state.chartEngine.inds.adx[idx]);
+            raCell.innerHTML = `<span style="color:${r >= 70 ? '#ff6b5b' : (r <= 30 ? '#4ade80' : 'inherit')}">${r}</span> / <span style="color:${a >= 25 ? '#fbbf24' : 'inherit'}">${a}</span>`;
+        }
+    };
+
     bindTfSelector('practiceTfBar', () => state.chartEngine, (tf) => {
         const tfCell = document.getElementById('sigTfVal');
         if (tfCell) tfCell.textContent = tf.toUpperCase();
         updateMtfNotice(tf);
+        syncRsiAdxCell();
     });
 
     const btnBackNativeTf = document.getElementById('btnBackNativeTf');
@@ -3246,6 +3268,7 @@ function renderPracticeView() {
             const tfCell = document.getElementById('sigTfVal');
             if (tfCell) tfCell.textContent = nativeTf.toUpperCase();
             updateMtfNotice(nativeTf);
+            syncRsiAdxCell();
         };
     }
 
