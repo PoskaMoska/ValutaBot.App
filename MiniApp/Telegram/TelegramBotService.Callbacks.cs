@@ -15,21 +15,36 @@ public partial class TelegramBotService
         {
             string requested = data["set_lang_".Length..];
             string saved = await UserRepository.SetUserLanguageAsync(chatId, requested);
-            await AnswerCallbackQuery(token, queryId, saved.ToUpperInvariant());
-            await SendMessage(token, chatId, BotI18n.LanguageChanged(saved));
+            await AnswerCallbackQuery(token, queryId, BotI18n.LanguageChangedPlain(saved));
 
             bool isAdmin = await UserRepository.IsAdminAsync(chatId);
             bool isAllowed = await IsUserAllowed(chatId);
             if (isAdmin)
+            {
+                await SendMessage(token, chatId, BotI18n.LanguageChanged(saved));
                 await SendAdminWelcome(token, chatId, webAppUrl);
+            }
             else if (isAllowed)
+            {
+                await SendMessage(token, chatId, BotI18n.LanguageChanged(saved));
                 await SendUserWelcome(token, chatId, webAppUrl);
+            }
             else
-                await SendGatedWelcome(token, chatId, webAppUrl);
+            {
+                await EditOrSendGatedWelcome(token, chatId, messageId, webAppUrl);
+            }
             return;
         }
 
         string lang = await UserRepository.GetUserLanguageAsync(chatId);
+
+        if (data == "cancel_id")
+        {
+            UserStates.TryRemove(chatId, out _);
+            await AnswerCallbackQuery(token, queryId, BotI18n.CancelToast(lang));
+            await EditOrSendGatedWelcome(token, chatId, messageId, webAppUrl);
+            return;
+        }
 
         if (data == "check_reg")
         {
@@ -44,7 +59,17 @@ public partial class TelegramBotService
 
             SetUserState(chatId, UserState.AwaitingId);
             await AnswerCallbackQuery(token, queryId, BotI18n.EnterIdToast(lang));
-            await SendMessage(token, chatId, BotI18n.AskPocketId(lang));
+            var cancelKeyboard = new
+            {
+                inline_keyboard = new object[]
+                {
+                    new object[]
+                    {
+                        new { text = BotI18n.BtnCancel(lang), callback_data = "cancel_id" }
+                    }
+                }
+            };
+            await SendMessageWithKeyboard(token, chatId, BotI18n.AskPocketId(lang), cancelKeyboard);
         }
         else if (data.StartsWith("check_dep_"))
         {

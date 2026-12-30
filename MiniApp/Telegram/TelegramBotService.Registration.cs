@@ -140,7 +140,17 @@ public partial class TelegramBotService
             {
                 string userLang = await ValutaBot.App.MiniApp.Data.Repositories.UserRepository.GetUserLanguageAsync(reg.ChatId);
                 string minDisp = System.Net.WebUtility.HtmlEncode(GetMinDepositDisplay());
-                await SendMessage(token, reg.ChatId, BotI18n.PartialDeposit(userLang, reg.DepositAmount, minDisp, minDepositUsd));
+                var depositKeyboard = new
+                {
+                    inline_keyboard = new object[]
+                    {
+                        new object[]
+                        {
+                            new { text = BotI18n.BtnCheckDepAgain(userLang), callback_data = $"check_dep_{reg.PocketId}" }
+                        }
+                    }
+                };
+                await SendMessageWithKeyboard(token, reg.ChatId, BotI18n.PartialDeposit(userLang, reg.DepositAmount, minDisp, minDepositUsd), depositKeyboard);
             }
         }
         

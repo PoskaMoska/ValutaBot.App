@@ -33,9 +33,9 @@ public static class BotI18n
 
     public static string BtnTrainer(string lang) => lang switch
     {
-        "uk" => "🎓 Тренажер",
-        "en" => "🎓 Trainer",
-        _ => "🎓 Тренажёр"
+        "uk" => "🎓 Тренажер (без ризику)",
+        "en" => "🎓 Trainer (risk-free)",
+        _ => "🎓 Тренажёр (без риска)"
     };
 
     public static string BtnHelp(string lang) => lang switch
@@ -78,9 +78,23 @@ public static class BotI18n
 
     public static string BtnCheckReg(string lang) => lang switch
     {
-        "uk" => "✅ Я зареєструвався, відкрити доступ",
-        "en" => "✅ I registered, unlock access",
-        _ => "✅ Я зарегистрировался, открыть доступ"
+        "uk" => "2️⃣ Я зареєструвався — відкрити доступ",
+        "en" => "2️⃣ I registered — unlock access",
+        _ => "2️⃣ Я зарегистрировался — открыть доступ"
+    };
+
+    public static string BtnRetryId(string lang) => lang switch
+    {
+        "uk" => "🔄 Ввести ID ще раз",
+        "en" => "🔄 Enter ID again",
+        _ => "🔄 Ввести ID ещё раз"
+    };
+
+    public static string BtnCancel(string lang) => lang switch
+    {
+        "uk" => "← Скасувати",
+        "en" => "← Cancel",
+        _ => "← Отмена"
     };
 
     public static string BtnCheckDepAgain(string lang) => lang switch
@@ -90,52 +104,61 @@ public static class BotI18n
         _ => "💵 Проверить депозит снова"
     };
 
-    public static string GatedWelcome(string lang, string promoCode) => lang switch
+    public static string GatedWelcome(string lang, string promoCode, string minDisp = "50 грн") => lang switch
     {
-        "uk" => "🤖 <b>TradeAI — AI аналіз графіків</b>\n\n" +
-                "🎓 <b>Спробуйте безкоштовний інтерактивний тренажер прямо зараз</b> — тренуйтесь на реальних графіках без реєстрації та ризику!\n\n" +
-                "Щоб відкрити безстроковий доступ до бойового AI-аналізатора:\n" +
+        "uk" => "🤖 <b>TradeAI — AI аналіз графіків Pocket Option</b>\n" +
+                "Нейромережа аналізує живі котирування в реальному часі та підказує напрямок (<b>ВГОРУ / ВНИЗ</b>) і ймовірність у %.\n\n" +
+                "🎓 <b>Спробуйте безкоштовний тренажер прямо зараз</b> — без реєстрації та ризику!\n\n" +
+                "<b>Як відкрити безстроковий доступ до TradeAI (1 хв):</b>\n" +
                 "1. Зареєструйтеся на Pocket Option за нашим посиланням\n" +
-                "2. Поповніть рахунок і натисніть «Я зареєструвався»\n\n" +
-                $"💎 Промокод <code>{promoCode}</code> дає <b>+60% бонус</b> до депозиту (від $50).\n\n" +
-                "Це займає 1 хвилину.",
-        "en" => "🤖 <b>TradeAI — AI Chart Analysis</b>\n\n" +
-                "🎓 <b>Try our free interactive trainer right now</b> — practice on real charts with zero risk and no registration required!\n\n" +
-                "To unlock lifetime access to the live AI analyzer:\n" +
+                $"2. Поповніть баланс від <b>{minDisp}</b> і натисніть «Я зареєструвався»\n\n" +
+                $"💎 Промокод <code>{promoCode}</code> дає <b>+60% бонус</b> (діє при поповненні від $50).",
+        "en" => "🤖 <b>TradeAI — AI Pocket Option Chart Analysis</b>\n" +
+                "Our neural network analyzes live quotes in real time and suggests direction (<b>UP / DOWN</b>) with win probability %.\n\n" +
+                "🎓 <b>Try the free interactive trainer right now</b> — no registration, zero risk!\n\n" +
+                "<b>How to unlock lifetime access to TradeAI (1 min):</b>\n" +
                 "1. Register on Pocket Option via our link\n" +
-                "2. Make a deposit and tap \"I registered\"\n\n" +
-                $"💎 Promo code <code>{promoCode}</code> gives a <b>+60% deposit bonus</b> (from $50).\n\n" +
-                "Takes less than 1 minute.",
-        _ => "🤖 <b>TradeAI — AI анализ графиков</b>\n\n" +
-             "🎓 <b>Попробуйте бесплатный интерактивный тренажёр прямо сейчас</b> — тренируйтесь на реальных графиках без регистрации и риска!\n\n" +
-             "Чтобы открыть бессрочный доступ к боевому AI-анализатору:\n" +
-             "1. Зарегистрироваться на Pocket Option по нашей ссылке\n" +
-             "2. Пополнить счёт и нажать «Я зарегистрировался»\n\n" +
-             $"💎 Промокод <code>{promoCode}</code> даёт <b>+60% бонус</b> к депозиту (от $50).\n\n" +
-             "Это занимает 1 минуту."
+                $"2. Fund your account from <b>{minDisp}</b> and tap \"I registered\"\n\n" +
+                $"💎 Promo code <code>{promoCode}</code> gives a <b>+60% bonus</b> (on deposits from $50).",
+        _ => "🤖 <b>TradeAI — AI анализ графиков Pocket Option</b>\n" +
+             "Нейросеть анализирует живые котировки в реальном времени и подсказывает направление (<b>ВВЕРХ / ВНИЗ</b>) и вероятность в %.\n\n" +
+             "🎓 <b>Попробуйте бесплатный тренажёр прямо сейчас</b> — без регистрации и риска!\n\n" +
+             "<b>Как открыть бессрочный доступ к TradeAI (1 мин):</b>\n" +
+             "1. Зарегистрируйтесь на Pocket Option по нашей ссылке\n" +
+             $"2. Пополните баланс от <b>{minDisp}</b> и нажмите «Я зарегистрировался»\n\n" +
+             $"💎 Промокод <code>{promoCode}</code> даёт <b>+60% бонус</b> (действует при пополнении от $50)."
     };
 
     public static string UserWelcome(string lang) => lang switch
     {
-        "uk" => "✅ <b>Доступ відкрито!</b>\n\nНатисніть кнопку <b>📈 TradeAI</b> внизу чату, щоб запустити аналізатор.",
-        "en" => "✅ <b>Access unlocked!</b>\n\nTap <b>📈 TradeAI</b> at the bottom of the chat to launch the analyzer.",
-        _ => "✅ <b>Доступ открыт!</b>\n\nИспользуйте кнопку <b>📈 TradeAI</b> в меню внизу чата, чтобы запустить анализатор."
+        "uk" => "✅ <b>Доступ відкрито!</b>\n\n" +
+                "• Натисніть <b>📈 TradeAI</b> внизу чату, щоб запустити AI-аналізатор.\n" +
+                "• Якщо ви новачок — пройдіть <b>🎓 Тренажер</b> (10 хв) і почніть з демо-рахунку.",
+        "en" => "✅ <b>Access unlocked!</b>\n\n" +
+                "• Tap <b>📈 TradeAI</b> at the bottom of the chat to launch the AI analyzer.\n" +
+                "• New to trading? Try <b>🎓 Trainer</b> (10 min) and start on a demo account.",
+        _ => "✅ <b>Доступ открыт!</b>\n\n" +
+             "• Нажмите <b>📈 TradeAI</b> внизу чата, чтобы запустить AI-анализатор.\n" +
+             "• Если вы новичок — пройдите <b>🎓 Тренажёр</b> (10 мин) и начните с демо-счёта."
     };
 
     public static string HelpText(string lang) => lang switch
     {
         "uk" => "📖 <b>Інструкція з використання TradeAI:</b>\n\n" +
                 "1. Натисніть кнопку <b>📈 TradeAI</b> внизу екрана.\n" +
-                "2. Оберіть потрібну валютну пару та таймфрейм.\n" +
-                "3. Бот проаналізує ринок за допомогою нейромережі та індикаторів і видасть прогноз (ВГОРУ / ВНИЗ) з відсотком впевненості.",
+                "2. Оберіть валютну пару та таймфрейм (синхронно з Pocket Option).\n" +
+                "3. Натисніть аналіз на <b>зеленому світлофорі (0:00)</b> — бот видасть напрямок (ВГОРУ / ВНИЗ) і ймовірність у %.\n\n" +
+                "🎓 Порада новачкам: пройдіть <b>Тренажер</b> у меню — він за 10 хв навчить читати графік і не ловити пастки.",
         "en" => "📖 <b>How to use TradeAI:</b>\n\n" +
                 "1. Tap <b>📈 TradeAI</b> at the bottom of the screen.\n" +
-                "2. Select your currency pair and timeframe.\n" +
-                "3. The bot analyzes the market using neural networks & indicators and gives a BUY / PUT forecast with confidence %.",
+                "2. Pick your currency pair and timeframe (matching Pocket Option).\n" +
+                "3. Run analysis on the <b>green traffic light (0:00)</b> — the bot gives direction (UP / DOWN) and probability %.\n\n" +
+                "🎓 Tip for beginners: try the <b>Trainer</b> in the menu — in 10 min it teaches you to read charts and avoid traps.",
         _ => "📖 <b>Инструкция по использованию TradeAI:</b>\n\n" +
              "1. Нажмите кнопку <b>📈 TradeAI</b> внизу экрана.\n" +
-             "2. Выберите интересующую валютную пару и таймфрейм.\n" +
-             "3. Бот проанализирует рынок по техническим индикаторам, объемам и выдаст точный прогноз (BUY/PUT) с процентом уверенности."
+             "2. Выберите валютную пару и таймфрейм (как в Pocket Option).\n" +
+             "3. Запускайте анализ на <b>зелёном светофоре (0:00)</b> — бот покажет направление (ВВЕРХ / ВНИЗ) и вероятность в %.\n\n" +
+             "🎓 Совет новичкам: пройдите <b>Тренажёр</b> в меню — он за 10 мин научит читать график и отсеивать ловушки."
     };
 
     public static string UnknownCommand(string lang) => lang switch
@@ -214,13 +237,40 @@ public static class BotI18n
     {
         "uk" => $"ℹ️ <b>Зафіксовано поповнення ${totalUsd:F2}.</b>\n\n" +
                 $"Для відкриття безстрокового доступу мінімальний сумарний депозит — <b>{minDisp}</b> (≈ ${minUsd:F2}). " +
-                "",
+                "Поповніть баланс на суму, якої не вистачає, та натисніть кнопку перевірки нижче.",
         "en" => $"ℹ️ <b>Deposit of ${totalUsd:F2} recorded.</b>\n\n" +
                 $"Minimum total deposit for lifetime access is <b>{minDisp}</b> (≈ ${minUsd:F2}). " +
-                "",
+                "Please top up the remaining amount and tap the check button below.",
         _ => $"ℹ️ <b>Зафиксировано пополнение ${totalUsd:F2}.</b>\n\n" +
              $"Для открытия бессрочного доступа минимальный суммарный депозит — <b>{minDisp}</b> (≈ ${minUsd:F2}). " +
-             ""
+             "Допополните баланс на недостающую сумму и нажмите кнопку проверки ниже."
+    };
+
+    public static string PocketIdNotFound(string lang) => lang switch
+    {
+        "uk" => "❌ <b>Ваш ID поки не знайдено в базі реєстрацій.</b>\n\n" +
+                "Переконайтеся, що ви зареєструвалися саме за нашим посиланням.\n" +
+                "Якщо ви щойно створили акаунт, брокеру потрібно 1–2 хвилини на синхронізацію — натисніть <b>«Ввести ID ще раз»</b> нижче.",
+        "en" => "❌ <b>Your ID wasn't found in our registration database yet.</b>\n\n" +
+                "Make sure you registered via our referral link.\n" +
+                "If you just created your account, the broker may need 1–2 minutes to sync — tap <b>\"Enter ID again\"</b> below.",
+        _ => "❌ <b>Ваш ID пока не найден в базе регистраций.</b>\n\n" +
+             "Убедитесь, что вы зарегистрировались именно по нашей ссылке.\n" +
+             "Если вы только что создали аккаунт, брокеру нужно 1–2 минуты на синхронизацию — нажмите <b>«Ввести ID ещё раз»</b> ниже."
+    };
+
+    public static string InvalidPocketIdFormat(string lang) => lang switch
+    {
+        "uk" => "❌ <b>Невірний формат ID.</b>\n\nНатисніть <b>«Ввести ID ще раз»</b> нижче та надішліть тільки цифри вашого Pocket Option ID (7–10 цифр із профілю).",
+        "en" => "❌ <b>Invalid ID format.</b>\n\nTap <b>\"Enter ID again\"</b> below and send only the digits of your Pocket Option ID (7–10 digits from your profile).",
+        _ => "❌ <b>Неверный формат ID.</b>\n\nНажмите <b>«Ввести ID ещё раз»</b> ниже и отправьте только цифры вашего Pocket Option ID (7–10 цифр из профиля)."
+    };
+
+    public static string CancelToast(string lang) => lang switch
+    {
+        "uk" => "Скасовано",
+        "en" => "Cancelled",
+        _ => "Отменено"
     };
 
     public static string AutoApproved(string lang) => lang switch
@@ -262,5 +312,12 @@ public static class BotI18n
         "uk" => "✅ Мову змінено на <b>Українську 🇺🇦</b>",
         "en" => "✅ Language changed to <b>English 🇬🇧</b>",
         _ => "✅ Язык изменён на <b>Русский 🇷🇺</b>"
+    };
+
+    public static string LanguageChangedPlain(string lang) => lang switch
+    {
+        "uk" => "Мову змінено на Українську 🇺🇦",
+        "en" => "Language changed to English 🇬🇧",
+        _ => "Язык изменён на Русский 🇷🇺"
     };
 }

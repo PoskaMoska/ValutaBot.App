@@ -18,6 +18,21 @@ namespace ValutaBot.App.MiniApp.Telegram.Commands
             // RACE CONDITION FIX: Atomically claim the state and purge from memory
             bool claimed = TelegramBotService.UserStates.TryRemove(chatId, out var state) && state == TelegramBotService.UserState.AwaitingId;
             if (!claimed) return;
+            string lang = await UserRepository.GetUserLanguageAsync(chatId);
+            var retryOrCancelKeyboard = new
+            {
+                inline_keyboard = new object[]
+                {
+                    new object[]
+                    {
+                        new { text = BotI18n.BtnRetryId(lang), callback_data = "check_reg" }
+                    },
+                    new object[]
+                    {
+                        new { text = BotI18n.BtnCancel(lang), callback_data = "cancel_id" }
+                    }
+                }
+            };
             var match = Regex.Match(cleanText, @"\d{7,10}");
             if (match.Success)
             {
@@ -32,7 +47,7 @@ namespace ValutaBot.App.MiniApp.Telegram.Commands
                     if (reg != null && reg.ChatId > 0 && reg.ChatId != chatId)
                     {
                         BotLogger.Warn($"[Security 🛡️] Chat {chatId} attempted to claim Pocket ID {pocketId} belonging to chat {reg.ChatId}");
-                        await TelegramBotService.SendMessage(token, chatId, "❌ <b>Этот Pocket ID уже привязан к другому Telegram-аккаунту.</b>");
+                        await TelegramBotService.SendMessageWithKeyboard(token, chatId, BotI18n.PocketIdTaken(lang), retryOrCancelKeyboard);
                         return;
                     }
 
@@ -50,12 +65,11 @@ namespace ValutaBot.App.MiniApp.Telegram.Commands
                         if (hasDeposited)
                         {
                             await UserRepository.AddAllowedUserAsync(chatId);
-                            await TelegramBotService.SendMessage(token, chatId, "🎉 <b>Поздравляем! Ваш депозит подтвержден, открыт бессрочный доступ к TradeAI!</b>");
+                            await TelegramBotService.SendMessage(token, chatId, BotI18n.DepositConfirmedPermanent(lang));
                             await TelegramBotService.SendUserWelcome(token, chatId, webAppUrl);
                         }
                         else
                         {
-                            string lang = await UserRepository.GetUserLanguageAsync(chatId);
                             var depositKeyboard = new
                             {
                                 inline_keyboard = new object[]
@@ -76,9 +90,7 @@ namespace ValutaBot.App.MiniApp.Telegram.Commands
                     }
                     else
                     {
-                        await TelegramBotService.SendMessage(token, chatId, "❌ <b>Ваш ID не найден в автоматической базе регистраций.</b>\n\n" +
-                                                       "Пожалуйста, убедитесь, что вы зарегистрировались по нашей ссылке.\n\n" +
-                                                       "Если вы только что прошли регистрацию, брокеру может потребоваться 1-2 минуты для синхронизации данных. Пожалуйста, подождите немного и введите ваш ID еще раз.");
+                        await TelegramBotService.SendMessageWithKeyboard(token, chatId, BotI18n.PocketIdNotFound(lang), retryOrCancelKeyboard);
                     }
                 }
                 finally
@@ -89,7 +101,7 @@ namespace ValutaBot.App.MiniApp.Telegram.Commands
             }
             else
             {
-                await TelegramBotService.SendMessage(token, chatId, "❌ <b>Неверный формат ID.</b>\n\nПожалуйста, введите корректный ID аккаунта Pocket Option (это число из 7-10 цифр).");
+                await TelegramBotService.SendMessageWithKeyboard(token, chatId, BotI18n.InvalidPocketIdFormat(lang), retryOrCancelKeyboard);
             }
         }
     }
