@@ -77,8 +77,8 @@ body {
 .topbar {
     display: flex;
     align-items: center;
-    justify-content: space-between;
-    gap: 16px;
+    justify-content: flex-start;
+    gap: 8px;
     padding: 14px 18px;
     border-radius: 18px;
     background: rgba(12, 18, 32, 0.86);
@@ -88,7 +88,7 @@ body {
     flex-wrap: wrap;
 }
 
-.brand { display: flex; align-items: center; gap: 12px; }
+.brand { display: flex; align-items: center; gap: 12px; margin-right: auto; }
 
 .brand-icon {
     width: 42px; height: 42px; border-radius: 13px;
@@ -122,26 +122,33 @@ body {
     display: inline-flex;
     align-items: center;
     gap: 2px;
+    height: 36px;
     padding: 3px;
-    border-radius: 10px;
-    background: rgba(15, 23, 42, 0.85);
-    border: 1px solid var(--border);
+    border-radius: 11px;
+    background: rgba(255, 255, 255, 0.03);
+    border: 1px solid var(--border-strong);
     flex-shrink: 0;
 }
 .lang-btn {
     border: none;
+    outline: none;
     background: transparent;
     color: var(--muted);
     font-family: var(--font-mono);
-    font-size: 11px;
+    font-size: 11.5px;
     font-weight: 700;
-    padding: 5px 8px;
-    border-radius: 7px;
+    height: 100%;
+    padding: 0 9px;
+    border-radius: 8px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
     cursor: pointer;
     transition: all 0.16s ease;
     letter-spacing: 0.03em;
 }
 .lang-btn:hover { color: var(--text); }
+.lang-btn:focus-visible { box-shadow: 0 0 0 2px rgba(124, 92, 255, 0.55); }
 .lang-btn.active {
     background: var(--accent);
     color: #fff;
@@ -1613,8 +1620,8 @@ body {
     .brand-text { min-width: 0; }
     .brand-text h1 { font-size: 15.5px; }
     .brand-text p { font-size: 11.5px; line-height: 1.35; }
-    .lang-switch { padding: 2px; border-radius: 9px; }
-    .lang-btn { padding: 4px 7px; font-size: 10.5px; }
+    .lang-switch { height: 34px; padding: 3px; border-radius: 10px; }
+    .lang-btn { padding: 0 7px; font-size: 10.5px; border-radius: 7px; }
     .top-right { width: 100%; }
     .top-controls {
         display: grid;
