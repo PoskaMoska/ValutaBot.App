@@ -1187,10 +1187,10 @@ class PoChartEngine {
         const maxP = this.curMaxP;
 
         const padL = 10, padR = 74, padT = 32, padB = 22;
-        const showAdx = this.layers.adx !== false && H >= 340;
-        const rsiH = showRsi ? (showAdx ? 54 : (H >= 280 ? 58 : 48)) : 0;
-        const adxH = showAdx ? 50 : 0;
-        const gapH = 8;
+        const showAdx = this.layers.adx !== false && H >= 240;
+        const rsiH = showRsi ? (showAdx ? (H >= 340 ? 54 : 40) : (H >= 280 ? 58 : 48)) : 0;
+        const adxH = showAdx ? (H >= 340 ? 50 : 38) : 0;
+        const gapH = H >= 340 ? 8 : 6;
         const subTotalH = (showRsi ? rsiH + gapH : 0) + (showAdx ? adxH + gapH : 0);
         const plotW = W - padL - padR;
         const plotH = H - padT - padB - subTotalH;
