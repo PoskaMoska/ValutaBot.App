@@ -886,14 +886,19 @@ class PoChartEngine {
         const frame = this.canvas && this.canvas.closest('.chart-frame');
         if (!frame) return;
         frame.querySelectorAll('.chart-float-controls').forEach(el => el.remove());
-        const wrap = document.createElement('div');
+        const tfBar = frame.querySelector('.tf-bar');
+        const wrap = document.createElement('span');
         wrap.className = 'chart-float-controls';
+
+        const sep = document.createElement('span');
+        sep.className = 'tf-sep';
+        sep.setAttribute('aria-hidden', 'true');
 
         const jumpBtn = document.createElement('button');
         jumpBtn.type = 'button';
         jumpBtn.className = 'chart-float-btn chart-jump-btn';
         jumpBtn.title = 'Вернуться к текущей свече (1.0x)';
-        jumpBtn.innerHTML = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/></svg>';
+        jumpBtn.innerHTML = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/></svg>';
         jumpBtn.addEventListener('click', (e) => {
             e.stopPropagation();
             this._animReset = true;
@@ -920,9 +925,16 @@ class PoChartEngine {
             }
         });
 
-        wrap.appendChild(jumpBtn);
-        wrap.appendChild(fsBtn);
-        frame.appendChild(wrap);
+        if (tfBar) {
+            wrap.appendChild(sep);
+            wrap.appendChild(jumpBtn);
+            wrap.appendChild(fsBtn);
+            tfBar.appendChild(wrap);
+        } else {
+            wrap.appendChild(jumpBtn);
+            wrap.appendChild(fsBtn);
+            frame.appendChild(wrap);
+        }
         this._floatWrap = wrap;
         this._jumpBtn = jumpBtn;
         this._fsBtn = fsBtn;

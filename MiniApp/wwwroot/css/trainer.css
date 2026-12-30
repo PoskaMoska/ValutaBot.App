@@ -522,52 +522,40 @@ body {
 }
 
 .chart-float-controls {
-    position: absolute;
-    right: 88px;
-    bottom: 34px;
-    z-index: 12;
     display: inline-flex;
     align-items: center;
-    gap: 6px;
-    pointer-events: none;
+    gap: 3px;
 }
 .chart-float-btn {
-    pointer-events: auto;
-    width: 32px;
-    height: 32px;
-    border-radius: 8px;
-    border: 1px solid rgba(148, 163, 184, 0.28);
-    background: rgba(15, 23, 42, 0.84);
-    color: #cbd5e1;
+    border: none;
+    background: transparent;
+    color: var(--muted);
+    width: 26px;
+    height: 24px;
+    border-radius: 7px;
     display: inline-flex;
     align-items: center;
     justify-content: center;
     cursor: pointer;
-    backdrop-filter: blur(6px);
-    transition: all 0.16s ease;
+    transition: all 0.14s ease;
     padding: 0;
+    flex-shrink: 0;
 }
 .chart-float-btn:hover {
-    background: rgba(30, 41, 59, 0.96);
+    background: rgba(148, 163, 184, 0.16);
     color: #fff;
-    border-color: rgba(148, 163, 184, 0.55);
 }
 .chart-jump-btn {
-    opacity: 0;
-    transform: translateY(4px) scale(0.92);
-    pointer-events: none;
-    border-color: rgba(56, 189, 248, 0.45);
+    display: none;
+    background: rgba(56, 189, 248, 0.16);
     color: #7dd3fc;
 }
 .chart-jump-btn.visible {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-    pointer-events: auto;
+    display: inline-flex;
 }
 .chart-jump-btn:hover {
-    border-color: #38bdf8;
+    background: rgba(56, 189, 248, 0.28);
     color: #fff;
-    box-shadow: 0 0 12px rgba(56, 189, 248, 0.35);
 }
 
 .chart-toolbar {
