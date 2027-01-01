@@ -13,6 +13,7 @@ from export_s5_archive import (  # noqa: E402
     _compute_incremental_cutoff,
     merge_candle_frames,
     normalize_candle_frame,
+    resolve_database_url,
 )
 from train_subminute_quant import (  # noqa: E402
     merge_existing_artifacts,
@@ -177,3 +178,20 @@ def test_merge_existing_artifacts_updates_only_requested_intervals(tmp_path):
     assert list(merged_meta["intervals"].keys()) == ["s5", "1min"]
     assert merged_meta["intervals"]["s5"]["oof_auc"] == 0.58
     assert merged_meta["intervals"]["1min"]["gate_pass"] is True
+
+
+def test_resolve_database_url_dotenv_fallback(tmp_path, monkeypatch):
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    monkeypatch.delenv("DATABASE_PUBLIC_URL", raising=False)
+    env_a = tmp_path / "empty.env"
+    env_a.write_text("# comment only\nOTHER_VAR=1\n", encoding="utf-8")
+    env_b = tmp_path / "home.env"
+    env_b.write_text('export DATABASE_URL="postgresql://u:p@host:5432/db"\n', encoding="utf-8")
+
+    assert resolve_database_url("", dotenv_paths=[env_a, env_b]) == "postgresql://u:p@host:5432/db"
+    monkeypatch.setenv("DATABASE_URL", "postgresql://u:p@postgres.railway.internal:5432/railway")
+    monkeypatch.setenv("DATABASE_PUBLIC_URL", "postgresql://u:p@proxy.rlwy.net:12345/railway")
+    assert resolve_database_url("", dotenv_paths=[env_a, env_b]) == "postgresql://u:p@proxy.rlwy.net:12345/railway"
+    monkeypatch.setenv("DATABASE_URL", "postgresql://env_override/db")
+    assert resolve_database_url("", dotenv_paths=[env_a, env_b]) == "postgresql://env_override/db"
+    assert resolve_database_url("postgresql://cli_override/db", dotenv_paths=[env_a, env_b]) == "postgresql://cli_override/db"

@@ -278,4 +278,49 @@ public class ReferralFunnelE2ETests : IClassFixture<ValutaBotTestFactory>
             await CleanupAsync();
         }
     }
+
+    [Fact]
+    public void BuildFunnelSteps_IncludesTrainerAndExamInOnboardingOrder()
+    {
+        var stats = new System.Collections.Generic.Dictionary<string, (long users, long events)>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["bot_start"] = (100, 120),
+            ["bot_click"] = (80, 110),
+            ["trainer_open"] = (62, 95),
+            ["trainer_exam_passed"] = (28, 30),
+            ["po_register"] = (19, 19),
+            ["po_ftd"] = (9, 9),
+            ["miniapp_open"] = (9, 34),
+            ["signal_request"] = (8, 140),
+            ["po_deposit"] = (3, 4),
+        };
+
+        var funnel = UserEventRepository.BuildFunnelSteps(stats);
+        Assert.Equal(
+            new[]
+            {
+                "bot_start",
+                "bot_click",
+                "trainer_open",
+                "trainer_exam_passed",
+                "po_register",
+                "po_ftd",
+                "miniapp_open",
+                "signal_request",
+                "po_deposit",
+            },
+            funnel.ConvertAll(f => f.key));
+        Assert.Equal(62, funnel[2].users);
+        Assert.Equal(95, funnel[2].events);
+        Assert.Equal(28, funnel[3].users);
+        Assert.Equal(30, funnel[3].events);
+
+        string repoRoot = System.IO.Path.GetFullPath(System.IO.Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", ".."));
+        string adminHtmlPath = System.IO.Path.Combine(repoRoot, "MiniApp", "wwwroot", "admin.html");
+        Assert.True(System.IO.File.Exists(adminHtmlPath));
+        string adminHtml = System.IO.File.ReadAllText(adminHtmlPath);
+        Assert.Contains("trainer_open", adminHtml);
+        Assert.Contains("trainer_exam_passed", adminHtml);
+        Assert.Contains("sourcesBody", adminHtml);
+    }
 }

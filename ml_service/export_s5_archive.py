@@ -17,7 +17,8 @@ import argparse
 import os
 import sys
 from datetime import datetime, timedelta, timezone
-from typing import Optional
+from pathlib import Path
+from typing import Iterable, Optional
 
 import pandas as pd
 import psycopg2
@@ -100,6 +101,71 @@ def _compute_incremental_cutoff(existing_df: pd.DataFrame, overlap_minutes: int)
     return cutoff.strftime("%Y-%m-%dT%H:%M:%S")
 
 
+def _is_internal_railway_dsn(dsn: str) -> bool:
+    return ".railway.internal" in (dsn or "").lower()
+
+
+def resolve_database_url(
+    explicit_url: str = "",
+    dotenv_paths: Optional[Iterable[Path]] = None,
+) -> str:
+    """
+    Resolves PostgreSQL DSN from explicit CLI flag, process environment
+    (preferring DATABASE_PUBLIC_URL when DATABASE_URL points to .railway.internal),
+    or local .env files (ml_service/.env, repo .env, ~/.env) without printing secrets.
+    """
+    if explicit_url and explicit_url.strip():
+        return explicit_url.strip()
+
+    pub_env = os.environ.get("DATABASE_PUBLIC_URL", "").strip()
+    env_val = os.environ.get("DATABASE_URL", "").strip()
+    if env_val and not _is_internal_railway_dsn(env_val):
+        return env_val
+    if pub_env:
+        return pub_env
+    if env_val:
+        return env_val
+
+    repo_root = Path(SCRIPT_DIR).parent
+    candidates = list(dotenv_paths) if dotenv_paths is not None else [
+        Path(SCRIPT_DIR) / ".env",
+        repo_root / ".env",
+        Path.home() / ".env",
+    ]
+    for path in candidates:
+        try:
+            if not path.is_file():
+                continue
+            found_pub = ""
+            found_db = ""
+            for raw_line in path.read_text(encoding="utf-8", errors="ignore").splitlines():
+                line = raw_line.strip()
+                if not line or line.startswith("#"):
+                    continue
+                if line.startswith("export "):
+                    line = line[len("export ") :].strip()
+                for key in ("DATABASE_PUBLIC_URL", "DATABASE_URL"):
+                    prefix = f"{key}="
+                    if line.startswith(prefix):
+                        val = line.split("=", 1)[1].strip()
+                        if len(val) >= 2 and val[0] == val[-1] and val[0] in ("'", '"'):
+                            val = val[1:-1].strip()
+                        if val:
+                            if key == "DATABASE_PUBLIC_URL":
+                                found_pub = val
+                            else:
+                                found_db = val
+            if found_db and not _is_internal_railway_dsn(found_db):
+                return found_db
+            if found_pub:
+                return found_pub
+            if found_db:
+                return found_db
+        except OSError:
+            continue
+    return ""
+
+
 def export_s5_archive(
     db_url: str,
     out_path: str = DEFAULT_ARCHIVE_PATH,
@@ -158,13 +224,14 @@ def export_s5_archive(
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Export & incrementally update local s5 Parquet archive.")
-    parser.add_argument("--db-url", default=os.environ.get("DATABASE_URL", ""), help="PostgreSQL DSN")
+    parser.add_argument("--db-url", default="", help="PostgreSQL DSN (defaults to DATABASE_URL env or .env)")
     parser.add_argument("--out", default=DEFAULT_ARCHIVE_PATH, help="Output Parquet path")
     parser.add_argument("--overlap-minutes", type=int, default=5, help="Overlap minutes for idempotent upserts")
     args = parser.parse_args()
 
     try:
-        export_s5_archive(args.db_url, out_path=args.out, overlap_minutes=args.overlap_minutes)
+        db_url = resolve_database_url(args.db_url)
+        export_s5_archive(db_url, out_path=args.out, overlap_minutes=args.overlap_minutes)
     except Exception as exc:
         print(f"[export_s5_archive] Error: {exc}", file=sys.stderr)
         raise SystemExit(1)

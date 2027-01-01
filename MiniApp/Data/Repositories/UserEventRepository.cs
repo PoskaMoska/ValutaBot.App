@@ -176,11 +176,32 @@ namespace ValutaBot.App.MiniApp.Data.Repositories
         {
             public string source { get; set; } = "";
             public long users { get; set; }
+            public long trainer { get; set; }
+            public long exam { get; set; }
             public long allowed { get; set; }
             public long signals { get; set; }
             public long regs { get; set; }
             public long ftd { get; set; }
             public double deposits_usd { get; set; }
+        }
+
+        public static List<FunnelStep> BuildFunnelSteps(IReadOnlyDictionary<string, (long users, long events)> typeStats)
+        {
+            (long u, long ev) GetStep(string key) =>
+                typeStats != null && typeStats.TryGetValue(key, out var v) ? v : (0L, 0L);
+
+            return new List<FunnelStep>
+            {
+                new() { key = "bot_start",           label = "Зашли в чат (/start)",  users = GetStep("bot_start").u,           events = GetStep("bot_start").ev },
+                new() { key = "bot_click",           label = "Нажали кнопку в чате",  users = GetStep("bot_click").u,           events = GetStep("bot_click").ev },
+                new() { key = "trainer_open",        label = "Открыли тренажёр",      users = GetStep("trainer_open").u,        events = GetStep("trainer_open").ev },
+                new() { key = "trainer_exam_passed", label = "Сдали экзамен",         users = GetStep("trainer_exam_passed").u, events = GetStep("trainer_exam_passed").ev },
+                new() { key = "po_register",         label = "Регистрация PO",        users = GetStep("po_register").u,         events = GetStep("po_register").ev },
+                new() { key = "po_ftd",              label = "Первый депозит (FTD)",  users = GetStep("po_ftd").u,              events = GetStep("po_ftd").ev },
+                new() { key = "miniapp_open",        label = "Открыли MiniApp",       users = GetStep("miniapp_open").u,        events = GetStep("miniapp_open").ev },
+                new() { key = "signal_request",      label = "Запросили сигнал",      users = GetStep("signal_request").u,      events = GetStep("signal_request").ev },
+                new() { key = "po_deposit",          label = "Повторный депозит",     users = GetStep("po_deposit").u,          events = GetStep("po_deposit").ev }
+            };
         }
 
         public sealed class AdminUserRow
@@ -287,18 +308,7 @@ namespace ValutaBot.App.MiniApp.Data.Repositories
                     GROUP BY event_type", new { sinceUtc }, commandTimeout: 8))
                     .ToDictionary(x => x.event_type, x => (x.users, x.events), StringComparer.OrdinalIgnoreCase);
 
-                (long u, long ev) GetStep(string key) => typeStats.TryGetValue(key, out var v) ? v : (0L, 0L);
-
-                var funnel = new List<FunnelStep>
-                {
-                    new() { key = "bot_start",      label = "Зашли в чат (/start)", users = GetStep("bot_start").u,      events = GetStep("bot_start").ev },
-                    new() { key = "bot_click",      label = "Нажали кнопку в чате", users = GetStep("bot_click").u,      events = GetStep("bot_click").ev },
-                    new() { key = "miniapp_open",   label = "Открыли MiniApp",      users = GetStep("miniapp_open").u,   events = GetStep("miniapp_open").ev },
-                    new() { key = "signal_request", label = "Запросили сигнал",     users = GetStep("signal_request").u, events = GetStep("signal_request").ev },
-                    new() { key = "po_register",    label = "Регистрация PO",       users = GetStep("po_register").u,    events = GetStep("po_register").ev },
-                    new() { key = "po_ftd",         label = "Первый депозит (FTD)", users = GetStep("po_ftd").u,         events = GetStep("po_ftd").ev },
-                    new() { key = "po_deposit",     label = "Повторный депозит",    users = GetStep("po_deposit").u,     events = GetStep("po_deposit").ev }
-                };
+                var funnel = BuildFunnelSteps(typeStats);
 
                 int chartDays = Math.Min(days, 30);
                 List<DailyTurnoverPoint> daily;
@@ -415,26 +425,30 @@ namespace ValutaBot.App.MiniApp.Data.Repositories
                         WHERE chat_id > 0
                         GROUP BY chat_id
                     ),
-                    sig_u AS (
-                        SELECT chat_id, COUNT(*)::bigint AS sigs
+                    ev_u AS (
+                        SELECT chat_id,
+                               COUNT(*) FILTER (WHERE event_type = 'signal_request')::bigint AS sigs,
+                               BOOL_OR(event_type = 'trainer_open') AS has_trainer,
+                               BOOL_OR(event_type = 'trainer_exam_passed') AS has_exam
                         FROM user_events
-                        WHERE event_type = 'signal_request'
                         GROUP BY chat_id
                     )
                     SELECT
                         COALESCE(NULLIF(LOWER(TRIM(u.start_payload)), ''), 'direct') AS source,
                         COUNT(*)::bigint AS users,
+                        COUNT(*) FILTER (WHERE COALESCE(ev.has_trainer, FALSE))::bigint AS trainer,
+                        COUNT(*) FILTER (WHERE COALESCE(ev.has_exam, FALSE))::bigint AS exam,
                         COUNT(a.chat_id)::bigint AS allowed,
-                        COALESCE(SUM(s.sigs), 0)::bigint AS signals,
+                        COALESCE(SUM(ev.sigs), 0)::bigint AS signals,
                         COUNT(*) FILTER (WHERE COALESCE(r.has_reg, FALSE))::bigint AS regs,
                         COUNT(*) FILTER (WHERE COALESCE(r.has_ftd, FALSE))::bigint AS ftd,
                         ROUND(COALESCE(SUM(r.dep_usd), 0)::numeric, 2)::double precision AS deposits_usd
                     FROM all_users u
                     LEFT JOIN allowed_users a ON a.chat_id = u.chat_id
                     LEFT JOIN reg_u r ON r.chat_id = u.chat_id
-                    LEFT JOIN sig_u s ON s.chat_id = u.chat_id
+                    LEFT JOIN ev_u ev ON ev.chat_id = u.chat_id
                     GROUP BY 1
-                    ORDER BY ftd DESC, regs DESC, users DESC
+                    ORDER BY ftd DESC, regs DESC, exam DESC, trainer DESC, users DESC
                     LIMIT 25", commandTimeout: 10)).ToList();
 
                 return (object)new

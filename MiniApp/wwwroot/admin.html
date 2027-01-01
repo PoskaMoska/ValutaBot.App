@@ -355,7 +355,7 @@
         }
 
         /* Chart */
-        .chart-wrap { position: relative; width: 100%; height: 215px; }
+        .chart-wrap { position: relative; width: 100%; height: 270px; }
         .legend { display: flex; gap: 12px; font-size: 11px; color: var(--sub); }
         .legend span { display: inline-flex; align-items: center; gap: 5px; }
         .ldot { width: 8px; height: 8px; border-radius: 3px; display: inline-block; }
@@ -609,6 +609,34 @@
             </div>
         </div>
 
+        <div class="panel" style="margin-bottom:12px;">
+            <div class="panel-head">
+                <div class="panel-title-wrap">
+                    <div class="panel-title">Источники трафика (TikTok / UTM)</div>
+                    <button type="button" class="info-btn" data-tip="sources_utm" aria-label="Справка">i</button>
+                </div>
+                <div class="panel-hint">Конверсия по меткам <code>?start=...</code></div>
+            </div>
+            <div class="scroll-box" style="max-height:260px;">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Источник</th>
+                            <th>Юзеры</th>
+                            <th>Тренажёр</th>
+                            <th>Экзамен</th>
+                            <th>Реги PO</th>
+                            <th>FTD</th>
+                            <th>Доступ</th>
+                            <th>Сигналы</th>
+                            <th>Депозиты</th>
+                        </tr>
+                    </thead>
+                    <tbody id="sourcesBody"></tbody>
+                </table>
+            </div>
+        </div>
+
         <div class="panel">
             <div class="panel-head">
                 <div class="panel-title-wrap">
@@ -674,26 +702,30 @@
 
         function humanEventName(type, meta) {
             const names = {
-                bot_start:      'Запустили /start в чате',
-                bot_click:      meta ? `Нажали в чате (${meta})` : 'Нажали кнопку в чате',
-                miniapp_open:   'Открыли MiniApp напрямую',
-                signal_request: meta ? `Запросили сигнал (${meta})` : 'Запросили сигнал',
-                po_register:    'Регистрация на Pocket Option',
-                po_ftd:         'Внесли первый депозит (FTD)',
-                po_deposit:     'Повторный депозит'
+                bot_start:           'Запустили /start в чате',
+                bot_click:           meta ? `Нажали в чате (${meta})` : 'Нажали кнопку в чате',
+                trainer_open:        'Открыли интерактивный тренажёр',
+                trainer_exam_passed: meta ? `Сдали экзамен тренажёра (${meta})` : 'Сдали экзамен тренажёра',
+                miniapp_open:        'Открыли MiniApp напрямую',
+                signal_request:      meta ? `Запросили сигнал (${meta})` : 'Запросили сигнал',
+                po_register:         'Регистрация на Pocket Option',
+                po_ftd:              'Внесли первый депозит (FTD)',
+                po_deposit:          'Повторный депозит'
             };
             return names[type] || `${type}${meta ? ` (${meta})` : ''}`;
         }
 
         function eventTag(type) {
             const map = {
-                bot_start:      ['t-cyan',   'Старт'],
-                bot_click:      ['t-violet', 'Кнопка чата'],
-                miniapp_open:   ['t-cyan',   'Вход в бот'],
-                signal_request: ['t-amber',  'Сигнал'],
-                po_register:    ['t-green',  'Рега PO'],
-                po_ftd:         ['t-green',  'FTD'],
-                po_deposit:     ['t-green',  'Депозит']
+                bot_start:           ['t-cyan',   'Старт'],
+                bot_click:           ['t-violet', 'Кнопка чата'],
+                trainer_open:        ['t-violet', 'Тренажёр'],
+                trainer_exam_passed: ['t-amber',  'Экзамен'],
+                miniapp_open:        ['t-cyan',   'Вход в бот'],
+                signal_request:      ['t-amber',  'Сигнал'],
+                po_register:         ['t-green',  'Рега PO'],
+                po_ftd:              ['t-green',  'FTD'],
+                po_deposit:          ['t-green',  'Депозит']
             };
             const [cls, label] = map[type] || ['', esc(type)];
             return `<span class="tag ${cls}">${label}</span>`;
@@ -701,7 +733,11 @@
 
         function formatEventMeta(type, meta) {
             if (!meta || meta === '—') return '—';
-            if (type === 'miniapp_open') return `Язык: ${esc(String(meta).toUpperCase())}`;
+            if (type === 'miniapp_open' || type === 'trainer_open') return `Язык: ${esc(String(meta).toUpperCase())}`;
+            if (type === 'trainer_exam_passed') {
+                const parts = String(meta).split(':');
+                return parts.length === 2 ? `${esc(parts[0].toUpperCase())} · ${esc(parts[1])}` : esc(meta);
+            }
             return esc(meta);
         }
 
@@ -751,7 +787,11 @@
                 ],
                 funnel: [
                     'Воронка конверсии',
-                    'Показывает путь пользователя по шагам: где люди заходят, где нажимают кнопки, кто доходит до сигнала и кто регистрируется/пополняет на PO. Процент считается от первого шага.'
+                    'Показывает полный путь пользователя: /start → кнопки в чате → тренажёр → экзамен → регистрация и первый депозит (FTD) на PO → вход в MiniApp и запросы сигналов. Процент считается от первого шага.'
+                ],
+                sources_utm: [
+                    'Источники трафика (TikTok / UTM)',
+                    'Разбивка пользователей по параметру ссылки t.me/valutaPocket_bot?start=МЕТКА (direct — без метки): сколько из каждого ролика открыли тренажёр, сдали экзамен, зарегистрировались и внесли депозит.'
                 ],
                 daily: [
                     'Оборот людей по дням',
@@ -916,6 +956,32 @@
                         <td class="muted num">${a.unique_users}</td>
                     </tr>`).join('')
                 : `<tr><td colspan="4" class="muted" style="text-align:center;padding:18px;">Нет событий за период</td></tr>`;
+
+            const srcs = ov.sources || [];
+            const sourcesEl = document.getElementById('sourcesBody');
+            if (sourcesEl) {
+                sourcesEl.innerHTML = srcs.length
+                    ? srcs.map(s => {
+                        const isDirect = !s.source || s.source === 'direct';
+                        const srcBadge = isDirect
+                            ? '<span class="tag">direct</span>'
+                            : `<span class="tag t-cyan">${esc(s.source)}</span>`;
+                        const dep = Number(s.deposits_usd || 0);
+                        return `
+                            <tr>
+                                <td>${srcBadge}</td>
+                                <td class="num"><strong>${s.users || 0}</strong></td>
+                                <td class="num">${s.trainer || 0}</td>
+                                <td class="num">${s.exam || 0}</td>
+                                <td class="num">${s.regs || 0}</td>
+                                <td class="num">${s.ftd ? `<span class="tag t-green">${s.ftd}</span>` : '0'}</td>
+                                <td class="muted num">${s.allowed || 0}</td>
+                                <td class="muted num">${s.signals || 0}</td>
+                                <td class="num">${dep > 0 ? `<strong style="color:var(--green)">$${dep.toFixed(2)}</strong>` : '<span class="muted">$0</span>'}</td>
+                            </tr>`;
+                    }).join('')
+                    : `<tr><td colspan="9" class="muted" style="text-align:center;padding:18px;">Источников пока нет</td></tr>`;
+            }
         }
 
         function renderEvents(list) {
